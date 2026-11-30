@@ -40,6 +40,9 @@ export default function RiposiNegozio({ companyId, persone, puoScrivere, conGior
   const [accordi, setAccordi] = useState<Map<string, Accordo>>(new Map());
   const [eHr, setEHr] = useState(false);
   const [ha494, setHa494] = useState(false);
+  // si modifica solo dopo aver letto i giorni salvati: con una lettura fallita un tocco riscriverebbe i giorni veri
+  const [lavoroLetto, setLavoroLetto] = useState(false);
+  const puoLavoro = eHr && lavoroLetto;
 
   useEffect(() => {
     let vivo = true;
@@ -48,7 +51,7 @@ export default function RiposiNegozio({ companyId, persone, puoScrivere, conGior
       setPreferiti(r.preferiti); setMai(r.mai); setDisponibile(r.disponibile);
     }).catch(() => { if (vivo) setDisponibile(false); });
     if (conGiorniLavoro) {
-      caricaDisponibilita(companyId).then((m) => { if (vivo) setAccordi(m); }).catch(() => undefined);
+      caricaDisponibilita(companyId).then((m) => { if (vivo) { setAccordi(m); setLavoroLetto(true); } }).catch(() => { if (vivo) setLavoroLetto(false); });
       void supabase.rpc('organico_e_hr').then(({ data }) => { if (vivo) setEHr(!!data); });
       // le colonne di festivi e giorni speciali ci sono? (dove mancano le due scelte non compaiono)
       void db.from('employee_availability').select('festivi').limit(1).then(({ error }) => { if (vivo) setHa494(!error); });
@@ -119,7 +122,7 @@ export default function RiposiNegozio({ companyId, persone, puoScrivere, conGior
     : 'bg-white border-slate-300 text-slate-400'} ${puoScrivere ? 'hover:border-slate-500' : 'cursor-default'}`;
 
   const chipLavoro = (attivo: boolean) => `min-w-[36px] min-h-[32px] rounded-full border text-xs font-semibold px-2 ${attivo
-    ? 'bg-blue-600 border-blue-600 text-white' : 'bg-white border-slate-300 text-slate-400'} ${eHr ? 'hover:border-slate-500' : 'cursor-default'}`;
+    ? 'bg-blue-600 border-blue-600 text-white' : 'bg-white border-slate-300 text-slate-400'} ${puoLavoro ? 'hover:border-slate-500' : 'cursor-default'}`;
 
   return (
     <div className="space-y-2">
@@ -145,15 +148,15 @@ export default function RiposiNegozio({ companyId, persone, puoScrivere, conGior
                     <td className="py-2 px-2">
                       <div className="flex flex-wrap gap-1 items-center">
                         {SETTE.map((d) => (
-                          <button key={d.g} type="button" disabled={!eHr} aria-pressed={giorni.includes(d.g)}
+                          <button key={d.g} type="button" disabled={!puoLavoro} aria-pressed={giorni.includes(d.g)}
                             aria-label={`${x.nome}: lavora il ${d.nome}`}
                             onClick={() => toccaLavoro(x.id, d.g)} className={chipLavoro(giorni.includes(d.g))}>{d.n}</button>
                         ))}
                         {ha494 && (
                           <>
-                            <button type="button" disabled={!eHr} aria-pressed={!!a?.festivi} aria-label={`${x.nome}: lavora anche nei festivi`}
+                            <button type="button" disabled={!puoLavoro} aria-pressed={!!a?.festivi} aria-label={`${x.nome}: lavora anche nei festivi`}
                               onClick={() => toccaLavoro(x.id, 'festivi')} className={chipLavoro(!!a?.festivi)}>Festivi</button>
-                            <button type="button" disabled={!eHr} aria-pressed={!!a?.speciali} aria-label={`${x.nome}: lavora anche negli eventi e nei giorni speciali`}
+                            <button type="button" disabled={!puoLavoro} aria-pressed={!!a?.speciali} aria-label={`${x.nome}: lavora anche negli eventi e nei giorni speciali`}
                               onClick={() => toccaLavoro(x.id, 'speciali')} className={chipLavoro(!!a?.speciali)}>Speciali</button>
                           </>
                         )}
