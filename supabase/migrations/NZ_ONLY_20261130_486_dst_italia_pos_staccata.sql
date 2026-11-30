@@ -1,8 +1,8 @@
 -- =====================================================================
--- NZ_ONLY 471 — Stacca la pro forma DST ITALIA dal POS di Figline, e la fattura torna da pagare
+-- NZ_ONLY 486 — Stacca la pro forma DST ITALIA dal POS di Figline, e la fattura torna da pagare
 -- =====================================================================
 -- Solo NZ: correzione di dati su una fattura e un movimento di NZ.
--- Da applicare DOPO la 443 (usa `escludi_coppia`) e la 470 (che toglie la causa).
+-- Da applicare DOPO la 443 (usa `escludi_coppia`) e la 485 (che toglie la causa).
 --
 -- La storia:
 --  * 06/10/2026 — pro forma 247/2026 di DST ITALIA AMF S.R.L.S. (Ariccia, RM),
@@ -11,7 +11,7 @@
 --    Fiorentino, a saldo, per 231,80 (riga in `payable_actions`).
 --  * 26/11/2026 — il giro notturno la chiude contro un pagamento col POS della
 --    carta *453 fatto il 20/11 a Figline Valdarno da 230,94, prendendo
---    l'identità dalla distinta. Vedi la 470 per il perché non vale.
+--    l'identità dalla distinta. Vedi la 485 per il perché non vale.
 --  * 30/11/2026 — controllo settimanale: staccato, con la decisione di Patrizio.
 --
 -- COSA SI RIMETTE COM'ERA. Qui, al contrario della 445 della settimana scorsa,
@@ -27,6 +27,16 @@
 -- Non si usa `undo_reconcile_movement` per due motivi: la riga di log ha
 -- `applied_amount` NULL, quindi quella funzione risponderebbe «not_applicable»;
 -- e qui serve riportare lo stato a mano, con il controllo finale qui sotto.
+--
+-- PERCHÉ LE DUE NOTE QUI SOTTO DICONO «migration 470». Questo file è nato come
+-- 470, è stato applicato così, e le due note sono finite nei dati veri
+-- (`payables.notes` e `reconciliation_log.notes`) con quel numero dentro. Poi i
+-- revisori hanno visto che 470 e 471 erano già usati su `main` da altre
+-- sessioni, e i file sono diventati 485 e 486. Le note nei dati NON si
+-- riscrivono: sono dato vero, e una nota datata non si ritocca. Quindi il testo
+-- resta come è stato scritto, e la mappa («470 nelle note = 485 nel repo») sta
+-- in MOTORE_RICONCILIAZIONE_NOTE.md. I commenti dentro il codice del motore,
+-- invece, sono stati allineati al numero nuovo dalla 485.
 --
 -- `cash_movement_id` non si scrive: è una colonna generata da
 -- `bank_transaction_id` e si azzera da sé (lezione della 445).
@@ -100,21 +110,21 @@ BEGIN
          amount_paid, amount_remaining
     INTO v_pay FROM public.payables WHERE id = 'e1b50550-a88a-4388-8c06-2db1ca1814d7';
   IF v_pay IS NULL THEN
-    RAISE EXCEPTION '471: la pro forma DST 247/2026 non c''è: non è questo il tenant giusto';
+    RAISE EXCEPTION '486: la pro forma DST 247/2026 non c''è: non è questo il tenant giusto';
   END IF;
   IF v_pay.bank_transaction_id IS NOT NULL OR v_pay.cash_movement_id IS NOT NULL THEN
-    RAISE EXCEPTION '471: la fattura ha ancora un movimento agganciato (%, %)', v_pay.bank_transaction_id, v_pay.cash_movement_id;
+    RAISE EXCEPTION '486: la fattura ha ancora un movimento agganciato (%, %)', v_pay.bank_transaction_id, v_pay.cash_movement_id;
   END IF;
   IF v_pay.status <> 'scaduto' OR v_pay.payment_date IS NOT NULL
      OR v_pay.amount_paid <> 0 OR v_pay.amount_remaining <> 231.80 THEN
-    RAISE EXCEPTION '471: la fattura non è tornata da pagare come doveva (% | % | % | %)',
+    RAISE EXCEPTION '486: la fattura non è tornata da pagare come doveva (% | % | % | %)',
       v_pay.status, v_pay.payment_date, v_pay.amount_paid, v_pay.amount_remaining;
   END IF;
 
   SELECT is_reconciled, reconciled_invoice_id INTO v_bt
     FROM public.bank_transactions WHERE id = '02ce1645-0db1-46e7-8ff8-2e07de6a30a5';
   IF v_bt IS NULL OR COALESCE(v_bt.is_reconciled, false) OR v_bt.reconciled_invoice_id IS NOT NULL THEN
-    RAISE EXCEPTION '471: il movimento POS del 20/11 non è tornato libero';
+    RAISE EXCEPTION '486: il movimento POS del 20/11 non è tornato libero';
   END IF;
 
   SELECT count(*) INTO v_applied FROM public.reconciliation_log
@@ -122,12 +132,12 @@ BEGIN
      AND bank_transaction_id = '02ce1645-0db1-46e7-8ff8-2e07de6a30a5'
      AND status = 'applied';
   IF v_applied <> 0 THEN
-    RAISE EXCEPTION '471: ci sono ancora % righe di log applied per quella coppia', v_applied;
+    RAISE EXCEPTION '486: ci sono ancora % righe di log applied per quella coppia', v_applied;
   END IF;
 
   IF NOT public.coppia_esclusa('02ce1645-0db1-46e7-8ff8-2e07de6a30a5',
                                'e1b50550-a88a-4388-8c06-2db1ca1814d7') THEN
-    RAISE EXCEPTION '471: la coppia non è finita fra le escluse';
+    RAISE EXCEPTION '486: la coppia non è finita fra le escluse';
   END IF;
 END
 $verifica$;

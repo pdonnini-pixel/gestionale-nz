@@ -1,5 +1,5 @@
 -- =====================================================================
--- 470 — Una distinta si paga per bonifico, non col POS di una carta. NZ + Zago.
+-- 485 — Una distinta si paga per bonifico, non col POS di una carta. NZ + Zago.
 -- =====================================================================
 -- Il fatto (NZ, controllo settimanale del 30/11/2026). Il 26/11 il motore ha
 -- chiuso la pro forma 247/2026 di DST ITALIA AMF (231,80, assistenza annua sul
@@ -63,7 +63,7 @@
 --
 -- NO DATA LOSS: aggiunge una funzione e innesta tre righe nel motore. Nessuna
 -- riga di dati toccata, nessun aggancio esistente disfatto (lo stacco di quello
--- sbagliato è nella NZ_ONLY 471).
+-- sbagliato è nella NZ_ONLY 486).
 -- =====================================================================
 
 BEGIN;
@@ -79,11 +79,11 @@ AS $function$
   -- *453 <esercente>» (BCC) e «PAGAMENTO TRAMITE POS PAG.POS MASTERCARD ...»
   -- (MPS). Si cercano per intero di proposito: «IMPOSTE», «DISPOSIZIONE» e
   -- «COMPETENZE» contengono POS e non sono pagamenti di carta.
-  SELECT upper(coalesce(p_causale, '')) ~ '(OPERAZIONE POS|PAGAMENTO TRAMITE POS|PAG\.POS)';
+  SELECT upper(coalesce(p_causale, '')) ~ '(OPERAZIONE POS\y|PAGAMENTO TRAMITE POS\y|PAG\.POS\y)';
 $function$;
 
 COMMENT ON FUNCTION public.movimento_pagamento_carta(text) IS
-  '470: vero se la causale è un pagamento con la carta presso un esercente. Serve al motore per non prendere una distinta come prova di chi è stato pagato: una distinta si paga per bonifico, non col POS.';
+  '485: vero se la causale è un pagamento con la carta presso un esercente. Serve al motore per non prendere una distinta come prova di chi è stato pagato: una distinta si paga per bonifico, non col POS.';
 
 REVOKE ALL ON FUNCTION public.movimento_pagamento_carta(text) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.movimento_pagamento_carta(text) TO authenticated, service_role;
@@ -118,14 +118,14 @@ BEGIN$n$);
   v_new := replace(v_new,
 $o$  v_mov := abs(v_bt.amount);$o$,
 $n$  v_mov := abs(v_bt.amount);
-  -- 470: un pagamento con la carta presso un esercente.
+  -- 485: un pagamento con la carta presso un esercente.
   v_carta := public.movimento_pagamento_carta(v_bt.description);$n$);
 
   -- 3. su un movimento di carta la distinta non vale
   v_new := replace(v_new,
 $o$    v_disp_hit := public.payable_in_distinta_for_movement(v_pay.id, v_bt.bank_account_id, v_bt.transaction_date);$o$,
 $n$    v_disp_hit := public.payable_in_distinta_for_movement(v_pay.id, v_bt.bank_account_id, v_bt.transaction_date);
-    -- 470: una distinta si paga per bonifico, RiBa o MAV, mai col POS di una
+    -- 485: una distinta si paga per bonifico, RiBa o MAV, mai col POS di una
     -- carta. Su un movimento di carta la distinta prova che la fattura è stata
     -- messa in pagamento, non che QUESTO movimento sia il suo pagamento: quindi
     -- non vale né come identità né come punteggio, e il caso scende sotto gli 80
@@ -142,6 +142,28 @@ $n$    v_disp_hit := public.payable_in_distinta_for_movement(v_pay.id, v_bt.bank
   EXECUTE v_new;
 END
 $patch$;
+
+-- Allinea i numeri nei commenti del codice vivo. Questo file è nato come 470 ed
+-- è stato applicato così su NZ e Zago; poi i revisori hanno visto che 470 e 471
+-- erano già usati su `main` da altre sessioni, e i file sono diventati 485 e
+-- 486. Il blocco qui sotto porta i commenti del vivo da «470» a «485», così il
+-- file racconta il database al carattere (la regola nata con la 446). Su un
+-- tenant nuovo non trova niente da cambiare e passa oltre.
+DO $numeri$
+DECLARE v_def text; v_new text;
+BEGIN
+  SELECT pg_get_functiondef('public.try_match_bank_transaction(uuid)'::regprocedure) INTO v_def;
+  IF v_def !~ '-- 470:' THEN
+    RETURN;
+  END IF;
+  v_new := replace(v_def, '-- 470: un pagamento con la carta', '-- 485: un pagamento con la carta');
+  v_new := replace(v_new, '-- 470: una distinta si paga per bonifico, RiBa o MAV', '-- 485: una distinta si paga per bonifico, RiBa o MAV');
+  IF v_new ~ '-- 470:' THEN
+    RAISE EXCEPTION 'try_match_bank_transaction: restano commenti con il numero vecchio, non eseguo';
+  END IF;
+  EXECUTE v_new;
+END
+$numeri$;
 
 COMMIT;
 

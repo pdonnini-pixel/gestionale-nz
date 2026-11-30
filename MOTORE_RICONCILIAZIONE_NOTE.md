@@ -1460,9 +1460,17 @@ Per un bonifico il ragionamento è sano, ed è lo stesso che lo stesso giorno ha
 agganciato bene Futura Immobiliare. Ma **una distinta si paga per bonifico, RiBa
 o MAV, mai col POS di una carta**: la distinta prova che la fattura è stata messa
 in pagamento, non che QUEL movimento sia il suo pagamento. Su un movimento di
-carta quella prova non vale, quindi la **470** la spegne: né identità né
+carta quella prova non vale, quindi la **485** la spegne: né identità né
 punteggio. Senza i 25 punti un caso come questo scende a 59 e diventa una
 proposta da confermare, cioè la decisione torna a una persona.
+
+**Il regex, stretto dopo un rilievo.** Le tre forme si cercano col confine di
+parola (`OPERAZIONE POS\y`), non con la sottostringa: così «OPERAZIONE POSTALE»
+non viene preso, mentre «Operazione POS ... POSTE ITALIANE» (un pagamento di
+carta vero, fatto alle Poste) sì. Nei dati di oggi non cambiava niente, lo ha
+confermato il conteggio (179 prima e dopo), ma il commento nel file diceva «si
+cercano le forme intere» e il codice non lo faceva: tenere d'accordo il commento
+e il codice è parte del lavoro.
 
 **Misura prima di toccare il motore.** Pagamenti con carta in tutta la storia di
 NZ: **179**. Di questi 34 hanno una fattura agganciata, e **uno solo** era in
@@ -1485,7 +1493,7 @@ carte e la ricarica della prepagata, che sono un'altra cosa.
 
 **Qui la fattura non era pagata davvero.** Il 23/11 UNICOOP era pagata con la
 carta e si doveva solo staccare il collegamento, lasciando stato e importi
-intatti. Questa volta l'ha chiusa il motore: quindi la **471** la riporta
+intatti. Questa volta l'ha chiusa il motore: quindi la **486** la riporta
 indietro per intero (`amount_paid` 231,80 → 0, data di pagamento via, stato
 `pagato` → `scaduto`) e la fattura torna ad aspettare il suo bonifico. La
 disposizione del 05/11 non si tocca: è un fatto, e quando il bonifico arriverà il
@@ -1503,14 +1511,33 @@ dopo ogni migration che tocca una funzione) oggi è stata applicata subito: il
 corpo di `movimento_pagamento_carta` combacia al byte fra file e database su
 entrambi i tenant. Nessun commento perso.
 
-### Una cosa da sapere sui numeri delle migration
+### I numeri delle migration, e un errore mio preso dai revisori
 
-Su `main` ci sono **due** collisioni di numero: `20261123_446` è usato sia dai
-commenti persi sia dagli orari con la chiusura di metà giornata, e `20261125_466`
-sia dagli avvisi dei turni sia dalla festa del patrono. Non è un problema di
-funzionamento (i file si applicano per nome, non per numero) ma rende confuso
-il racconto. Oggi ho preso **470** e **471**, dopo il 469, che era l'ultimo
-libero.
+Avevo scritto che l'ultimo numero libero era il 470, «dopo il 469». **Falso**:
+`main` arriva al **483**, e 470 e 471 erano già di `riscrivi_turni_con_pulizie` e
+`pegno_denaro_movimento_banca`, di un'altra sessione. L'avevo guardato con un
+`grep` filtrato sui numeri 440-469, che per costruzione non poteva vedere i 47x:
+una misura sbagliata dà una risposta sbagliata anche quando il metodo sembra
+giusto. Lo hanno visto due revisori su tre, uno con verdetto BLOCCA.
+
+I file sono diventati **485** (la regola) e **486** (lo stacco), perché il 484 è
+di una PR aperta, la #937. Il SQL non è stato riapplicato: era già giusto, ha
+cambiato solo nome.
+
+**La mappa dei numeri, perché serve.** Le due note datate finite nei dati veri
+(in `payables.notes` e in `reconciliation_log.notes` della fattura DST) dicono
+«Vedi la migration 470», perché sono state scritte quando il file si chiamava
+così. Una nota datata non si ritocca, quindi restano: **470 nelle note = 485 nel
+repo**. I commenti dentro il codice del motore, invece, sono stati portati a 485
+dalla 485 stessa, così il file racconta il database al carattere.
+
+Su `main` ci sono anche due collisioni più vecchie, di altre sessioni:
+`20261123_446` (commenti persi / orari con la chiusura di metà giornata) e
+`20261125_466` (avvisi dei turni / festa del patrono). Non rompono niente, perché
+i file si applicano per nome, ma rendono confuso il racconto. **Il modo giusto di
+leggere l'ultimo numero** è contarli tutti e guardare anche le PR aperte:
+`git ls-tree -r --name-only origin/main supabase/migrations/ | grep -oE '_[0-9]{3}_' | sort -n | tail`,
+e poi i file delle PR aperte.
 
 ### Parità
 
