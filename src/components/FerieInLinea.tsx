@@ -52,7 +52,7 @@ export default function FerieInLinea(props: {
         <div>
           <h3 className="flex items-center gap-2 text-sm font-semibold text-slate-900"><CalendarClock size={16} className="text-violet-600" /> Ferie e permessi in linea con il mese</h3>
           <p className="text-xs text-slate-600 mt-0.5 max-w-3xl">
-            Ogni mese si consuma quello che matura, così i residui non crescono. Il sistema propone i giorni più tranquilli, mai nei giorni caldi né negli eventi.
+            Il sistema propone solo ferie, mai permessi, e solo nei negozi che hanno scritto la bassa stagione («Regole e orari», scheda 10): lì smaltisce il residuo e il maturato nei giorni più tranquilli di bassa stagione, mai nei giorni caldi né negli eventi. Finché la bassa stagione non è scritta valgono solo le ferie chieste dalle persone.
             Le proposte non valgono finché non le approvi: puoi anche spostarle o toglierle, e i turni si ricalcolano.
           </p>
         </div>
@@ -118,7 +118,7 @@ export default function FerieInLinea(props: {
                       <td className="px-3 py-2 text-right tabular-nums">{fmt(tot('approvate', r.voci))} h</td>
                       <td className="px-3 py-2 text-right tabular-nums">{fmt(tot('inAttesa', r.voci))} h</td>
                       <td className="px-3 py-2">
-                        {r.proposte.length === 0 && <span className="text-xs text-slate-500">{daMettere >= 1 ? `nessuna: restano ${fmt(daMettere)} h da mettere` : 'niente da proporre: è in linea'}</span>}
+                        {r.proposte.length === 0 && <span className="text-xs text-slate-500">{daMettere >= 1 ? `nessuna: restano ${fmt(daMettere)} h da mettere` : 'niente da proporre'}</span>}
                         <ul className="space-y-1.5">
                           {r.proposte.map((p) => (
                             <li key={p.requestId} className="flex items-center gap-2 whitespace-nowrap">

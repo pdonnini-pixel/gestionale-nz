@@ -40,7 +40,7 @@ import {
 import { turniCheValgono, type PianoDelMese } from '../lib/turniFuoriMese';
 import { chiHaChiuso } from '../lib/lunediFisso';
 import {
-  quadroPersona, scegliGiorni, rifinisciProposte, misuraPiano, maturaIlMese, messaggioDopoModifica, quotaDelMese, inBassaStagione, inAltaStagione, type StagioneFerie, type GiornoFerieEsistente, type PropostaFerie, type RateoPersona, type RestoFerie,
+  quadroPersona, scegliGiorni, rifinisciProposte, misuraPiano, maturaIlMese, messaggioDopoModifica, quotaDelMese, inBassaStagione, type StagioneFerie, type GiornoFerieEsistente, type PropostaFerie, type RateoPersona, type RestoFerie,
 } from '../lib/ferieInLinea';
 import {
   caricaRatei, caricaGiorniConVoce, eProposta, salvaProposte, togliProposteDelPiano, togliProposta, spostaProposta, approvaProposta, puoDecidereFerie, riscriviTurniProposti, type GiornoFerieDb,
@@ -654,9 +654,12 @@ export default function PianiMensili({ companyId, outletId, nomeNegozio, dati, p
     const esistenti = esistentiDa(gv.giorni, null);
     // alta e bassa stagione del negozio (495): dove la tabella manca le proposte restano in linea con il mese
     const stagioni = await caricaStagioni();
-    const quotaStagione = quotaDelMese(stagioni, mese);
+    // Solo ferie, e solo dove il negozio ha scritto la bassa stagione (Patrizio, 30/11/2026: «non proporre i
+    // permessi ma solo le ferie e solo dopo aver messo i mesi di alta e bassa stagione; finché i mesi non sono
+    // specificati valgono solo le ferie richieste»). Senza bassa stagione la quota è 0: nessuna proposta.
+    const quotaStagione = quotaDelMese(stagioni, mese) ?? 0;
     // in alta stagione niente proposte, anche dove il negozio non ha scritto periodi di bassa
-    const inStagione = (d: string) => (quotaStagione == null ? !inAltaStagione(stagioni, d) : inBassaStagione(stagioni, d));
+    const inStagione = (d: string) => inBassaStagione(stagioni, d);
     const base = calcolaPiano(b, regola);
     const pp = new Map(base.personePiano.map((x) => [x.id, x]));
     const senzaTabulato: string[] = [];
@@ -665,7 +668,8 @@ export default function PianiMensili({ companyId, outletId, nomeNegozio, dati, p
       if (!oreSett) return [];
       const suoi = rt.ratei.filter((r) => r.employeeId === scheda.id);
       if (!suoi.length) { senzaTabulato.push(nomePersona(scheda)); return []; }
-      const quadro = quadroPersona({ ratei: suoi, giorni: esistenti.filter((g) => g.employeeId === scheda.id), mese, maturaIlMese: maturaIlMese(giorniInServizio(perGiorno)), quotaStagione });
+      const quadro = quadroPersona({ ratei: suoi, giorni: esistenti.filter((g) => g.employeeId === scheda.id), mese, maturaIlMese: maturaIlMese(giorniInServizio(perGiorno)), quotaStagione })
+        .map((q) => (q.voce === 'F01' ? q : { ...q, daProporre: 0 }));
       return [{ id: scheda.id, oreGiornata: Math.round(oreFerieGiorno('giornata', 0, oreSett, b.regole) * 100) / 100, daProporre: Object.fromEntries(quadro.map((q) => [q.voce, q.daProporre])) }];
     });
     const negozio = dati.negozi.find((n) => n.id === outletId);
@@ -1233,7 +1237,8 @@ export default function PianiMensili({ companyId, outletId, nomeNegozio, dati, p
     const base = { id: scheda.id, nome: nomePersona(scheda) };
     if (!oreSett) return { ...base, senza: 'chiamata' as const, voci: [], proposte: [] };
     if (!suoi.length) return { ...base, senza: 'tabulato' as const, voci: [], proposte: [] };
-    const voci = quadroPersona({ ratei: suoi, giorni: esistentiDa(giorniVoce, aperto).filter((g) => g.employeeId === scheda.id), mese, maturaIlMese: maturaIlMese(giorniInServizio(perGiorno)), quotaStagione: quotaDelMese(stagioni, mese) });
+    const voci = quadroPersona({ ratei: suoi, giorni: esistentiDa(giorniVoce, aperto).filter((g) => g.employeeId === scheda.id), mese, maturaIlMese: maturaIlMese(giorniInServizio(perGiorno)), quotaStagione: quotaDelMese(stagioni, mese) ?? 0 })
+      .map((q) => (q.voce === 'F01' ? q : { ...q, daProporre: 0 }));
     const gruppi = new Map<string, GiornoFerieDb[]>();
     for (const g of giorniVoce) if (g.employee_id === scheda.id && eProposta(g) && g.plan_id === aperto) gruppi.set(g.request_id, [...(gruppi.get(g.request_id) ?? []), g]);
     const proposteRiga = [...gruppi.entries()].map(([requestId, gg]) => {
