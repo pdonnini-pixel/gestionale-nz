@@ -1,5 +1,107 @@
 # Piano di pagamento fornitore + segnalazioni anomalie — Note di implementazione
 
+> ## 🧾 S.B.A. srl: LA DISTINTA DEL 30/11 DICE DUE RATE A META' — TORNATI INDIETRO (2026-11-30) - FATTO
+>
+> **Il fatto.** La nota del 05/11 diceva: «se una prossima distinta S.B.A. torna a meta'
+> importo, l'accordo vero e' ancora a 2 rate: segnalarlo a Patrizio prima di toccare la
+> scheda». E' tornata. La distinta MPS **139611727** del 27/11/2026 (RI.BA scadenza 30/11,
+> caricata da Sabrina il 30/11 alle 08:41 dalla pagina Banche) porta due effetti S.B.A. che
+> tornano al centesimo **solo con le meta'**:
+>
+> | effetto | causale | composizione |
+> |---|---|---|
+> | 16.679,35 | 872FV-890FV-142NC | 10.591,55 (2ª meta' 872) + 6.334,85 (1ª meta' 890) − 247,05 (**meta'** della NC 142 da 494,10) |
+> | 11.083,94 | 965FV-983FV | 4.087,91 (meta' 965) + 6.996,03 (meta' 983) |
+>
+> Tutte e tre le meta' addebitate erano, nel gestionale, le rate **annullate** dalla 362.
+>
+> **Il danno che c'era.** Il cron della chiusura provvisoria (05:45 UTC del 30/11, due ore
+> prima del caricamento) aveva chiuso le rate INTERE: per S.B.A. il gestionale dava per
+> pagati **45.429,14** contro **27.763,29** addebitati dalla banca. **17.418,80 di debito
+> risultavano pagati senza esserlo**, con scadenza vera il 31/12.
+>
+> **Fatto** (Patrizio, 30/11/2026: «Torna a due rate a meta'»).
+> * `NZ_ONLY_20261130_487_sba_torna_a_due_rate`: backup integrale
+>   (`_bkp_sba_due_rate_20261130`, `_bkp_sba_scheda_20261130`), via la chiusura provvisoria
+>   dalle 3 rate intere, ripristino delle 16 scadenze dal backup del 05/11 (rata 1 a meta'
+>   con la sua scadenza, rata 2 a meta' riattivata), scheda fornitore a 2 rate 60 gg fine
+>   mese. La **872 non si tocca**: e' gia' a meta' e la sua seconda meta' resta provvisoria,
+>   la conferma la distinta.
+> * `NZ_ONLY_20261130_488_sba_1128_in_due_rate`: la 1128FV2026 del 07/11 era l'unica fattura
+>   nata a rata unica mentre la scheda era sbagliata. Divisa in 2.614,28 al 31/01/2027 e
+>   2.614,27 al 28/02/2027, con le date e gli importi presi da
+>   `fn_supplier_installment_schedule` (non scritti a mano). La rata nuova e' la copia della
+>   prima con `acube_uuid` a NULL: e' unico e appartiene alla rata 1 (e' il pattern delle
+>   rate 2 che genera il sistema). I valori vanno messi **nell'INSERT**: due indici unici
+>   (`payables_company_supplier_invoice_installment_key`,
+>   `payables_company_einvoice_installment_uniq`) rifiutano una copia con lo stesso numero
+>   di rata.
+>
+> **Da sapere, per la prossima volta.** Resta aperto il trattamento delle **note di credito
+> a meta'**: l'effetto da 16.679,35 scala 247,05, cioe' metà della NC 142. Oggi le NC di
+> S.B.A. hanno una riga sola per l'intero, quindi quell'effetto non si aggancia da solo e va
+> composto a mano. Se le NC vanno divise come le fatture, lo decide Patrizio.
+>
+> ## 🧾 DISTINTA RiBa: effetti cumulativi, codice fiscale, piu' addebiti (2026-11-30)
+>
+> Dalla stessa distinta (32 effetti, 140.159,64, tutti letti, somma delle righe uguale al
+> totale dichiarato **al centesimo**) sono usciti tre difetti del motore. 25 effetti su 32
+> agganciati, 7 no: 111.388,89.
+>
+> **1. Il fornitore si cercava solo per P.IVA** (`20261130_489`, NZ + Zago).
+> ARCO SPEDIZIONI: in distinta la partita e' `00327210183`, che e' il **codice fiscale**;
+> nelle fatture c'e' la P.IVA `08975100150`. La fattura era aperta e identica
+> (V1/0075877, 504,10, scadenza 10/12, Ri.Ba.), ma il motore non arrivava al fornitore.
+> Il numero lo leggeva bene: `0075877` trova `V1/0075877`.
+> Due funzioni nuove: `riba_prima_parola(text)` (prima parola significativa del creditore,
+> scartate le forme societarie) e `riba_stesso_fornitore(company, supplier, supplier_vat,
+> vat, nome)` (P.IVA, `fiscal_code`, `codice_fiscale`, `partita_iva`, `vat_number`; il nome
+> solo se passato). Innestate nel **solo ripiego** di `apply_riba_distinta`: il ramo
+> principale non si allarga al nome, pescherebbe fatture di altri. Il nome vale solo dove la
+> causale porta un numero di fattura. Misura: 1 aggancio (ARCO), 0 candidati sugli altri sei,
+> cioe' nessun falso. 51 fornitori su 321 hanno un CF diverso dalla P.IVA.
+>
+> **2. Gli effetti cumulativi chiedevano una cosa inutile** (`20261130_490`, NZ + Zago).
+> La domanda era «ma nel gestionale non trovo rate che tornino. Le fatture sono registrate?»:
+> erano registrate tutte. Il motore leggeva «SALDO FT DA 839 A 1131-NC 151 E 171» come
+> quattro numeri singoli, mentre l'effetto e' il saldo di **tutte** le fatture dalla 839 alla
+> 1131. Funzione nuova `riba_gruppo_proposto(...)`: riconosce il fornitore, legge
+> l'intervallo «DA x A y», mette insieme le rate che scadono il giorno dell'effetto e le
+> note di credito **citate attaccate a «NC»** in causale (gli altri numeri della causale non
+> sono note di credito: l'intervallo delle fatture, un «+ DIFF 30»), e dice somma e
+> differenza. Se torna al centesimo e quel fornitore ha un solo effetto in quella data,
+> chiude; altrimenti scrive sulla riga il fornitore riconosciuto (cosi' il modale mostra le
+> SUE rate) e fa la domanda con i numeri.
+> Misura del 30/11: nessuno dei sei torna al centesimo, quindi nessuno viene chiuso in
+> automatico. MIAN 16 rate 48.664,58 e NC 521,55 contro 48.375,23 → mancano 232,20;
+> TANESINI 21 rate 6.603,86 contro 6.561,77 → 42,09 di troppo; GRUPPO F.B. 6 rate e 5
+> effetti nella stessa distinta; SHINE 6 rate 8.091,65 contro 12.263,44 → **mancano
+> 4.313,92, cioe' al gestionale mancano delle fatture SHINE**: da guardare a parte.
+>
+> **3. Tre addebiti «EFFETTI RITIRATI» per una distinta** (`20261130_491`, **scritta e NON
+> ancora applicata**: il connettore ha chiesto conferma e non e' arrivata).
+> Il 30/11 in banca sono arrivati tre addebiti da 10 effetti: 84.612,17 + 49.330,83 +
+> 3.050,91 = 136.993,91, tutti da riconciliare. I conti tornano: 140.159,64 meno i due
+> effetti che scadono a dicembre (ARCO 504,10 il 10/12, Humatics 2.673,63 l'01/12) fa
+> 136.981,91, piu' 0,40 per ognuno dei 30 effetti del 30/11 (12,00) fa **esattamente**
+> 136.993,91.
+> Perche' il motore si ferma: `apply_riba_distinta` cerca **un solo** movimento che copra
+> tutta la distinta; `try_match_effetti_ritirati_bank_transaction` (363) si arrende sopra i
+> 16 candidati (qui 25): `candidates_out_of_range`.
+> **La divisione fra i tre addebiti non e' nel documento** (la colonna «Rif. operazione» del
+> PDF e' vuota) e **non segue l'ordine del PDF** (a blocchi di 10 darebbe 94.842,33 /
+> 39.702,40 / 2.449,18). Si ricava dai numeri, ed e' **univoca**: ogni addebito dichiara
+> quanti effetti contiene, e partendo dal piu' piccolo (3.050,91 → una sola combinazione da
+> 10; poi 49.330,83 → una sola fra i 20 che restano; i 10 rimasti fanno 84.612,17) la
+> ricerca e' immediata. `riba_distinta_addebiti(distinta, scrivi)` fa questo, e con
+> `scrivi = false` dice solo cosa farebbe.
+>
+> **Lezione.** Una lista di cose «da sistemare a mano» e' un difetto del codice finche' non
+> si dimostra il contrario **coi numeri**. Qui su 7 righe: 1 era un difetto puro (ARCO), 6
+> erano domande legittime ma **mal poste** (il sistema sapeva di chi erano gli effetti e
+> quali rate c'erano, e non lo diceva).
+
+
 > ## 🧾 S.B.A. srl: DA 2 RATE A RATA UNICA 60 GG FINE MESE (2026-11-05) - FATTO
 >
 > **Il caso.** Le fatture S.B.A. (P.IVA 03507621211) non portano `DatiPagamento`, quindi
