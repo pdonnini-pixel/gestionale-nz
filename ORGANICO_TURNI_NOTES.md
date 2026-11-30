@@ -1686,3 +1686,17 @@ lavorate e conteggiate e 30 minuti di riposo».
   solo nel secondo.
 - Il piano del mese mostra la settimana a cavallo intera: i giorni dell'altro mese in grigio con i
   turni che valgono (`turniCheValgono`), in sola lettura.
+
+## Negozio mai scoperto dal piano generato; chi è in ferie cede i riposi (30/11/2026)
+
+- Ultimo passo di ogni settimana di `pianificaMese`: se resta una mezz'ora di apertura vuota si chiama
+  `copriOrarioMinimo` con le ore di contratto alzate (straordinario). Il riposo di legge resta: chi ha già
+  6 giorni nella settimana (anche nell'altro mese) non ne riceve un settimo. I turni fissi passano con un
+  id finto (`§fisso§…`), così contano come presenza ma nessuno li sposta. Test in `pianoMensile.test.ts`
+  (due persone da 20 ore per 70 ore di apertura): col codice di prima l'1/12 restava scoperto.
+- Riposi e ferie: il motore conta come riposo ogni giorno senza turno, ferie comprese. Chi è in ferie
+  quindi lavora i giorni che le restano e le colleghe restano a 2 riposi. Test in `lunediFisso.test.ts`.
+- Brugnato, piano di dicembre delle 15:48 (6, 5, 5 e 4 giorni nella settimana 14-20 con i 2 riposi
+  salvati): con i dati ricostruiti dal database (fasce, scarico del giovedì con dedicate, ferie, contratti,
+  turni del 30/11, Kacorri in maternità, chiavi) il motore dà 5 giorni a testa. Il piano è stato tolto
+  prima di poterlo confrontare dato per dato: la causa resta da trovare sul prossimo piano.

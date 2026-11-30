@@ -21,7 +21,7 @@
 import { eLunediFisso, coperturaDelLunedi, scegliLunedi, chiHaChiuso, eFeriale, LAVORO_VIETATO_FERIALE_MINUTI } from './lunediFisso';
 import { festivitaItaliane } from './ferieRichiesta';
 import {
-  SLOT_MINUTI, REGOLE_DEFAULT, LUNEDI_MAX_PERSONE, eFestivo, giornoIso, giornoPieno, lunediDi, giorniDellaSettimana, pausaPer, pausaMinimaPerPresenza, proponiSettimana,
+  SLOT_MINUTI, REGOLE_DEFAULT, LUNEDI_MAX_PERSONE, RIPOSO_LEGALE, eFestivo, giornoIso, giornoPieno, lunediDi, giorniDellaSettimana, pausaPer, pausaMinimaPerPresenza, proponiSettimana,
   ritoccaScoperture, oreLavorate, lavoroMassimoGiorno, limitiPersona, rispettaFasce, oreScoperte, oreSottoModa, scopertureDelGiorno, coperturaLorda, copertura, minuti, hhmm,
   azzeraChiusura, finestraLavoro, pausaDelTurno, applicaChiusure,
   type GiornoPiano, type PersonaTurni, type RegoleTurni, type Turno, type Scopertura, type Fascia,
@@ -1607,7 +1607,34 @@ function pianificaMeseConRegola(args: {
     // Rete di sicurezza: nessun turno fuori dagli accordi della scheda.
     const fissiRef = new Set(fissiSett);
     // e nessun turno proposto che cominci o finisca nella chiusura di meta' giornata (446)
-    const dellaSettimana = applicaChiusure(gg, rispettaFasce(esito.filter((t) => !fissiRef.has(t)), args.persone, regole), regole);
+    let dellaSettimana = applicaChiusure(gg, rispettaFasce(esito.filter((t) => !fissiRef.has(t)), args.persone, regole), regole);
+    // Regola 3 come ultima parola (Patrizio, 30/11/2026: «il negozio non può rimanere scoperto [...] quell'errore
+    // me lo dai solo se io, operatore, modifico un orario e mi sbaglio, ma non te che mi produci il turno da zero»).
+    // Se dopo tutti i passi resta una mezz'ora di apertura senza nessuno, si copre anche oltre il contratto
+    // (straordinario). Limiti: il riposo di legge (chi ha gia' 6 giorni non ne riceve un settimo), ferie e
+    // accordi della scheda (nonDisponibile, fasce), e i turni fissi (a mano, pubblicati, lunedi' fisso, altro
+    // mese), che contano come presenza ma non si toccano: passano con un id che nessuna persona ha.
+    {
+      const FISSO = '§fisso§';
+      const fissiCome = fissiSett.map((t) => ({ ...t, employeeId: `${FISSO}${t.employeeId}` }));
+      const vuota = (lista: Turno[]) => base.some((g) => !g.chiuso && copertura(g, lista).some((c) => c < 1));
+      if (vuota([...dellaSettimana, ...fissiCome])) {
+        const lavoraIl = (id: string, d: string) => [...dellaSettimana, ...fissiSett].some((t) => t.employeeId === id && t.data === d)
+          || (!nelMese(d) && (args.oreFuoriMese?.get(id)?.get(d) ?? 0) > 0);
+        const settimana = giorniDellaSettimana(lun);
+        const conStraordinario: PersonaTurni[] = perCopertura.map((c) => {
+          const pieni = settimana.filter((d) => lavoraIl(c.id, d)).length >= 7 - RIPOSO_LEGALE;
+          return {
+            ...c,
+            ore: c.ore + regole.turnoMaxOre * date.length,
+            nonDisponibile: pieni ? new Set([...c.nonDisponibile, ...date.filter((d) => !lavoraIl(c.id, d))]) : c.nonDisponibile,
+          };
+        });
+        const coperto = copriOrarioMinimo(base, [...dellaSettimana, ...fissiCome], conStraordinario, riservaCopertura, regole)
+          .filter((t) => !t.employeeId.startsWith(FISSO));
+        dellaSettimana = applicaChiusure(gg, rispettaFasce(coperto, args.persone, regole), regole);
+      }
+    }
     turni.push(...dellaSettimana, ...lunFissi);
     // pezzo di settimana con l'altro mese ancora da fare: la quota del pezzo e' quello che ci sta dentro
     if (pezzoLibero && date.length < 7 && !altroMesePianificato(lun)) {

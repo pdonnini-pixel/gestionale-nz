@@ -540,3 +540,22 @@ describe('sposta un turno e allunga quello di una collega (Patrizio, 02/11/2026)
     for (const p of persone) expect(dopo.filter((x) => x.employeeId === p.id).reduce((a, x) => a + oreLavorate(x), 0)).toBeLessThanOrEqual(p.ore + 1e-9);
   });
 });
+
+describe('il piano generato non lascia mai il negozio scoperto (Patrizio, 30/11/2026)', () => {
+  it('con ore di contratto che non bastano copre lo stesso, con lo straordinario, senza togliere il riposo di legge', () => {
+    const orari = [1, 2, 3, 4, 5, 6, 7].map((g) => ({ giorno: g, chiuso: false, apre: '10:00', chiude: '20:00' }));
+    const tutte = Array.from({ length: 35 }, (_, i) => new Date(Date.UTC(2026, 10, 30 + i)).toISOString().slice(0, 10));
+    const giorni = costruisciGiorni(tutte, orari, [], []);
+    const atteso = new Map(tutte.map((d) => [d, Array.from({ length: 24 }, (_, h) => (h >= 10 && h < 20 ? 10 : 0))]));
+    // due persone da 20 ore: 40 ore per un negozio aperto 70 ore a settimana
+    const persone = [20, 20].map((ore, i) => ({ id: `p${i}`, oreSettimana: ore, nonDisponibile: new Set<string>(), oreFerie: new Map<string, number>() }));
+    const R = { ...REGOLE_DEFAULT, pausaMinuti: 30, pausaLungaMinuti: 30, duePersone: false, lunediFisso: false };
+    const e = pianificaMese({ mese: '2026-12', giorni, persone, regola: 'nessuno', storicoWeekend: new Map(), atteso, regole: R });
+    const dicembre = e.giorni.filter((g) => g.data.startsWith('2026-12') && !g.chiuso);
+    for (const g of dicembre) expect(copertura(g, e.turni).every((c) => c >= 1), g.data).toBe(true);
+    for (const lun of ['2026-12-07', '2026-12-14', '2026-12-21']) {
+      const sett = tutte.filter((d) => d >= lun && d < new Date(Date.parse(lun) + 7 * 864e5).toISOString().slice(0, 10));
+      for (const p of persone) expect(new Set(e.turni.filter((t) => t.employeeId === p.id && sett.includes(t.data)).map((t) => t.data)).size).toBeLessThanOrEqual(6);
+    }
+  }, 60000);
+});
