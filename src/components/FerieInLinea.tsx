@@ -5,6 +5,7 @@
 import { useState } from 'react';
 import { CalendarClock, Check, RefreshCw, Trash2 } from 'lucide-react';
 import { NOME_VOCE, TESTO_RESTO, type MotivoResto, type QuadroVoce } from '../lib/ferieInLinea';
+import { oreEMinuti } from '../lib/turni';
 
 export interface PropostaInRiga {
   requestId: string; data: string; tipo: 'giornata' | 'ore'; ore: number;
@@ -76,7 +77,7 @@ export default function FerieInLinea(props: {
           Con le {fmt(costo.oreProposte)} ore proposte, rispetto allo stesso mese senza:
           {piuScoperte > 0.25 && <> <b>{fmt(piuScoperte)} ore in più sotto gli ingressi</b> (da {fmt(costo.senza.scoperte)} a {fmt(costo.con.scoperte)})</>}
           {piuScoperte > 0.25 && piuStraord > 0.25 && ' e'}
-          {piuStraord > 0.25 && <> <b>{fmt(piuStraord)} ore di straordinario in più</b> (da {fmt(costo.senza.straordinario)} a {fmt(costo.con.straordinario)})</>}.
+          {piuStraord > 0.25 && <> <b>{oreEMinuti(piuStraord)} di straordinario in più</b> (da {oreEMinuti(costo.senza.straordinario)} a {oreEMinuti(costo.con.straordinario)})</>}.
           Le persone minime delle fasce restano coperte come prima.
         </p>
       )}

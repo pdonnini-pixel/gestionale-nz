@@ -61,3 +61,13 @@ describe('quando lavora: festivi e giorni speciali (Patrizio, 30/11/2026)', () =
     expect(testoAccordo(accordo({ festivi: true }))).toBe('sempre disponibile');
   });
 });
+
+import { oreEMinuti } from './turni';
+describe('ore e minuti (Patrizio, 30/11/2026)', () => {
+  it('gli straordinari si scrivono in ore e minuti', () => {
+    expect(oreEMinuti(2.3333)).toBe("2 h 20'");
+    expect(oreEMinuti(3)).toBe('3 h');
+    expect(oreEMinuti(0.75)).toBe("45'");
+    expect(oreEMinuti(1.5)).toBe("1 h 30'");
+  });
+});

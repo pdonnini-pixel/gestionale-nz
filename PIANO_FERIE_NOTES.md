@@ -491,3 +491,20 @@ In tutti i sedici casi: ore sotto le persone minime non peggiorate, giorni con u
 - Un piano creato prima della 411 non ha proposte: nascono alla creazione del piano. Per averle si toglie e si rifà.
 - Il ricalcolo di una settimana rifà il conto di tutto il mese e ne prende solo quella settimana: il riepilogo del piano dopo un ricalcolo parziale descrive il mese ricalcolato, non i turni rimasti fermi nelle altre settimane se erano stati cambiati a mano.
 - «Togli piano» cancella anche i turni messi a mano del piano (regola del 21/10/2026, con conferma): non esiste un registro delle cancellazioni delle bozze; i turni pubblicati annullati o tolti dalla pubblicazione restano in `turni_pubblicati_tolti` (migration 424, 17/11/2026).
+
+## Solo approvate nei turni, un solo pulsante, stagioni (30/11/2026)
+
+Patrizio, 30/11/2026: il giorno chiesto passa da arancione (in sospeso) a verde (approvato) o rosso
+(rifiutato); nei turni entrano solo i verdi, i rossi sono giorni lavorati. Le ferie che le persone
+non hanno chiesto il sistema le propone nei periodi in cui c'è meno lavoro.
+
+- `STATI_FERIE_APPROVATE = ['approvata','approvata_parziale','chiusa']`, `GIORNI_FERIE_VALIDI = ['approvato']`
+  in `PianiMensili.tsx` e `PianoTurni.tsx` (prima contavano anche `inviata`/`richiesto`).
+- Un solo «Crea il piano del mese». «Ricalcola il mese» toglie le bozze `piano_mese` del piano e rifà
+  le proposte con `proponiInLinea`, poi i turni. All'apertura del piano: `riepilogo.daRifare` → mese
+  intero; giorno approvato su un turno proposto → quella settimana (`giaRimesso` evita i giri a vuoto).
+- `outlet_ferie_stagioni` (495): periodi `bassa`/`alta` per negozio, scheda 10 di «Regole e orari»
+  (`StagioniFerie.tsx`). `quotaDelMese(stagioni, mese)` = giorni di bassa del mese / giorni di bassa
+  dei 12 mesi da lì; null senza bassa → in linea con il mese come prima. Con la quota l'obiettivo del
+  mese è (residuo a fine mese + ore già del mese + maturato × 11) × quota, mai oltre il residuo.
+  Proposte solo nei giorni di bassa (`inBassaStagione`, l'alta vince sulla bassa).

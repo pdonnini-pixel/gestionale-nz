@@ -9,7 +9,7 @@ import { Modal } from './ui/Modal';
 import { useToast } from './Toast';
 import { supabase } from '../lib/supabase';
 import { formattaDataBreve } from '../lib/organico';
-import { NOMI_GIORNO_BREVI, hhmm, minuti, oreLavorate, pausaDelTurno, pausaMinimaPerPresenza, pausaPagataDelTurno, pausaPer, presenzaGiusta, sovrapposizioneChiusura, type RegoleTurni } from '../lib/turni';
+import { NOMI_GIORNO_BREVI, hhmm, minuti, oreLavorate, oreEMinuti, pausaDelTurno, pausaMinimaPerPresenza, pausaPagataDelTurno, pausaPer, presenzaGiusta, sovrapposizioneChiusura, type RegoleTurni } from '../lib/turni';
 import { MOTIVI_STRAORDINARIO } from '../lib/ottimizzaTurni';
 import { oreGiornata } from '../lib/pianoMensile';
 import { oreTrasferta, type Trasferta } from '../lib/trasferte';
@@ -451,7 +451,7 @@ export default function EditorTurno({
               <label key={x.id} className={`flex items-start gap-2 rounded-md px-2 py-1.5 cursor-pointer ${scelta === x.id ? 'bg-slate-50' : ''}`}>
                 <input type="radio" name="scelta-straordinario" checked={scelta === x.id} onChange={() => scegli(x.id)} className="mt-1" />
                 <span className="text-sm">
-                  <span className="font-medium text-slate-800">{x.nome}{x.id === 'sistema' && scelta === 'sistema' ? `: oggi ${fmt(oreStraord)} h` : ''}</span>
+                  <span className="font-medium text-slate-800">{x.nome}{x.id === 'sistema' && scelta === 'sistema' ? `: oggi ${oreEMinuti(oreStraord)}` : ''}</span>
                   {scelta === x.id && <span className="block text-xs text-slate-500">{x.spiega}</span>}
                 </span>
               </label>
@@ -476,12 +476,12 @@ export default function EditorTurno({
             <div className="mt-3 border-t border-slate-200 pt-2 text-sm">
               <p className="text-slate-700">
                 <span className="font-semibold">{titoloConto}</span> di {nomeBreve}: <span className="tabular-nums">{fmt(cConto.programmate)} h</span> ordinarie su <span className="tabular-nums">{fmt(cConto.contratto)}</span> di contratto
-                {cConto.straord > 0.01 ? <>, più <span className="tabular-nums">{fmt(cConto.straord)} h</span> di straordinario{straordAltri > 0.01 && oreStraord > 0.01 ? ` (${fmt(oreStraord)} qui, ${fmt(straordAltri)} su altri turni)` : straordAltri > 0.01 ? ' su altri turni' : ''}</> : ''}.
+                {cConto.straord > 0.01 ? <>, più <span className="tabular-nums">{oreEMinuti(cConto.straord)}</span> di straordinario{straordAltri > 0.01 && oreStraord > 0.01 ? ` (${oreEMinuti(oreStraord)} qui, ${oreEMinuti(straordAltri)} su altri turni)` : straordAltri > 0.01 ? ' su altri turni' : ''}</> : ''}.
               </p>
               <p className={`text-xs mt-0.5 ${Math.abs(scarto) <= 0.25 ? 'text-emerald-700' : scarto < 0 ? 'text-slate-600' : 'text-amber-800'}`}>
                 {Math.abs(scarto) <= 0.25 ? 'In linea con il contratto.'
                   : scarto < 0 ? `${fmt(-scarto)} h ancora da assegnare (un turno, ferie o permesso).`
-                    : `${fmt(scarto)} h oltre il contratto non segnate come straordinario.`}
+                    : `${oreEMinuti(scarto)} oltre il contratto non segnate come straordinario.`}
                 {scelta === 'sistema' && ' Il sistema le ricalcola quando salvi.'}
               </p>
             </div>

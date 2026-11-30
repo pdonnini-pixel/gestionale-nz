@@ -705,6 +705,20 @@ export function oreInChiaro(ore: number): string {
   return `${segno}${Math.floor(m / 60)} h ${String(m % 60).padStart(2, '0')}'`;
 }
 
+/**
+ * Ore sempre in ore e minuti: «2 h 20'», «3 h», «45'» (Patrizio, 30/11/2026: gli straordinari
+ * «mettilo a ore minuti», non 2,33).
+ */
+export function oreEMinuti(ore: number): string {
+  const tot = Math.round(ore * 60);
+  const segno = tot < 0 ? '-' : '';
+  const m = Math.abs(tot);
+  const h = Math.floor(m / 60);
+  const r = m % 60;
+  if (!h) return `${segno}${r}'`;
+  return `${segno}${h} h${r ? ` ${String(r).padStart(2, '0')}'` : ''}`;
+}
+
 export function oreLavorate(t: Pick<Turno, 'inizio' | 'fine' | 'pausaMinuti'>): number {
   return Math.max(0, minuti(t.fine) - minuti(t.inizio) - (t.pausaMinuti || 0)) / 60;
 }

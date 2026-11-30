@@ -19,6 +19,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type MutableRefObjec
 import { Copy, Lock, Plus, Save, Sparkles, Trash2 } from 'lucide-react';
 import FasceEditor, { type FasciaSemplice } from './FasceEditor';
 import EventiDelNegozio from './EventiDelNegozio';
+import StagioniFerie from './StagioniFerie';
 import FeriePermessiNegozio from './FeriePermessiNegozio';
 import { useToast } from './Toast';
 import { Modal } from './ui/Modal';
@@ -727,6 +728,10 @@ export default function OrariNegozio({ companyId, outletId, nomeNegozio, puoScri
           <Scheda n={9} titolo="Ferie e permessi" sotto="La richiesta parte dall’app. Qui decidi chi la approva e quando si può chiedere. Questa scheda ha il suo pulsante «Salva ferie e permessi».">
             <FeriePermessiNegozio companyId={companyId} outletId={outletId} nomeNegozio={nomeNegozio} puoScrivere={puoScrivere} superAdvisor={puoFabbisogno}
               giorniCaldiTutti={!!regole.giorniPieni && (regole.caldiTutti ?? true)} />
+          </Scheda>
+          {/* stagioni per le ferie proposte (Patrizio, 30/11/2026, migration 495): si salvano riga per riga */}
+          <Scheda n={10} titolo="Stagioni per le ferie" sotto="Bassa e alta stagione del negozio: le ferie che le persone non hanno chiesto il sistema le propone solo in bassa stagione. Ogni periodo si salva subito.">
+            <StagioniFerie companyId={companyId} outletId={outletId} puoScrivere={puoScrivere} />
           </Scheda>
         </div>
       </div>

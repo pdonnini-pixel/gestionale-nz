@@ -21520,6 +21520,42 @@ export type Database = {
           },
         ]
       }
+      outlet_ferie_stagioni: {
+        Row: {
+          al: string
+          company_id: string
+          created_at: string
+          dal: string
+          id: string
+          nota: string | null
+          outlet_id: string
+          tipo: string
+          updated_by: string | null
+        }
+        Insert: {
+          al: string
+          company_id: string
+          created_at?: string
+          dal: string
+          id?: string
+          nota?: string | null
+          outlet_id: string
+          tipo: string
+          updated_by?: string | null
+        }
+        Update: {
+          al?: string
+          company_id?: string
+          created_at?: string
+          dal?: string
+          id?: string
+          nota?: string | null
+          outlet_id?: string
+          tipo?: string
+          updated_by?: string | null
+        }
+        Relationships: []
+      }
       outlet_events: {
         Row: {
           blocca_ferie: boolean

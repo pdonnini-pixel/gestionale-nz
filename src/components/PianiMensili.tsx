@@ -1,3 +1,4 @@
+import type { SupabaseClient } from '@supabase/supabase-js';
 // «Piano del mese»: i turni di un negozio per un mese intero, in piu' varianti
 // da confrontare (Patrizio, 20/10/2026).
 //
@@ -33,13 +34,13 @@ import { eseguiMossaSuShifts } from '../lib/spostaTurniDb';
 import SpostaTurnoModal from './SpostaTurnoModal';
 import { caricaTrasferte, copertureVerso, doveTrasferta, orePerData, oreTrasferta, type Trasferta } from '../lib/trasferte';
 import {
-  NOMI_GIORNO_BREVI, costruisciGiorni, opzioniGiorni, regoleDaRiga, giorniDellaSettimana, giornoIso, lunediDi, oreLavorate, eventiDelNegozio, eventiDelGiorno, personeInPiu,
+  NOMI_GIORNO_BREVI, costruisciGiorni, opzioniGiorni, regoleDaRiga, giorniDellaSettimana, giornoIso, lunediDi, oreLavorate, oreEMinuti, eventiDelNegozio, eventiDelGiorno, personeInPiu,
   REGOLE_DEFAULT, minuti, copertura, mancanza, type EventoNegozio, type GiornoPiano, type RegoleTurni, type Turno,
 } from '../lib/turni';
 import { turniCheValgono, type PianoDelMese } from '../lib/turniFuoriMese';
 import { chiHaChiuso } from '../lib/lunediFisso';
 import {
-  quadroPersona, scegliGiorni, rifinisciProposte, misuraPiano, maturaIlMese, messaggioDopoModifica, type GiornoFerieEsistente, type PropostaFerie, type RateoPersona, type RestoFerie,
+  quadroPersona, scegliGiorni, rifinisciProposte, misuraPiano, maturaIlMese, messaggioDopoModifica, quotaDelMese, inBassaStagione, type StagioneFerie, type GiornoFerieEsistente, type PropostaFerie, type RateoPersona, type RestoFerie,
 } from '../lib/ferieInLinea';
 import {
   caricaRatei, caricaGiorniConVoce, eProposta, salvaProposte, togliProposteDelPiano, togliProposta, spostaProposta, approvaProposta, puoDecidereFerie, riscriviTurniProposti, type GiornoFerieDb,
@@ -88,6 +89,12 @@ type Riepilogo = {
    * toglie il database; sparisce al primo «Ricalcola il mese» di chi gestisce i turni.
    */
   daRicalcolare?: boolean;
+  /**
+   * Turni e proposte di ferie da rifare da capo (Patrizio, 30/11/2026: «ricancella tutti i turni in
+   * modo che si riproducano»): chi gestisce i turni apre il piano e il mese si ricalcola da solo,
+   * proposte di ferie comprese. Sparisce a ricalcolo fatto.
+   */
+  daRifare?: boolean;
   /**
    * Ferie e permessi in linea con il mese (Patrizio, 14/11/2026): cosa ha proposto il sistema alla
    * creazione del piano e quanto costa in copertura. `senza` e `con` sono lo stesso mese calcolato
@@ -153,11 +160,12 @@ type TurnoDb = { id: string; employee_id: string; data: string; inizio: string; 
 // mese ha una sola variante. Le rotazioni di sabati e domeniche liberi restano nel
 // motore per i piani gia' salvati, ma non si propongono piu'.
 const REGOLE: RegolaWeekend[] = ['nessuno'];
-// Nei turni contano le ferie approvate e anche quelle chieste e in attesa
-// (Patrizio, 20/10/2026: «prendile in considerazione»): una richiesta
-// respinta torna disponibile al ricalcolo, un giorno respinto no.
-const STATI_FERIE_APPROVATE = ['inviata', 'approvata', 'approvata_parziale', 'chiusa'];
-const GIORNI_FERIE_VALIDI = ['richiesto', 'approvato'];
+// Nei turni contano solo i giorni di ferie approvati (Patrizio, 30/11/2026, sostituisce il
+// «prendile in considerazione» del 20/10 per quelle in attesa): l'arancione in sospeso riceve
+// un turno normale, il verde approvato è ferie, il rosso rifiutato è un giorno lavorato. Quando
+// un giorno viene approvato su un turno già proposto il piano del mese ricalcola quella settimana.
+const STATI_FERIE_APPROVATE = ['approvata', 'approvata_parziale', 'chiusa'];
+const GIORNI_FERIE_VALIDI = ['approvato'];
 const t5 = (t: string) => t.slice(0, 5);
 // Due decimali: con la pausa da 10 minuti un turno vale 7,83 ore, e a un decimale i conti non tornerebbero.
 const fmt = (n: number | undefined) => (n ?? 0).toLocaleString('it-IT', { maximumFractionDigits: 2 });
@@ -637,6 +645,11 @@ export default function PianiMensili({ companyId, outletId, nomeNegozio, dati, p
     const gv = await caricaGiorniConVoce(companyId, dalSaldo(rt.ratei), dateMese[dateMese.length - 1]);
     if (!gv.ha411) return null;
     const esistenti = esistentiDa(gv.giorni, null);
+    // alta e bassa stagione del negozio (495): dove la tabella manca le proposte restano in linea con il mese
+    const st = await (supabase as unknown as SupabaseClient).from('outlet_ferie_stagioni').select('dal, al, tipo').eq('outlet_id', outletId);
+    const stagioni = st.error ? [] : ((st.data as StagioneFerie[] | null) ?? []);
+    const quotaStagione = quotaDelMese(stagioni, mese);
+    const inStagione = (d: string) => quotaStagione == null || inBassaStagione(stagioni, d);
     const base = calcolaPiano(b, regola);
     const pp = new Map(base.personePiano.map((x) => [x.id, x]));
     const senzaTabulato: string[] = [];
@@ -645,7 +658,7 @@ export default function PianiMensili({ companyId, outletId, nomeNegozio, dati, p
       if (!oreSett) return [];
       const suoi = rt.ratei.filter((r) => r.employeeId === scheda.id);
       if (!suoi.length) { senzaTabulato.push(nomePersona(scheda)); return []; }
-      const quadro = quadroPersona({ ratei: suoi, giorni: esistenti.filter((g) => g.employeeId === scheda.id), mese, maturaIlMese: maturaIlMese(giorniInServizio(perGiorno)) });
+      const quadro = quadroPersona({ ratei: suoi, giorni: esistenti.filter((g) => g.employeeId === scheda.id), mese, maturaIlMese: maturaIlMese(giorniInServizio(perGiorno)), quotaStagione });
       return [{ id: scheda.id, oreGiornata: Math.round(oreFerieGiorno('giornata', 0, oreSett, b.regole) * 100) / 100, daProporre: Object.fromEntries(quadro.map((q) => [q.voce, q.daProporre])) }];
     });
     const negozio = dati.negozi.find((n) => n.id === outletId);
@@ -656,9 +669,9 @@ export default function PianiMensili({ companyId, outletId, nomeNegozio, dati, p
     const scelta = scegliGiorni({
       persone: daProporre,
       // il lunedì una fra responsabile e vice è in negozio: a loro il lunedì non si propone
-      giorniPerGiornata: (id) => dateMese.filter((d) => giornoPerProposta(b, pp.get(id)!, d, 'ferie') && !(giornoIso(d) === 1 && guida.includes(id))),
+      giorniPerGiornata: (id) => dateMese.filter((d) => giornoPerProposta(b, pp.get(id)!, d, 'ferie') && inStagione(d) && !(giornoIso(d) === 1 && guida.includes(id))),
       // il permesso a ore va in un giorno in cui la persona ha un turno abbastanza lungo da accorciare
-      giorniPerPermesso: (id) => dateMese.filter((d) => giornoPerProposta(b, pp.get(id)!, d, 'permessi')
+      giorniPerPermesso: (id) => dateMese.filter((d) => giornoPerProposta(b, pp.get(id)!, d, 'permessi') && inStagione(d)
         && base.esito.turni.some((t) => t.employeeId === id && t.data === d && oreLavorate(t) >= b.regole.turnoMinOre + 2)),
       ingressi,
       postiLiberi: (d) => {
@@ -787,7 +800,7 @@ export default function PianiMensili({ companyId, outletId, nomeNegozio, dati, p
       if (riepilogo.senzaRiposo?.length) {
         toast({ type: 'error', duration: 15000, message: `Attenzione: senza giorno di riposo ${testoSenzaRiposo(riepilogo.senzaRiposo)}. A toglierlo sono turni messi a mano, pubblicati o dell'altro mese: il sistema non li tocca, sistemali tu.` });
       }
-      toast({ type: 'success', message: `${ipotesi ? 'Simulazione' : 'Piano'} creat${ipotesi ? 'a' : 'o'}: ${esito.turni.length} turni, ${fmt(esito.oreScoperte)} ore sotto MODA nel mese${riepilogo.straordinario ? `, ${fmt(riepilogo.straordinario)} ore di straordinario` : ''}.` });
+      toast({ type: 'success', message: `${ipotesi ? 'Simulazione' : 'Piano'} creat${ipotesi ? 'a' : 'o'}: ${esito.turni.length} turni, ${fmt(esito.oreScoperte)} ore sotto MODA nel mese${riepilogo.straordinario ? `, ${oreEMinuti(riepilogo.straordinario)} di straordinario` : ''}.` });
       // I giorni liberi scelti dal sistema per chi non ne aveva: si salvano, cosi' restano gli stessi il mese dopo.
       if (!ipotesi && b.haGiorniLiberi && esito.giorniLiberi && b.regole.riposiMinSettimana == null) {
         const veri = new Map([...esito.giorniLiberi].filter(([id]) => !id.startsWith(ID_NUOVA)));
@@ -996,7 +1009,7 @@ export default function PianiMensili({ companyId, outletId, nomeNegozio, dati, p
   // Si rifanno solo i turni proposti dal sistema ancora in bozza, nelle settimane toccate o in
   // tutto il mese: i turni messi a mano e quelli pubblicati restano fermi e contano come ore
   // già fatte. Mai su un mese chiuso.
-  const ricalcola = async (cosa: string[] | 'mese', base?: BaseMese): Promise<boolean> => {
+  const ricalcola = async (cosa: string[] | 'mese', base?: BaseMese, extra?: Partial<Riepilogo>): Promise<boolean> => {
     if (!pianoAperto || pianoAperto.simulazione) return false;
     if (chiuso) { toast({ type: 'warning', message: 'Il mese è chiuso: i turni non si ricalcolano.' }); return false; }
     const b = base ?? await caricaBase();
@@ -1037,6 +1050,7 @@ export default function PianiMensili({ companyId, outletId, nomeNegozio, dati, p
         return [id, h ? { ...x, contratto: x.contratto + h, pianificate: x.pianificate + h, trasferte: Math.max(0, (x.trasferte ?? 0) - h) } : x];
       })),
       senzaRiposo: esito.senzaRiposo?.length ? esito.senzaRiposo.map((x) => ({ nome: nomeDi(x.employeeId), lunedi: x.lunedi })) : undefined,
+      ...extra,
     };
     // Con un profilo che i turni non li gestisce un elenco vuoto non si scrive (svuoterebbe quei giorni):
     // se non c'era niente da togliere non c'è niente da fare, altrimenti serve chi gestisce i turni.
@@ -1129,12 +1143,74 @@ export default function PianiMensili({ companyId, outletId, nomeNegozio, dati, p
     await spostaProposta(requestId, nuova);
     return dopoLaModifica('spostata', [...new Set([lunediDi(gg[0].data), lunediDi(nuova)])], b);
   });
+  // «Ricalcola il mese» rifà anche le proposte di ferie e permessi (Patrizio, 30/11/2026): quando il sistema
+  // propone una turnazione tiene conto delle ferie da smaltire, con le stagioni del negozio. Le bozze del
+  // piano si tolgono e si rifanno; le ferie approvate e quelle chieste dalle persone non si toccano.
   const ricalcolaMese = () => conLavoro(async () => {
     let fatto: boolean;
-    try { fatto = await ricalcola('mese'); } catch (e) {
+    let testoProposte = '';
+    try {
+      const b = await caricaBase();
+      if (!b || !pianoAperto) return null;
+      let extra: Partial<Riepilogo> = { daRifare: undefined };
+      if (!pianoAperto.simulazione && !pianoAperto.riepilogo.senzaFerie && !chiuso && decideFerie) {
+        const inLinea = await proponiInLinea(b, pianoAperto.regola_weekend).catch(() => null);
+        if (inLinea) {
+          await togliProposteDelPiano(pianoAperto.id);
+          if (inLinea.proposte.length) {
+            const { data: u } = await supabase.auth.getUser();
+            await salvaProposte({
+              companyId, planId: pianoAperto.id, outletCode: dati.negozi.find((n) => n.id === outletId)?.code ?? null,
+              titolo: `Proposta del piano di ${NOMI_MESE[Number(mese.slice(5))]} ${mese.slice(0, 4)}`,
+              proposte: inLinea.proposte, utenteId: u.user?.id ?? null, utenteNome: null,
+            });
+          }
+          const straordDi = (e: EsitoPianoMese) => Object.values(e.persone).reduce((a, x) => a + x.straordinario, 0);
+          extra = {
+            ...extra,
+            ferieInLinea: {
+              oreProposte: inLinea.proposte.reduce((a, x) => a + x.ore, 0), giornate: inLinea.proposte.filter((x) => x.tipo === 'giornata').length,
+              resti: inLinea.resti.filter((x) => x.motivo !== 'meno_di_mezzora').map((x) => ({ employeeId: x.employeeId, nome: nomeDi(x.employeeId), ore: x.ore, motivo: x.motivo })),
+              senza: { scoperte: inLinea.base.esito.oreScoperte, straordinario: straordDi(inLinea.base.esito) },
+              con: { scoperte: inLinea.con.esito.oreScoperte, straordinario: straordDi(inLinea.con.esito) },
+              senzaTabulato: inLinea.senzaTabulato,
+            },
+          };
+          testoProposte = ` Proposte di ferie e permessi rifatte: ${fmt(inLinea.proposte.reduce((a, x) => a + x.ore, 0))} ore.`;
+        }
+      }
+      fatto = await ricalcola('mese', b, extra);
+    } catch (e) {
       throw new Error(`Il mese non è stato ricalcolato (${e instanceof Error ? e.message : 'errore'}): premi di nuovo «Ricalcola il mese».`);
     }
-    return fatto ? 'Mese ricalcolato con le ferie e i permessi di adesso. I turni messi a mano e quelli pubblicati non sono stati toccati.' : null;
+    return fatto ? `Mese ricalcolato con le ferie approvate di adesso.${testoProposte} I turni messi a mano e quelli pubblicati non sono stati toccati.` : null;
+  });
+
+  // Il piano si rimette in pari da solo (Patrizio, 30/11/2026), quando lo apre chi gestisce i turni:
+  // - piano segnato «da rifare»: si ricalcola tutto il mese, proposte di ferie comprese;
+  // - un giorno di ferie approvato dopo la creazione cade su un turno proposto: si ricalcola quella settimana.
+  // Una volta per piano e per stato dei dati, così non gira in tondo.
+  const giaRimesso = useRef(new Set<string>());
+  useEffect(() => {
+    if (!pianoAperto || pianoAperto.simulazione || chiuso || !puoModificare || lavoro || caricamento) return;
+    if (pianoAperto.riepilogo.daRifare) {
+      const k = `rifare|${pianoAperto.id}`;
+      if (giaRimesso.current.has(k)) return;
+      giaRimesso.current.add(k);
+      void ricalcolaMese();
+      return;
+    }
+    const inConflitto = turniPiano.filter((t) => t.origine === 'proposta' && t.stato === 'bozza' && t.data >= oggiRoma()
+      && ferieRegistrate.some((f) => f.employee_id === t.employee_id && f.data === t.data && f.tipo === 'giornata'));
+    if (!inConflitto.length) return;
+    const settimane = [...new Set(inConflitto.map((t) => lunediDi(t.data)))].sort();
+    const k = `ferie|${pianoAperto.id}|${inConflitto.map((t) => t.id).sort().join(',')}`;
+    if (giaRimesso.current.has(k)) return;
+    giaRimesso.current.add(k);
+    void conLavoro(async () => {
+      const fatto = await ricalcola(settimane);
+      return fatto ? `Ferie approvate dopo la creazione del piano: ricalcolate le settimane ${settimane.map((d) => `${Number(d.slice(8))}/${Number(d.slice(5, 7))}`).join(', ')}.` : null;
+    });
   });
 
   // Il riquadro «Ferie e permessi in linea con il mese»: dal vivo, con le ferie e le proposte di adesso.
@@ -1370,16 +1446,10 @@ export default function PianiMensili({ companyId, outletId, nomeNegozio, dati, p
             {regoleMancanti.length > 0 && (
               <button type="button" onClick={creaVarianti} disabled={!!lavoro}
                 className="inline-flex items-center gap-1.5 text-sm px-4 py-2 rounded-lg bg-blue-600 text-white font-semibold hover:bg-blue-700 disabled:opacity-50">
-                <Plus size={15} /> {lavoro && lavoro !== 'simulazione' && !lavoro.startsWith('disp-') && !lavoro.startsWith('senza-') ? 'Calcolo il piano…' : 'Crea il piano del mese (con ferie e permessi)'}
+                <Plus size={15} /> {lavoro && lavoro !== 'simulazione' && !lavoro.startsWith('disp-') && !lavoro.startsWith('senza-') ? 'Calcolo il piano…' : 'Crea il piano del mese'}
               </button>
             )}
-            {regoleMancantiSenza.length > 0 && (
-              <button type="button" onClick={creaVariantiSenza} disabled={!!lavoro}
-                title="Il calendario dell'organico pieno, come se nessuno avesse ferie o permessi: le ferie si inseriscono poi dal calendario"
-                className="inline-flex items-center gap-1.5 text-sm px-4 py-2 rounded-lg border border-blue-300 bg-white text-blue-800 font-semibold hover:bg-blue-50 disabled:opacity-50">
-                <Plus size={15} /> {lavoro?.startsWith('senza-') ? 'Calcolo il piano…' : 'Crea il piano senza ferie'}
-              </button>
-            )}
+            {/* un solo pulsante (Patrizio, 30/11/2026): le ferie approvate entrano sempre, le proposte nascono sempre */}
             <button type="button" onClick={() => setSim(sim ? null : simulazioneVuota())} disabled={!!lavoro}
               className={`inline-flex items-center gap-1.5 text-sm px-4 py-2 rounded-lg border font-semibold disabled:opacity-50 ${sim ? 'bg-violet-600 border-violet-600 text-white' : 'border-violet-300 bg-violet-50 text-violet-900 hover:bg-violet-100'}`}>
               <FlaskConical size={15} /> {sim ? 'Chiudi la simulazione' : 'Simulazione'}
@@ -1575,7 +1645,7 @@ export default function PianiMensili({ companyId, outletId, nomeNegozio, dati, p
       ) : (
         <section className="space-y-4">
           {[
-            { chiave: 'con', titolo: 'Proposta con ferie e permessi', nota: 'il calendario calcolato con le ferie e i permessi di adesso', lista: [...variantiCon, ...piani.filter((x) => x.simulazione)] },
+            { chiave: 'con', titolo: 'Piano del mese', nota: 'il calendario calcolato con le ferie approvate di adesso', lista: [...variantiCon, ...piani.filter((x) => x.simulazione)] },
             { chiave: 'senza', titolo: 'Senza ferie e permessi: organico pieno', nota: 'tutte al lavoro; scelto il calendario, le ferie si inseriscono cliccando la casella', lista: variantiSenza },
           ].filter((gr) => gr.lista.length > 0).map((gr, _i, gruppi) => (
           <div key={gr.chiave}>
@@ -1642,7 +1712,7 @@ export default function PianiMensili({ companyId, outletId, nomeNegozio, dati, p
                   })() : null}
                   <dl className="mt-2 grid grid-cols-3 gap-2 text-xs">
                     <div><dt className="text-slate-500">A chiamata</dt><dd className="font-semibold text-slate-800 tabular-nums">{fmt(p.riepilogo.oreRiserva)} h</dd></div>
-                    <div><dt className="text-slate-500">Straordinari</dt><dd className="font-semibold text-slate-800 tabular-nums">{fmt(p.riepilogo.straordinario)} h</dd></div>
+                    <div><dt className="text-slate-500">Straordinari</dt><dd className="font-semibold text-slate-800 tabular-nums">{oreEMinuti(p.riepilogo.straordinario ?? 0)}</dd></div>
                     <div><dt className="text-slate-500">Weekend liberi</dt><dd className="font-semibold text-slate-800">{liberi.length ? (Math.min(...liberi) === Math.max(...liberi) ? `${Math.min(...liberi)} a testa` : `${Math.min(...liberi)}-${Math.max(...liberi)} a testa`) : '-'}</dd></div>
                   </dl>
                   <div className="mt-3 flex items-center gap-2" onClick={(e) => e.stopPropagation()}>
@@ -1774,7 +1844,7 @@ export default function PianiMensili({ companyId, outletId, nomeNegozio, dati, p
             onApprova={approvaUna} onApprovaTutte={approvaTutte} onSposta={spostaUna} onTogli={togliUna} onRicalcolaMese={ricalcolaMese} />
           {!pianoAperto.riepilogo.ferieInLinea && (
             <p className="text-xs text-slate-500 bg-slate-50 border border-slate-200 rounded-lg px-3 py-2">
-              Questo piano è stato creato senza le proposte di ferie e permessi: nascono quando si crea il piano «con ferie e permessi». Per averle, togli il piano e rifallo.
+              Questo piano non ha ancora le proposte di ferie e permessi: nascono con «Ricalcola il mese».
             </p>
           )}
         </>
@@ -1833,7 +1903,7 @@ export default function PianiMensili({ companyId, outletId, nomeNegozio, dati, p
                   </span>
                 )}
                 {(pianoAperto.riepilogo.oreRiserva ?? 0) > 0 && <span className="px-2 py-1 rounded-md bg-slate-100 text-slate-700">{fmt(pianoAperto.riepilogo.oreRiserva)} ore a chiamata</span>}
-                {(pianoAperto.riepilogo.straordinario ?? 0) > 0.25 && <span className="px-2 py-1 rounded-md bg-amber-50 text-amber-800">{fmt(pianoAperto.riepilogo.straordinario)} ore di straordinario</span>}
+                {(pianoAperto.riepilogo.straordinario ?? 0) > 0.25 && <span className="px-2 py-1 rounded-md bg-amber-50 text-amber-800">{oreEMinuti(pianoAperto.riepilogo.straordinario ?? 0)} di straordinario</span>}
               </div>
             </div>
             {puoScrivere && pianoAperto.stato === 'scelto' && !pianoAperto.simulazione && bozzeAperto > 0 && !chiuso && (
@@ -1994,7 +2064,7 @@ export default function PianiMensili({ companyId, outletId, nomeNegozio, dati, p
                     <span title={`${t.inizio}-${t.fine}, ${fmt(ore)} ore${t.pausa_minuti ? ` con ${t.pausa_minuti}' di pausa` : ''}`}
                       className={`block rounded-md px-1 py-1 leading-tight ${riga.nuova ? 'bg-violet-100 text-violet-900' : 'ore_straordinario' in t && Number(t.ore_straordinario ?? 0) > 0 ? 'bg-amber-100 text-amber-950 ring-1 ring-inset ring-amber-400' : t.pubblicato ? 'bg-blue-600 text-white' : 'bg-blue-50 text-blue-900 ring-1 ring-inset ring-blue-200'}`}>
                       <span className="block font-semibold tabular-nums">{t.inizio.replace(/:00$/, '')}–{t.fine.replace(/:00$/, '')}</span>
-                      <span className="block text-[10px] opacity-80">{fmt(ore)} h{'ore_straordinario' in t && Number(t.ore_straordinario ?? 0) > 0 ? ` · ${Number(t.ore_straordinario) >= ore - 1e-9 ? 'straord.' : `${fmt(Number(t.ore_straordinario))} straord.`}` : ''}</span>
+                      <span className="block text-[10px] opacity-80">{fmt(ore)} h{'ore_straordinario' in t && Number(t.ore_straordinario ?? 0) > 0 ? ` · ${Number(t.ore_straordinario) >= ore - 1e-9 ? 'straord.' : `${oreEMinuti(Number(t.ore_straordinario))} straord.`}` : ''}</span>
                     </span>
                     {f && <span title={f.proposta ? titoloProposta : undefined} className={`block mt-0.5 text-[10px] ${f.proposta ? 'text-violet-700' : 'text-amber-800'}`}>{fTesto}</span>}
                   </>
@@ -2074,7 +2144,7 @@ export default function PianiMensili({ companyId, outletId, nomeNegozio, dati, p
                                             : scarto < 0 ? <span className="text-slate-700 font-semibold">{fmt(-scarto)} h da assegnare</span>
                                               : <span className="text-amber-800 font-semibold">{fmt(scarto)} h in più</span>}
                                           {anticipate > 0.25 && <span className="block text-blue-800" title="Ore della stessa settimana che toccherebbero all'altro mese, usate qui per coprire il negozio: non sono straordinario">+ {fmt(anticipate)} h anticipate</span>}
-                                          {straordSett > 0.25 && <span className="block text-amber-800">+ {fmt(straordSett)} h straordinario</span>}
+                                          {straordSett > 0.25 && <span className="block text-amber-800">+ {oreEMinuti(straordSett)} straordinario</span>}
                                         </span>
                                       ) : !riga.nuova && <span className="block text-[11px] font-normal text-slate-500">{fmt(programmate + straordSett)} h, a chiamata</span>}
                                     </td>
@@ -2104,7 +2174,7 @@ export default function PianiMensili({ companyId, outletId, nomeNegozio, dati, p
                                         </>
                                       ) : !riga.nuova && <span className="block text-[10px] text-slate-500">a chiamata</span>}
                                       {anticipate > 0.25 && <span className="block text-[10px] text-blue-800">+ {fmt(anticipate)} h anticipate</span>}
-                                      {straordSett > 0.25 && <span className="block text-[10px] text-amber-800">+ {fmt(straordSett)} h straord.</span>}
+                                      {straordSett > 0.25 && <span className="block text-[10px] text-amber-800">+ {oreEMinuti(straordSett)} straord.</span>}
                                     </td>
                                   </tr>
                                 );
@@ -2121,7 +2191,7 @@ export default function PianiMensili({ companyId, outletId, nomeNegozio, dati, p
                                       <>
                                         <span className="block text-sm font-semibold text-slate-900">{fmt(ore)} h</span>
                                         <span className="block text-[10px] text-slate-500">tutto il negozio</span>
-                                        {straord > 0.25 && <span className="block text-[10px] text-amber-800">+ {fmt(straord)} h straord.</span>}
+                                        {straord > 0.25 && <span className="block text-[10px] text-amber-800">+ {oreEMinuti(straord)} straord.</span>}
                                       </>
                                     );
                                   })()}
@@ -2215,7 +2285,7 @@ export default function PianiMensili({ companyId, outletId, nomeNegozio, dati, p
                               </td>
                               <td className="px-3 py-2 text-right tabular-nums">
                                 <span className="font-semibold">{fmt(ordinarie)} h</span>
-                                {segnate > 0.25 && <span className="block text-xs text-amber-800">+ {fmt(segnate)} h straordinario</span>}
+                                {segnate > 0.25 && <span className="block text-xs text-amber-800">+ {oreEMinuti(segnate)} straordinario</span>}
                               </td>
                               <td className="px-3 py-2 text-xs">
                                 {daLavorare == null ? (fatte > 0 ? <span className="text-slate-600">chiamata per i buchi</span> : <span className="text-slate-400">non chiamata</span>) : (

@@ -95,6 +95,42 @@ export interface QuadroVoce {
   residuoSenzaProposte: number;
 }
 
+// ── Alta e bassa stagione del negozio (Patrizio, 30/11/2026; tabella outlet_ferie_stagioni, 495) ──
+// «le ferie quelle non proposte dal dipendente devono essere ripianificate nei mesi in cui c'è meno
+// lavoro»: dove il negozio ha periodi di bassa stagione, le proposte smaltiscono il residuo e il
+// maturato dei prossimi dodici mesi solo nei giorni di bassa stagione, divisi in proporzione ai
+// giorni di bassa di ogni mese. Nell'alta stagione (e fuori dai periodi) non si propone niente.
+
+export interface StagioneFerie { dal: string; al: string; tipo: 'bassa' | 'alta' }
+
+const piuGiorni = (d: string, n: number) => { const x = new Date(`${d}T00:00:00Z`); x.setUTCDate(x.getUTCDate() + n); return x.toISOString().slice(0, 10); };
+const piuMesi = (mese: string, n: number) => { const x = new Date(Date.UTC(Number(mese.slice(0, 4)), Number(mese.slice(5, 7)) - 1 + n, 1)); return x.toISOString().slice(0, 7); };
+
+/** Il giorno è di bassa stagione: dentro un periodo di bassa e non dentro uno di alta (l'alta vince). */
+export function inBassaStagione(stagioni: StagioneFerie[], d: string): boolean {
+  return stagioni.some((s) => s.tipo === 'bassa' && s.dal <= d && d <= s.al)
+    && !stagioni.some((s) => s.tipo === 'alta' && s.dal <= d && d <= s.al);
+}
+
+/** Quanti giorni di bassa stagione fra due date comprese. */
+export function giorniDiBassa(stagioni: StagioneFerie[], dal: string, al: string): number {
+  let n = 0;
+  for (let d = dal; d <= al; d = piuGiorni(d, 1)) if (inBassaStagione(stagioni, d)) n++;
+  return n;
+}
+
+/**
+ * La parte del residuo e del maturato dei prossimi dodici mesi che tocca a questo mese: i giorni di
+ * bassa stagione del mese diviso quelli dei dodici mesi che partono da qui. null = il negozio non ha
+ * bassa stagione nei prossimi dodici mesi, e le proposte restano «in linea con il mese».
+ */
+export function quotaDelMese(stagioni: StagioneFerie[], mese: string): number | null {
+  if (!stagioni.some((s) => s.tipo === 'bassa')) return null;
+  const totale = giorniDiBassa(stagioni, `${mese}-01`, fineMese(piuMesi(mese, 11)));
+  if (!totale) return null;
+  return giorniDiBassa(stagioni, `${mese}-01`, fineMese(mese)) / totale;
+}
+
 /**
  * Il quadro di una persona per il mese: quanto matura, quanto è già chiesto o approvato, quanto
  * resta da proporre e che residuo avrà a fine mese. `giorni` sono tutti i suoi giorni di ferie e
@@ -104,6 +140,8 @@ export interface QuadroVoce {
  */
 export function quadroPersona(args: {
   ratei: RateoPersona[]; giorni: GiornoFerieEsistente[]; mese: string; maturaIlMese: boolean;
+  /** con la bassa stagione: la parte di residuo e maturato dei dodici mesi che tocca a questo mese (quotaDelMese) */
+  quotaStagione?: number | null;
 }): QuadroVoce[] {
   const fine = fineMese(args.mese);
   return args.ratei.map((r) => {
@@ -121,11 +159,17 @@ export function quadroPersona(args: {
     const approvate = somma(delMese, 'approvato');
     const inAttesa = somma(delMese, 'in_attesa');
     const proposte = somma(delMese, 'proposta');
-    // in linea con il mese: si propone quello che manca per arrivare al maturato, mai più di quello che la persona ha
-    const daProporre = Math.max(0, Math.min(matura - approvate - inAttesa - proposte, residuoSenzaProposte - proposteFino));
+    const residuoFine = residuoSenzaProposte - proposteFino;
+    // in linea con il mese: si propone quello che manca per arrivare al maturato, mai più di quello che la persona ha.
+    // Con la bassa stagione (30/11/2026) l'obiettivo del mese è la sua parte di tutto quello che c'è da godere
+    // nei dodici mesi: il residuo di adesso più il maturato degli undici mesi dopo questo.
+    const obiettivo = args.quotaStagione != null
+      ? (residuoFine + approvate + inAttesa + proposte + maturatoDelMese(r.rateoAnnuo) * 11) * args.quotaStagione
+      : matura;
+    const daProporre = Math.max(0, Math.min(obiettivo - approvate - inAttesa - proposte, residuoFine));
     return {
       voce: r.voce, matura: arr(matura), approvate: arr(approvate), inAttesa: arr(inAttesa), proposte: arr(proposte),
-      daProporre: arr(daProporre), residuoFineMese: arr(residuoSenzaProposte - proposteFino), residuoSenzaProposte: arr(residuoSenzaProposte),
+      daProporre: arr(daProporre), residuoFineMese: arr(residuoFine), residuoSenzaProposte: arr(residuoSenzaProposte),
     };
   });
 }

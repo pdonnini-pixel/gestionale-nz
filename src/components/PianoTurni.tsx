@@ -42,7 +42,7 @@ import { caricaTrasferte, copertureVerso, oreTrasferta, type Trasferta } from '.
 import {
   NOMI_GIORNO, NOMI_GIORNO_BREVI, hhmm, REGOLE_DEFAULT, costruisciGiorni, giornoPieno, opzioniGiorni, oreInChiaro, regoleDaRiga, pausaPer, giorniDellaSettimana, lunediDi, oreLavorate,
   proponiSettimana, scopertureDelGiorno, minuti, eventiDelNegozio, personeInPiu, type EventoNegozio, type GiornoPiano, type RegoleTurni, type Turno,
-  giornoIso, applicaChiusure,
+  giornoIso, applicaChiusure, oreEMinuti,
 } from '../lib/turni';
 import { turniCheValgono, type PianoDelMese } from '../lib/turniFuoriMese';
 import { eLunediFisso, scegliLunedi, chiHaChiuso } from '../lib/lunediFisso';
@@ -67,11 +67,12 @@ type TurnoDb = {
 
 const t5 = (t: string) => t.slice(0, 5);
 const NOMI_MESE_LUNGHI = ['', 'gennaio', 'febbraio', 'marzo', 'aprile', 'maggio', 'giugno', 'luglio', 'agosto', 'settembre', 'ottobre', 'novembre', 'dicembre'];
-// Nei turni contano le ferie approvate e anche quelle chieste e in attesa
-// (Patrizio, 20/10/2026: «prendile in considerazione»): una richiesta
-// respinta torna disponibile al ricalcolo, un giorno respinto no.
-const STATI_FERIE_APPROVATE = ['inviata', 'approvata', 'approvata_parziale', 'chiusa'];
-const GIORNI_FERIE_VALIDI = ['richiesto', 'approvato'];
+// Nei turni contano solo i giorni di ferie approvati (Patrizio, 30/11/2026, sostituisce il
+// «prendile in considerazione» del 20/10 per quelle in attesa): l'arancione in sospeso riceve
+// un turno normale, il verde approvato è ferie, il rosso rifiutato è un giorno lavorato. Quando
+// un giorno viene approvato su un turno già proposto il piano del mese ricalcola quella settimana.
+const STATI_FERIE_APPROVATE = ['approvata', 'approvata_parziale', 'chiusa'];
+const GIORNI_FERIE_VALIDI = ['approvato'];
 
 export default function PianoTurni({ companyId, outletId, nomeNegozio, dati, puoScrivere, onVaiOrari, passo = 2 }: Props) {
   const { toast } = useToast();
@@ -684,7 +685,7 @@ export default function PianoTurni({ companyId, outletId, nomeNegozio, dati, puo
       const libere = candidati.reduce((a, c) => a + Math.max(0, c.ore - fatte(c.id)), 0);
       const straord = candidati.reduce((a, c) => a + Math.max(0, fatte(c.id) - c.ore), 0);
       const perFerie = (libere > 0.25 ? ` Non servono ${oreInChiaro(libere)}${Math.round(libere * 60) % 30 === 0 ? ' ore' : ''} di contratto: restano per ferie e permessi, le vedi nella colonna Ore.` : '')
-        + (straord > 0.25 ? ` Straordinario: ${oreInChiaro(straord)}${Math.round(straord * 60) % 30 === 0 ? ' ore' : ''} (sabato, domenica o giorni di evento).` : '');
+        + (straord > 0.25 ? ` Straordinario: ${oreEMinuti(straord)} (sabato, domenica o giorni di evento).` : '');
       toast({
         type: esito.scoperture.length ? 'warning' : 'success',
         message: esito.scoperture.length
@@ -847,7 +848,7 @@ export default function PianoTurni({ companyId, outletId, nomeNegozio, dati, puo
         testo: deroghe.some((d) => d.regola === 'lunedi_troppi') ? 'Lunedì più di due persone'
           : deroghe.some((d) => d.regola === 'lunedi_due_guide') ? 'Lunedì referente e vice referente insieme'
             : deroghe.some((d) => d.regola === 'lunedi_coppia') ? 'Lunedì la stessa coppia di prima' : 'Lunedì in due, coppia diversa' }] : []),
-    { ok: straordSettimana < 0.25, testo: straordSettimana < 0.25 ? 'Nessuno straordinario' : `${oreInChiaro(straordSettimana)}${Math.round(straordSettimana * 60) % 30 === 0 ? ' ore' : ''} di straordinario` },
+    { ok: straordSettimana < 0.25, testo: straordSettimana < 0.25 ? 'Nessuno straordinario' : `${oreEMinuti(straordSettimana)} di straordinario` },
   ];
 
   return (
@@ -1088,7 +1089,7 @@ export default function PianoTurni({ companyId, outletId, nomeNegozio, dati, puo
                       <span className="block text-[11px] font-normal text-slate-500 whitespace-nowrap">di cui {oreInChiaro(portate)} in {meseFuori}</span>
                     )}
                     {p.ore != null && pianificate - p.ore > 0.25 && (
-                      <span className="block text-[11px] font-normal text-amber-800 whitespace-nowrap">{oreInChiaro(pianificate - p.ore)}{Math.round((pianificate - p.ore) * 60) % 30 === 0 ? ' h' : ''} straordinario</span>
+                      <span className="block text-[11px] font-normal text-amber-800 whitespace-nowrap">{oreEMinuti(pianificate - p.ore)} straordinario</span>
                     )}
                     {p.inForza && p.ore != null && p.ore - pianificate > 0.25 && (
                       <span className="block text-[11px] font-normal text-slate-500 whitespace-nowrap"
