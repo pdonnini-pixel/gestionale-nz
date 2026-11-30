@@ -85,6 +85,11 @@ BEGIN
   IF d IS NULL THEN
     RETURN jsonb_build_object('ok', false, 'motivo', 'distinta non trovata');
   END IF;
+  -- La distinta deve essere della propria azienda. Il service role (cron, chiamate da
+  -- SQL) non ha azienda: per lui il controllo non si applica, come negli altri rami.
+  IF public.get_my_company_id() IS NOT NULL AND d.company_id <> public.get_my_company_id() THEN
+    RETURN jsonb_build_object('ok', false, 'motivo', 'distinta non trovata');
+  END IF;
   IF COALESCE(d.status, '') <> 'confermata' THEN
     RETURN jsonb_build_object('ok', false, 'motivo', 'la distinta non e'' confermata');
   END IF;
