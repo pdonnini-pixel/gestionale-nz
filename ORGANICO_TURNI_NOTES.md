@@ -1656,3 +1656,14 @@ un blocco e dobbiamo creare un log delle attività».
   `true`). Non si modifica e non si cancella (`trg_turni_registro_fermo`), lo legge chi vede i turni, scrive
   solo il trigger. Riquadro `RegistroTurni.tsx` sotto il piano del mese e sotto la settimana; i turni scritti
   insieme dalla stessa persona nello stesso secondo (creazione o ricalcolo del piano) sono una riga sola.
+- **Stampa e invio bloccati con il negozio scoperto** (Patrizio, 30/11/2026: «non esiste che se non è presente
+  un orario in un giorno in cui ci deve essere, tu mi faccia stampare il file»). `creaPdfOrario` e
+  `creaPdfOrari` (`src/lib/stampaOrario.ts`) chiamano `scopertureOrario` e lanciano `OrarioScoperto` se un
+  giorno del mese aperto da calendario ha mezz'ore senza nessuno (giornata intera compresa). Vale per
+  «Stampa / PDF», «Stampa il mese» e per gli invii via mail e WhatsApp. `impaginaOrario` (senza controllo)
+  serve solo ai test dell'impaginazione. La stampa del mese ora legge l'orario vero di ogni giorno
+  (`costruisciGiorni` su tutto il mese: giorni chiusi e orari diversi, eventi, data di apertura); prima
+  prendeva quello della settimana a video, e il 25/12 sarebbe risultato aperto. Misura del 30/11/2026 sugli
+  8 piani di dicembre di New Zago: blocca solo Roma Soratte, 9/12 dalle 18 alle 20; Zago non ha piani scelti.
+- **Ferie di giornata e trasferta dalla finestra del turno** tolgono il turno: anche loro passano dal blocco,
+  prima di scrivere la richiesta o la trasferta.

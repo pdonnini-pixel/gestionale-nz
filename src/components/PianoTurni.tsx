@@ -452,7 +452,8 @@ export default function PianoTurni({ companyId, outletId, nomeNegozio, dati, puo
         negozio: nomeNegozio,
         giorni: settimana.map((d) => {
           const g = giorni.find((x) => x.data === d);
-          return { data: d, nelMese: date.includes(d), chiuso: g ? g.chiuso : false, apre: g && !g.chiuso ? orarioDi(g.apreVendita ?? g.apre) : null, primoIngresso: g && !g.chiuso && g.pulizie ? orarioDi(g.apre) : null, chiude: g && !g.chiuso ? orarioDi(g.chiude) : null, evento: g?.evento ?? null };
+          return { data: d, nelMese: date.includes(d), chiuso: g ? g.chiuso : false, apre: g && !g.chiuso ? orarioDi(g.apreVendita ?? g.apre) : null, primoIngresso: g && !g.chiuso && g.pulizie ? orarioDi(g.apre) : null, chiude: g && !g.chiuso ? orarioDi(g.chiude) : null, evento: g?.evento ?? null,
+            chiusura: g && !g.chiuso && g.chiusura ? { dalle: orarioDi(g.chiusura.dalle), alle: orarioDi(g.chiusura.alle) } : null };
         }),
         persone: visibili.map((p) => ({
           nome: nomePersona(p.scheda),
@@ -480,7 +481,7 @@ export default function PianoTurni({ companyId, outletId, nomeNegozio, dati, puo
       const dati0 = foglioSettimana();
       creaPdfOrario(dati0).save(nomeFileOrario(dati0));
     } catch (e) {
-      toast({ type: 'error', message: `PDF non creato: ${e instanceof Error ? e.message : 'errore'}` });
+      toast({ type: 'error', duration: 15000, message: `PDF non creato: ${e instanceof Error ? e.message : 'errore'}` });
     } finally {
       setLavoro(false);
     }
@@ -505,6 +506,21 @@ export default function PianoTurni({ companyId, outletId, nomeNegozio, dati, puo
       if (!delMese.length) { toast({ type: 'info', message: `Nessun turno salvato per ${NOMI_MESE_LUNGHI[Number(mese.slice(5, 7))]}: prepara prima il mese.` }); return null; }
       const orarioDi = (m: number) => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
       const tipo = new Map(giorni.map((g) => [g.giorno, g]));
+      // L'orario vero di ogni giorno del mese (30/11/2026): giorni chiusi e orari diversi del calendario,
+      // eventi e data di apertura. Prima valeva la settimana a video, e il 25/12 risultava aperto.
+      const dateDelMese: string[] = [];
+      for (let d = primo; d <= ultimoDelMese; d = aggiungiGiorni(d, 1)) dateDelMese.push(d);
+      const [oM, sM, evM] = await Promise.all([
+        supabase.from('outlet_opening_hours').select('*').eq('outlet_id', outletId),
+        supabase.from('outlet_special_days').select('*').eq('outlet_id', outletId).gte('data', primo).lte('data', ultimoDelMese),
+        caricaEventi(companyId, primo, ultimoDelMese),
+      ]);
+      if (oM.error || sM.error) throw new Error(`orari del negozio non letti (${(oM.error ?? sM.error)?.message ?? 'errore'})`);
+      const giorniMese = costruisciGiorni(dateDelMese,
+        (oM.data as Parameters<typeof costruisciGiorni>[1]) ?? [], [],
+        (sM.data as Parameters<typeof costruisciGiorni>[3]) ?? [],
+        eventiDelNegozio(evM.righe.map(eventoDaRiga) as EventoNegozio[], outletId),
+        dati.negozi.find((n) => n.id === outletId)?.opening_date ?? null, opzioniGiorni(regole));
       const visibili = persone.filter((p) => delMese.some((t) => t.employee_id === p.scheda.id) || p.perGiorno.some((pg) => pg.outletId === outletId && pg.stato === 'in_servizio'));
       // I giorni dell'altro mese della prima e dell'ultima settimana: i turni che valgono (turniCheValgono),
       // in qualunque negozio, come nel piano settimanale e nel conto delle ore.
@@ -528,8 +544,13 @@ export default function PianoTurni({ companyId, outletId, nomeNegozio, dati, puo
         fogli.push({
           ...base,
           giorni: sett.map((d, i) => {
+            // pulizie dalla settimana a video (o dallo stesso giorno della settimana); apertura e chiusura dal calendario del mese
             const g = giorni.find((x) => x.data === d) ?? tipo.get(i + 1);
-            return { data: d, nelMese: dentro.includes(d), chiuso: g ? g.chiuso : false, apre: g && !g.chiuso ? orarioDi(g.apreVendita ?? g.apre) : null, primoIngresso: g && !g.chiuso && g.pulizie ? orarioDi(g.apre) : null, chiude: g && !g.chiuso ? orarioDi(g.chiude) : null, evento: giorni.find((x) => x.data === d)?.evento ?? null };
+            const gm = giorniMese.find((x) => x.data === d);
+            if (!gm) return { data: d, nelMese: false, chiuso: g ? g.chiuso : false, apre: g && !g.chiuso ? orarioDi(g.apreVendita ?? g.apre) : null, chiude: g && !g.chiuso ? orarioDi(g.chiude) : null, evento: null };
+            const pul = g && !g.chiuso && g.pulizie && !gm.chiuso ? g.pulizie : null;
+            return { data: d, nelMese: dentro.includes(d), chiuso: gm.chiuso, apre: gm.chiuso ? null : orarioDi(gm.apre), primoIngresso: pul ? orarioDi(pul.dalle) : null, chiude: gm.chiuso ? null : orarioDi(gm.chiude), evento: gm.evento ?? null,
+              chiusura: !gm.chiuso && gm.chiusura ? { dalle: orarioDi(gm.chiusura.dalle), alle: orarioDi(gm.chiusura.alle) } : null };
           }),
           persone: visibili.map((p) => ({
             nome: nomePersona(p.scheda),
@@ -553,7 +574,7 @@ export default function PianoTurni({ companyId, outletId, nomeNegozio, dati, puo
       const pdf = await pdfDelMese();
       if (pdf) pdf.doc.save(pdf.nome);
     } catch (e) {
-      toast({ type: 'error', message: `PDF non creato: ${e instanceof Error ? e.message : 'errore'}` });
+      toast({ type: 'error', duration: 15000, message: `PDF non creato: ${e instanceof Error ? e.message : 'errore'}` });
     } finally {
       setLavoro(false);
     }
@@ -592,7 +613,7 @@ export default function PianoTurni({ companyId, outletId, nomeNegozio, dati, puo
       window.open(url, canale === 'mail' ? '_self' : '_blank', 'noopener');
       toast({ type: 'info', duration: 10000, message: `Ho scaricato «${nome}»: allegalo ${canale === 'mail' ? 'alla mail' : 'alla chat di WhatsApp'} che si è aperta.` });
     } catch (e) {
-      if ((e as { name?: string })?.name !== 'AbortError') toast({ type: 'error', message: `Condivisione non riuscita: ${e instanceof Error ? e.message : 'errore'}` });
+      if ((e as { name?: string })?.name !== 'AbortError') toast({ type: 'error', duration: 15000, message: `Condivisione non riuscita: ${e instanceof Error ? e.message : 'errore'}` });
     } finally {
       setLavoro(false);
     }

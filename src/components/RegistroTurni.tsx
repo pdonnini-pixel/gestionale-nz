@@ -37,6 +37,7 @@ const STATO: Record<string, string> = { bozza: 'tornato in bozza', pubblicato: '
 
 /** Oltre questo numero di turni scritti nello stesso secondo dalla stessa persona si mostrano come un blocco. */
 const SOGLIA_BLOCCO = 4;
+const PAGINA = 1000;
 
 export function descriviModifica(r: RigaRegistro, nomeDi: (id: string) => string): string {
   if (r.azione === 'inserito') return `turno messo ${orario(r.dopo)}`;
@@ -66,11 +67,22 @@ export default function RegistroTurni({ companyId, outletId, dal, al, nomeDi, ag
 
   useEffect(() => {
     let vivo = true;
-    void db.from('turni_registro')
-      .select('id, shift_id, employee_id, data, azione, campi, prima, dopo, utente_id, utente_nome, creato_il')
-      .eq('company_id', companyId).eq('outlet_id', outletId).gte('data', dal).lte('data', al)
-      .order('creato_il', { ascending: false }).order('id', { ascending: false }).limit(1000)
-      .then(({ data, error }) => { if (vivo) setRighe(error ? null : ((data as unknown as RigaRegistro[]) ?? [])); });
+    // a pagine da 1000: ogni ricalcolo del piano scrive una riga per turno, e le modifiche a mano
+    // piu' vecchie non devono uscire dall'elenco (tetto a 20.000 righe per il periodo a video)
+    void (async () => {
+      const tutte: RigaRegistro[] = [];
+      for (let da = 0; da < 20_000; da += PAGINA) {
+        const { data, error } = await db.from('turni_registro')
+          .select('id, shift_id, employee_id, data, azione, campi, prima, dopo, utente_id, utente_nome, creato_il')
+          .eq('company_id', companyId).eq('outlet_id', outletId).gte('data', dal).lte('data', al)
+          .order('creato_il', { ascending: false }).order('id', { ascending: false }).range(da, da + PAGINA - 1);
+        if (error) { if (vivo) setRighe(tutte.length ? tutte : null); return; }
+        const pagina = (data as unknown as RigaRegistro[]) ?? [];
+        tutte.push(...pagina);
+        if (pagina.length < PAGINA) break;
+      }
+      if (vivo) setRighe(tutte);
+    })();
     return () => { vivo = false; };
   }, [companyId, outletId, dal, al, aggiorna]);
 

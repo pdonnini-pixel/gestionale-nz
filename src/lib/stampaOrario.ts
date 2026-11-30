@@ -45,6 +45,8 @@ export interface GiornoStampa {
   primoIngresso?: string | null;
   /** Nome dell'evento del giorno (es. «Black Friday»). */
   evento?: string | null;
+  /** Chiusura di metà giornata (446), HH:MM: lì non serve nessuno. */
+  chiusura?: { dalle: string; alle: string } | null;
 }
 
 export interface PersonaStampa {
@@ -749,12 +751,75 @@ function disegnaRigaPiede(
   linea(doc, y + h, 0.2, GRIGIO_RIGA);
 }
 
+const minutiDi = (hhmm: string) => Number(hhmm.slice(0, 2)) * 60 + Number(hhmm.slice(3, 5));
+const orarioBreve = (m: number) => `${Math.floor(m / 60)}${m % 60 ? `:${String(m % 60).padStart(2, '0')}` : ''}`;
+
+/**
+ * I giorni del foglio in cui il negozio è aperto ma resta senza nessuno (Patrizio, 30/11/2026: «non
+ * esiste che se non è presente un orario in un giorno in cui ci deve essere, tu mi faccia stampare il
+ * file»). Per ogni giorno del mese aperto da calendario, le mezz'ore fra apertura alla vendita e
+ * chiusura senza un turno; la chiusura di metà giornata si salta, i giorni dell'altro mese non si
+ * guardano. Una frase per giorno, vuoto se il foglio è completo.
+ */
+export function scopertureOrario(dati: Pick<OrarioStampa, 'giorni' | 'persone'>): string[] {
+  const out: string[] = [];
+  for (const g of dati.giorni) {
+    if (!g.nelMese || g.chiuso || !g.apre || !g.chiude) continue;
+    const apre = minutiDi(g.apre); const chiude = minutiDi(g.chiude);
+    if (chiude <= apre) continue;
+    const turni = dati.persone.flatMap((p) => p.turni[g.data] ?? []).filter((t) => !t.altroNegozio);
+    const ch = g.chiusura ? { dalle: minutiDi(g.chiusura.dalle), alle: minutiDi(g.chiusura.alle) } : null;
+    const vuote: number[] = [];
+    let aperte = 0;
+    for (let m = apre; m < chiude; m += 30) {
+      if (ch && m >= ch.dalle && m < ch.alle) continue;
+      aperte++;
+      if (!turni.some((t) => minutiDi(t.inizio) <= m && minutiDi(t.fine) > m)) vuote.push(m);
+    }
+    if (!vuote.length) continue;
+    const giorno = `${GIORNI_BREVI[indiceGiorno(g.data)]} ${Number(g.data.slice(8))}/${Number(g.data.slice(5, 7))}`;
+    if (vuote.length === aperte) { out.push(`${giorno} nessuno in turno (il negozio è aperto ${g.apre}-${g.chiude})`); continue; }
+    const fasce: string[] = [];
+    for (let i = 0; i < vuote.length; i++) {
+      let j = i;
+      while (j + 1 < vuote.length && vuote[j + 1] === vuote[j] + 30) j++;
+      fasce.push(`dalle ${orarioBreve(vuote[i])} alle ${orarioBreve(vuote[j] + 30)}`);
+      i = j;
+    }
+    const chi = [vuote[0] === apre ? 'nessuno apre' : '', vuote[vuote.length - 1] + 30 >= chiude ? 'nessuno chiude' : ''].filter(Boolean);
+    out.push(`${giorno} ${fasce.join(' e ')} senza nessuno${chi.length ? ` (${chi.join(', ')})` : ''}`);
+  }
+  return out;
+}
+
+/** Il foglio non si crea con il negozio scoperto: l'errore dice quali giorni e quali ore. */
+export class OrarioScoperto extends Error {
+  constructor(public giorni: string[]) {
+    super(`il negozio resta scoperto: ${giorni.join('; ')}. Sistema i turni di quei giorni, poi stampa di nuovo.`);
+    this.name = 'OrarioScoperto';
+  }
+}
+
+function controllaCopertura(fogli: Pick<OrarioStampa, 'giorni' | 'persone'>[]): void {
+  const buchi = fogli.flatMap(scopertureOrario);
+  if (buchi.length) throw new OrarioScoperto(buchi);
+}
+
 /**
  * Crea il PDF dell'orario della settimana. Con tante persone le righe si
  * stringono; se non basta si continua su altre pagine, ognuna con la sua
  * intestazione, la testata dei giorni e le righe di chi apre e chi chiude.
  */
 export function creaPdfOrario(dati: OrarioStampa): jsPDF {
+  controllaCopertura([dati]);
+  return impaginaOrario(dati);
+}
+
+/**
+ * Solo l'impaginazione, senza il controllo del negozio scoperto: la usano i test dell'impaginazione.
+ * Per stampare o inviare un orario si usa sempre `creaPdfOrario` / `creaPdfOrari`.
+ */
+export function impaginaOrario(dati: OrarioStampa): jsPDF {
   const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' });
   disegnaOrario(doc, dati, true);
   doc.setProperties({ title: `Orario ${dati.negozio} ${TRATTINO} ${titoloPeriodo(dati.giorni)}` });
@@ -766,6 +831,7 @@ export function creaPdfOrario(dati: OrarioStampa): jsPDF {
  * una pagina nuova, con la stessa grafica del foglio singolo.
  */
 export function creaPdfOrari(settimane: OrarioStampa[], titolo?: string): jsPDF {
+  controllaCopertura(settimane);
   const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' });
   settimane.forEach((dati, i) => disegnaOrario(doc, dati, i === 0));
   if (settimane.length) doc.setProperties({ title: titolo ?? `Orario ${settimane[0].negozio}` });

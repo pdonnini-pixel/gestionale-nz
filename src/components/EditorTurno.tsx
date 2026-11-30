@@ -274,6 +274,8 @@ export default function EditorTurno({
     const oreF = tipo === 'giornata' ? giornata : tipo === 'mezza_giornata' ? Math.round(giornata / 2 * 100) / 100
       : Math.round(Number(orePermesso.replace(',', '.')) * 2) / 2;
     if (!(oreF > 0)) { toast({ type: 'error', message: 'Scrivi le ore del permesso.' }); return; }
+    // la giornata di ferie toglie il turno: si controlla prima di scrivere la richiesta
+    if (tipo === 'giornata' && turno && turniGiorno && scoperto(turniGiorno.filter((x) => x.id !== turno.id))) return;
     setSalvo(true);
     try {
       const { data: u } = await supabase.auth.getUser();
@@ -330,6 +332,8 @@ export default function EditorTurno({
     if (errore) return;
     const altro = destinazione === 'altro';
     if (!destinazione || (altro && !luogo.trim())) { toast({ type: 'error', message: 'Scegli dove va: un negozio oppure scrivi il luogo.' }); return; }
+    // la trasferta toglie il turno di questo negozio: si controlla prima di scriverla
+    if (turno && turniGiorno && scoperto(turniGiorno.filter((x) => x.id !== turno.id))) return;
     setSalvo(true);
     try {
       const { error } = await supabase.from('employee_trasferte').insert([{

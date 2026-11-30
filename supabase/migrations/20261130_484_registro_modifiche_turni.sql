@@ -6,9 +6,16 @@
 -- turni pubblicati). Da qui ogni turno inserito, cambiato o tolto, in bozza o pubblicato, lascia una
 -- riga: il turno prima e dopo, quali campi sono cambiati, chi (utente e nome) e quando.
 --
--- Cosa NON si registra, per non riempire il registro di rumore: i cambi che toccano solo i campi
--- tecnici (updated_at, pubblicato_il, pausa pagata) e lo straordinario riscritto dal ricalcolo del
--- sistema (straordinario_a_mano diverso da true). Lo straordinario scritto da una persona si registra.
+-- Le bozze si registrano, anche quelle del calcolo automatico: il caso di Roma Soratte era una bozza
+-- proposta tolta a mano, e una giornata sparita con un ricalcolo è proprio quello che si deve poter
+-- ritrovare (Patrizio, 30/11/2026, allarga per questo registro il «solo i pubblicati» della 424).
+-- Una creazione o un ricalcolo del piano scrive una riga per turno (circa 100 per negozio): la pagina
+-- le mostra come una riga sola.
+--
+-- Cosa NON si registra, per non riempire il registro di rumore: i turni delle simulazioni (321, non
+-- valgono niente), i cambi che toccano solo i campi tecnici (updated_at, pubblicato_il, pausa pagata,
+-- origine, nota) e lo straordinario riscritto dal ricalcolo del sistema (straordinario_a_mano diverso
+-- da true). Lo straordinario scritto da una persona si registra.
 --
 -- Il registro non si modifica e non si cancella. Lo legge chi vede i turni (stessi recinti di shifts).
 -- Scrive solo il trigger. Additiva: nessun dato esistente cambia. Solo NZ e Zago.
@@ -32,7 +39,6 @@ CREATE TABLE IF NOT EXISTS public.turni_registro (
 
 CREATE INDEX IF NOT EXISTS turni_registro_negozio_idx ON public.turni_registro (outlet_id, data);
 CREATE INDEX IF NOT EXISTS turni_registro_company_idx ON public.turni_registro (company_id, creato_il DESC);
-CREATE INDEX IF NOT EXISTS turni_registro_turno_idx ON public.turni_registro (shift_id);
 
 COMMENT ON TABLE public.turni_registro IS
   'Ogni turno inserito, cambiato o tolto (bozze e pubblicati): prima, dopo, chi e quando. Non si modifica e non si cancella (migration 484).';
@@ -85,6 +91,12 @@ BEGIN
   ELSE
     v_azione := 'tolto';
     v_riga := OLD;
+  END IF;
+
+  -- i turni delle simulazioni non contano
+  IF v_riga.plan_id IS NOT NULL AND EXISTS (
+       SELECT 1 FROM public.shift_plans p WHERE p.id = v_riga.plan_id AND p.simulazione IS TRUE) THEN
+    RETURN NULL;
   END IF;
 
   IF v_uid IS NOT NULL THEN
