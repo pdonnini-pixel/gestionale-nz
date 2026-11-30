@@ -64,4 +64,14 @@ describe('ore aggiunte dove MODA chiede una frazione di persona', () => {
     const a = out.find((x) => x.employeeId === 'a')!;
     expect(a).toMatchObject({ inizio: '10:00', fine: '18:30' });
   });
+
+  it('oltre le 6 ore aggiunge anche la pausa: mezz\'ora di lavoro, un\'ora di presenza', () => {
+    const sabato = '2026-12-19';
+    // 10-16 = 6 ore senza pausa; alle 16-17 manca un quarto di persona
+    const ts = [t('a', sabato, '10:00', '16:00'), t('b', sabato, '14:00', '20:00')];
+    const e = Array.from({ length: 20 }, (_, i) => (i >= 12 && i < 14 ? 2.25 : 1));
+    // pause come nei negozi di New Zago e Zago dal 25/11/2026: 30 minuti sopra le 6 ore
+    const out = allungaVersoModa([giorno(sabato, e)], ts, [persona('a', 20), persona('b', 6)], { ...regole, pausaMinuti: 30 });
+    expect(out.find((x) => x.employeeId === 'a')).toMatchObject({ inizio: '10:00', fine: '17:00', pausaMinuti: 30 });
+  });
 });

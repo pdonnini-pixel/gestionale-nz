@@ -1906,7 +1906,8 @@ export default function PianiMensili({ companyId, outletId, nomeNegozio, dati, p
                 // frazione, non «fino a 1 persona», che faceva pensare a una persona intera.
                 const massimo = Math.max(...Array.from({ length: n }, (_, i) => manca(i)));
                 const mancano = Math.round(massimo);
-                const quanto = massimo < 0.95
+                const quanto = massimo < 0.1 ? 'meno di 0,1 persone in più'
+                  : massimo < 0.95
                   ? `${massimo.toLocaleString('it-IT', { maximumFractionDigits: 1, minimumFractionDigits: 1 })} persone in più`
                   : `fino a ${mancano === 1 ? '1 persona' : `${mancano} persone`}`;
                 const dove = fasce((i) => manca(i) > 0.01);
