@@ -13,7 +13,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AlertTriangle, CheckCircle2, ChevronLeft, ChevronRight, Copy, Info, Mail, MessageCircle, Printer, RefreshCw, Send, Trash2 } from 'lucide-react';
-import { almenoDuePersone, attesoDelleDate, fabbisognoDaTraffico, tettoDelLunedi, type StoricoTraffico } from '../lib/pianoMensile';
+import { allungaVersoModa, almenoDuePersone, attesoDelleDate, fabbisognoDaTraffico, tettoDelLunedi, type StoricoTraffico } from '../lib/pianoMensile';
 import EditorTurno from './EditorTurno';
 import TurniPubblicatiTolti from './TurniPubblicatiTolti';
 import { giornoDiPubblicazione, riallineaStraordinariForti } from '../lib/straordinariDb';
@@ -649,14 +649,15 @@ export default function PianoTurni({ companyId, outletId, nomeNegozio, dati, puo
       // Ultimo passo (Patrizio, 11/11/2026): weekend tutti, giorno libero fisso, coppie
       // dei feriali a rotazione, lunedi' con responsabile o vice, ore fino al contratto.
       // in fondo, la chiusura di meta' giornata (446): nessun turno comincia o finisce li' dentro
-      const ottimizzati = applicaChiusure(giorni, ottimizzaSettimana(giorni, conDue.filter((t) => !fissiTutti.includes(t)), candidatiOtt, regole,
+      // poi le frazioni di persona che MODA chiede ancora: ore aggiunte ai turni di chi ha ore libere (30/11/2026)
+      const ottimizzati = applicaChiusure(giorni, allungaVersoModa(giorni, ottimizzaSettimana(giorni, conDue.filter((t) => !fissiTutti.includes(t)), candidatiOtt, regole,
         {
           // con la tabella dei riposi i giorni preferiti arrivano da li' (anche piu' di uno a testa)
           giornoLibero: riposoATurnazione ? undefined : liberi, guida, coppiePrima, lunediPrima: lunediVisti,
           riempiContratto: !!regole.riempiContratto, giorniGia: giorniFuori, chiavi,
           // giorni caldi, apertura e chiusura fra responsabile e vice, riposi, straordinari pari: vuoto dove il negozio non li ha
           ...sceltePerLaSettimana({ giorni, regole, responsabile: guidaTurni.responsabile, vice: guidaTurni.vice, riposi: riposiMotore, giorniFuori: 7 - date.length }),
-        }, fissiTutti), regole);
+        }, fissiTutti), candidatiOtt, regole, fissiTutti), regole);
       // i due turni del lunedì fisso sono turni della proposta come gli altri
       const sistemati = [...ottimizzati, ...lunFissi];
       if (haGiorniLiberi && !riposoATurnazione) await salvaGiorniLiberiDiSistema(companyId, liberi, giorniLiberi).catch(() => undefined);

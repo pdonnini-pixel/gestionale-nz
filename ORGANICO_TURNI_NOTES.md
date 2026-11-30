@@ -1631,3 +1631,28 @@ Decisioni prese con lui prima di scrivere codice:
   nessuna apertura dopo una chiusura della domenica; ore scoperte 2,1 / 1,8 / 0 / 0 / 3,7 / 17,5 / 14,0
   (prima 2,1 / 1,8 / 0 / 0 / 3,7 / 17,7 / 12,3). Valmontone perde 1,7 ore: con 8 ore pagate a turno le ore
   di contratto finiscono prima e la settimana ha più turni corti.
+
+## Ore aggiunte dove MODA chiede una frazione di persona (Patrizio, 30/11/2026)
+
+Caso: Barberino, domenica 20/12/2026, «sotto MODA 0,46 h (fino a 1 persona) 12-13, 15-16» con
+Elisa e Silvia che avevano ancora 4 e 5 ore da assegnare nella settimana. Il motore arrotonda il
+fabbisogno (regola del 25/11/2026: l'esatto pesa solo fino all'arrotondato) e 2,2 persone con 2 in
+negozio per lui sono coperte; la pagina invece confronta senza arrotondare.
+
+- **Ore aggiunte, non un turno** (`allungaVersoModa` in `pianoMensile.ts`): dopo l'ultimo passo
+  (`ottimizzaSettimana`, che le toglierebbe come «persona in più»), dove MODA chiede ancora una frazione
+  di persona si allunga di mezz'ora o di un'ora il turno di chi quel giorno è già in negozio, entrando
+  prima o uscendo dopo. Il turno minimo di 4 ore non c'entra (Patrizio: «la devi vedere come ore
+  aggiunte, non come un turno»).
+- Vincoli: solo ore di contratto ancora libere nella settimana (niente straordinario); il turno resta
+  nella fascia della persona e nel turno massimo del giorno (`lavoroMassimoGiorno`); nei feriali mai
+  7 ore e mezza pagate (si salta a 8); pausa ricalcolata con `finestraLavoro`; vince l'allungamento
+  che recupera più sotto MODA per ora aggiunta. **Mai sul lunedì fisso** (Patrizio, 30/11/2026), mai
+  sui turni fissi (a mano, pubblicati, trasferte). Vale ovunque, feriali compresi, nel piano del mese
+  (non con il fabbisogno fisso delle simulazioni) e nella proposta del piano settimanale.
+- Non riempie buchi lontani dal turno: allunga solo se la mezz'ora aggiunta (o l'ora) recupera qualcosa.
+- La riga «In negozio» scrive la frazione quando manca meno di una persona intera:
+  «sotto MODA 0,46 h (0,2 persone in più) 12-13, 15-16», non più «fino a 1 persona».
+- Misura sui turni salvati di Barberino, settimana 14-20/12/2026, con il traffico vero: domenica 20/12
+  da 0,46 a 0 ore sotto MODA, Elisa 13-17 → 12-17, Silvia 16-20 → 15-20; gli altri giorni invariati.
+  I piani già salvati cambiano solo rifacendo il piano («Ricalcola il mese») o la proposta della settimana.

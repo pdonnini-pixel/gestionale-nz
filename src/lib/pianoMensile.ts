@@ -18,7 +18,7 @@
 //
 // Funzioni pure, nessuna query. Test in pianoMensile.test.ts.
 
-import { eLunediFisso, coperturaDelLunedi, scegliLunedi, chiHaChiuso } from './lunediFisso';
+import { eLunediFisso, coperturaDelLunedi, scegliLunedi, chiHaChiuso, eFeriale, LAVORO_VIETATO_FERIALE_MINUTI } from './lunediFisso';
 import { festivitaItaliane } from './ferieRichiesta';
 import {
   SLOT_MINUTI, REGOLE_DEFAULT, LUNEDI_MAX_PERSONE, eFestivo, giornoIso, giornoPieno, lunediDi, giorniDellaSettimana, pausaPer, pausaMinimaPerPresenza, proponiSettimana,
@@ -957,6 +957,63 @@ export function usaOreResidue(
   return out;
 }
 
+/**
+ * Ore aggiunte dove MODA chiede una frazione di persona in piu' (Patrizio, 30/11/2026, Barberino
+ * domenica 20/12: «sotto MODA 0,46 h» con quattro persone che avevano ancora ore da assegnare).
+ * Il motore arrotonda il fabbisogno (25/11/2026) e una frazione sotto la mezza persona per lui e'
+ * coperta; qui, a turni fatti, si allunga il turno di chi quel giorno e' gia' in negozio e ha ancora
+ * ore di contratto nella settimana, entrando prima o uscendo dopo. Non nasce nessun turno nuovo,
+ * quindi il turno minimo non c'entra. Mai oltre il contratto (niente straordinario), mai oltre il
+ * turno massimo del giorno e la fascia della persona, mai il turno da 7 ore e mezza pagate nei
+ * feriali; il lunedi' fisso resta com'e'. I turni fissi (a mano, pubblicati, trasferte) non si toccano.
+ */
+export function allungaVersoModa(
+  giorni: GiornoPiano[], turni: Turno[], persone: PersonaTurni[], regole: RegoleTurni = REGOLE_DEFAULT, fissi: Turno[] = [],
+): Turno[] {
+  let out = [...turni];
+  const date = new Set(giorni.map((g) => g.data));
+  const giorno = new Map(giorni.filter((g) => !g.chiuso && !eLunediFisso(g, regole) && g.esatto).map((g) => [g.data, g]));
+  if (!giorno.size) return out;
+  const persona = new Map(persone.map((p) => [p.id, p]));
+  const fatte = (id: string) => [...out, ...fissi].filter((t) => t.employeeId === id && date.has(t.data)).reduce((a, t) => a + oreLavorate(t), 0);
+  const sotto = (g: GiornoPiano, lista: Turno[]) => oreSottoModa([g], [...lista, ...fissi]);
+  for (let giro = 0; giro < 200; giro++) {
+    let meglio: { lista: Turno[]; resa: number } | null = null;
+    out.forEach((t, idx) => {
+      const g = giorno.get(t.data);
+      const p = persona.get(t.employeeId);
+      if (!g || !p) return;
+      const prima = sotto(g, out);
+      if (prima < 1e-6) return;
+      const residuo = p.ore - fatte(p.id);
+      const i0 = minuti(t.inizio); const f0 = minuti(t.fine);
+      const lavoro0 = Math.round(oreLavorate(t) * 60);
+      const l = limitiPersona(p, g);
+      const massimo = lavoroMassimoGiorno(l, regole);
+      for (const piu of [SLOT_MINUTI, 2 * SLOT_MINUTI]) {
+        const lavoro = lavoro0 + piu;
+        if (piu / 60 > residuo + 1e-9 || lavoro > massimo) continue;
+        if (eFeriale(g) && lavoro === LAVORO_VIETATO_FERIALE_MINUTI) continue;
+        for (const inizio of [i0 - piu, i0]) {
+          const f = finestraLavoro(g, inizio, lavoro, regole);
+          // l'allungamento tiene tutto il turno di prima e resta nell'orario della persona
+          if (f.inizio > i0 || f.fine < f0 || f.inizio < l.apre || f.fine > l.chiude) continue;
+          const v: Turno = { ...t, inizio: hhmm(f.inizio), fine: hhmm(f.fine), pausaMinuti: f.pausa };
+          const lista = out.map((x, k) => (k === idx ? v : x));
+          const guadagno = prima - sotto(g, lista);
+          if (guadagno < 0.01) continue;
+          // a parita' vince l'allungamento che recupera di piu' per ogni ora aggiunta
+          const resa = guadagno / (piu / 60);
+          if (!meglio || resa > meglio.resa + 1e-9) meglio = { lista, resa };
+        }
+      }
+    });
+    if (!meglio) break;
+    out = (meglio as { lista: Turno[] }).lista;
+  }
+  return out;
+}
+
 export interface FinestraSuggerita {
   data: string; inizio: string; fine: string; pausaMinuti: number; ore: number;
   /** ingressi attesi per persona gia' presente, in media sulla finestra */
@@ -1540,6 +1597,12 @@ function pianificaMeseConRegola(args: {
       for (const [k, n] of coppieFeriali(esito)) coppieViste.set(k, (coppieViste.get(k) ?? 0) + n);
       if (args.nuove?.chiavi) contaChiavi(chiaviViste, gg, esito, args.nuove.chiavi);
       if (date.includes(lun)) { const k = coppiaDelGiorno(esito, lun); if (k) lunediVisti.unshift(k); }
+    }
+    // Le frazioni di persona che MODA chiede ancora: ore aggiunte ai turni di chi e' gia' in negozio
+    // e ha ore di contratto libere (Patrizio, 30/11/2026). Dopo l'ultimo passo, che le toglierebbe.
+    if (!args.fabbisognoFisso) {
+      const fissiRefSett = new Set(fissiSett);
+      esito = [...allungaVersoModa(gg, esito.filter((t) => !fissiRefSett.has(t)), candidatiOtt, regole, fissiSett), ...fissiSett];
     }
     // Rete di sicurezza: nessun turno fuori dagli accordi della scheda.
     const fissiRef = new Set(fissiSett);
