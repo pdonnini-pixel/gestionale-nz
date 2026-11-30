@@ -1,5 +1,44 @@
 # Il gate di identità del motore: com'è caduto e com'è stato rimesso in piedi
 
+> ## 30/11/2026 — Distinta Ri.Ba.: il fornitore per codice fiscale, gli effetti cumulativi, i tre addebiti
+>
+> Sessione nata dal caricamento di Sabrina (distinta MPS 139611727, 32 effetti per
+> 140.159,64): 7 effetti su 32 senza rate, e 7 domande a chi lavora. Su 7: **uno era un
+> difetto puro** (ARCO SPEDIZIONI, che in distinta porta il codice fiscale invece della
+> partita IVA, mentre la fattura era aperta e identica) e **sei erano domande legittime ma
+> mal poste** (il sistema sapeva di chi erano gli effetti e quali rate c'erano, e non lo
+> diceva). Migration 489, 490, 490b, 492 su NZ e Zago; la 491 (una distinta pagata con piu'
+> addebiti «EFFETTI RITIRATI») scritta e in attesa di conferma.
+>
+> **Le lezioni che valgono anche fuori da qui.**
+> * **La guida descriveva un comportamento che il codice non aveva.** La guida di Scadenzario
+>   diceva gia' «riconosce il fornitore per partita IVA o, se in distinta c'e' un codice
+>   fiscale che non combacia, per nome»: il ripiego sul nome non era mai stato scritto. Una
+>   guida piu' generosa del codice e' un difetto come il contrario.
+> * **Allargare un criterio di aggancio va fatto in un ramo solo.** Il nome del creditore,
+>   messo nel ripiego, e' sicuro perche' li' ci sono quattro controlli (importo al centesimo,
+>   scadenza entro 5 giorni, numero della causale nella rata, una sola candidata). Nel ramo
+>   principale avrebbe pescato fatture di altri. E anche nel ripiego vale **solo dove la
+>   partita non porta a nessun fornitore** (492, rilievo del revisore-codice): dove la partita
+>   e' buona comanda lei.
+> * **Un cast dentro una funzione chiamata in ciclo puo' fermare tutto il caricamento.**
+>   `invoice_number::int` su un numero di dieci cifre fa «integer out of range» e abortisce
+>   l'intera distinta, non la riga. Un `CASE` garantisce l'ordine delle verifiche, un `AND`
+>   no.
+> * **Una ricerca combinatoria vuole un taglio sul limite inferiore, non solo su quello
+>   superiore.** Nella 491 il taglio «la somma parziale non superi il bersaglio» non serve a
+>   niente quando il bersaglio e' la somma di tutti: servono il caso «prendi tutto» trattato a
+>   parte e il vincolo «devono restare abbastanza elementi». E se si contano gli elementi
+>   successivi come «totale meno la chiave», le chiavi vanno rinumerate dopo ogni DELETE,
+>   altrimenti il taglio scarta combinazioni valide.
+> * **La chiusura provvisoria delle Ri.Ba. gira alle 05:45 UTC, prima che la gente arrivi.**
+>   Chi carica una distinta alle 08:41 trova le rate gia' chiuse in via provvisoria: il motore
+>   della distinta le considera (`OR is_provisional_paid`), ma chi legge i numeri deve saperlo.
+>
+> Il racconto completo, con tutte le misure e il caso S.B.A. (17.418,80 che risultavano
+> pagati senza esserlo), sta in `PAYMENT_PLAN_NOTES.md`, in testa.
+
+
 Sessione del 04/09/2026, primo giro completo del cron dopo 28 giorni di fermo.
 
 ## Cosa è successo
