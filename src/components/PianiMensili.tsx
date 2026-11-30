@@ -1902,9 +1902,16 @@ export default function PianiMensili({ companyId, outletId, nomeNegozio, dati, p
               const manca = (i: number) => mancanza(serve[i] ?? 1, b.minimo?.[i], lorda[i], cop[i]);
               const oreSotto = Array.from({ length: n }, (_, i) => manca(i)).reduce((a, x) => a + x, 0) / 2;
               if (oreSotto >= 0.25) {
-                const mancano = Math.max(1, Math.round(Math.max(...Array.from({ length: n }, (_, i) => manca(i)))));
+                // Quanto manca davvero (Patrizio, 30/11/2026): una frazione di persona si scrive come
+                // frazione, non «fino a 1 persona», che faceva pensare a una persona intera.
+                const massimo = Math.max(...Array.from({ length: n }, (_, i) => manca(i)));
+                const mancano = Math.round(massimo);
+                const quanto = massimo < 0.1 ? 'meno di 0,1 persone in più'
+                  : massimo < 0.95
+                  ? `${massimo.toLocaleString('it-IT', { maximumFractionDigits: 1, minimumFractionDigits: 1 })} persone in più`
+                  : `fino a ${mancano === 1 ? '1 persona' : `${mancano} persone`}`;
                 const dove = fasce((i) => manca(i) > 0.01);
-                return <span className="block rounded-md px-1 py-1 bg-amber-100 text-amber-900 text-[10px] font-semibold leading-tight" title="Sotto MODA: in questi orari il traffico chiede più persone di quelle che hanno il turno">sotto MODA {fmt(oreSotto)} h (fino a {mancano === 1 ? '1 persona' : `${mancano} persone`}) {dove.join(', ')}</span>;
+                return <span className="block rounded-md px-1 py-1 bg-amber-100 text-amber-900 text-[10px] font-semibold leading-tight" title="Sotto MODA: in questi orari il traffico chiede più persone di quelle che hanno il turno">sotto MODA {fmt(oreSotto)} h ({quanto}) {dove.join(', ')}</span>;
               }
               return <span className="block text-[10px] font-semibold text-emerald-700">coperto</span>;
             };
