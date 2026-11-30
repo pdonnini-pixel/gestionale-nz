@@ -528,6 +528,15 @@ function UserSection({ showToast, companyId: COMPANY_ID }: SectionProps) {
     if (newPassword) passwordRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' })
   }, [newPassword])
   const [copied, setCopied] = useState(false)
+  // Mail di accesso da vedere e correggere prima dell'invio (Patrizio,
+  // 30/11/2026): «link» dalla busta, «password» dopo la chiave. Il destinatario
+  // e' sempre l'email dell'account; {link} lo mette il server all'invio.
+  const [bozza, setBozza] = useState<{ userId: string; mode: 'link' | 'password'; to: string; cc: string[]; subject: string; text: string } | null>(null)
+  const [inviandoBozza, setInviandoBozza] = useState(false)
+  const bozzaRef = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (bozza) bozzaRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+  }, [bozza?.userId, bozza?.mode])
 
   useEffect(() => {
     loadUsers()
@@ -668,8 +677,43 @@ function UserSection({ showToast, companyId: COMPANY_ID }: SectionProps) {
     setShowForm(true)
   }
 
+  // Prepara la mail di accesso proposta dal gestionale e la apre per la modifica.
+  const apriBozza = async (userId: string, mode: 'link' | 'password', password?: string) => {
+    try {
+      setInviando(userId)
+      const res = await callAdmin('draft_access', { user_id: userId, mode, redirectTo: `${window.location.origin}/reset-password` }) as
+        { to: string; cc?: string[]; subject: string; text: string }
+      const text = mode === 'password' && password ? res.text.split('{password}').join(password) : res.text
+      setBozza({ userId, mode, to: res.to, cc: res.cc ?? [], subject: res.subject, text })
+    } catch (err) {
+      showToast?.('Testo della mail non preparato: ' + (err as Error).message, 'error')
+    } finally {
+      setInviando(null)
+    }
+  }
+
+  // Manda la mail cosi' come e' stata corretta.
+  const inviaBozza = async () => {
+    if (!bozza) return
+    if (bozza.mode === 'link' && !bozza.text.includes('{link}')) { showToast?.('Nel testo manca {link}: è dove il sistema mette il link per scegliere la password', 'error'); return }
+    try {
+      setInviandoBozza(true)
+      const res = await callAdmin('send_access_custom', {
+        user_id: bozza.userId, mode: bozza.mode, subject: bozza.subject, text: bozza.text,
+        redirectTo: `${window.location.origin}/reset-password`,
+      }) as { cc?: string[] }
+      const copia = res?.cc?.length ? ` (in copia a ${res.cc.join(', ')})` : ''
+      showToast?.(`Email mandata a ${bozza.to}${copia}`)
+      setBozza(null)
+    } catch (err) {
+      showToast?.('Errore: ' + (err as Error).message, 'error')
+    } finally {
+      setInviandoBozza(false)
+    }
+  }
+
   // Rimanda l'email per scegliere la password (invito scaduto o perso), con la
-  // copia all'indirizzo dell'account se c'e'.
+  // copia all'indirizzo dell'account se c'e'. Testo standard, senza modifiche.
   const handleResendAccess = async (u: { id: string; email: string }) => {
     try {
       setInviando(u.id)
@@ -705,7 +749,8 @@ function UserSection({ showToast, companyId: COMPANY_ID }: SectionProps) {
       setNewPassword({ userId: id, email, password: res.password })
       setCopied(false)
       setConfirmPassword(null)
-      showToast?.('Nuova password impostata: comunicala all\'utente')
+      showToast?.('Nuova password impostata: comunicala all\'utente o mandala con la mail qui sotto')
+      await apriBozza(id, 'password', res.password)
     } catch (err) {
       showToast?.('Errore: ' + (err as Error).message, 'error')
     } finally {
@@ -762,7 +807,7 @@ function UserSection({ showToast, companyId: COMPANY_ID }: SectionProps) {
         <span>
           Qui gestisci gli <strong>accessi reali</strong> all'applicazione. <strong>Nuovo utente</strong> crea il login con una
           password generata da comunicare tu, oppure manda un'email di invito; <strong>Nuova password</strong> (icona chiave) ne genera una e te la mostra
-          una sola volta, da comunicare tu all'utente (es. account di negozio); <strong>Rimanda l'email</strong> (icona busta) manda di nuovo il link per scegliere la password, anche a chi ha l'invito scaduto, con la copia all'indirizzo «In copia» dell'account (si imposta dalla matita); dalla matita si corregge anche l'<strong>email di accesso</strong>; <strong>Blocca</strong> impedisce l'accesso
+          una sola volta, con sotto la mail già scritta da correggere e mandare, oppure da comunicare tu (es. account di negozio); <strong>Rimanda l'email</strong> (icona busta) prepara la mail con il link per scegliere la password, che vedi e correggi prima di premere «Invia», anche a chi ha l'invito scaduto, con la copia all'indirizzo «In copia» dell'account (si imposta dalla matita); dalla matita si corregge anche l'<strong>email di accesso</strong>; <strong>Blocca</strong> impedisce l'accesso
           senza eliminare nulla; <strong>Elimina</strong> revoca definitivamente il login. Le azioni valgono solo per la tua azienda.
         </span>
       </div>
@@ -900,6 +945,59 @@ function UserSection({ showToast, companyId: COMPANY_ID }: SectionProps) {
         </div>
       )}
 
+      {/* Mail di accesso da vedere e correggere prima dell'invio */}
+      {bozza && (
+        <div ref={bozzaRef} className="bg-blue-50/50 border border-blue-200 rounded-xl p-4 space-y-3">
+          <div className="flex items-start justify-between gap-3">
+            <div className="flex items-start gap-2 text-sm text-slate-800">
+              <Mail size={16} className="mt-0.5 shrink-0 text-blue-600" />
+              <div>
+                <div className="font-semibold">{bozza.mode === 'password' ? 'Mail con la nuova password' : 'Mail di accesso'} per {bozza.to}</div>
+                <div className="text-xs text-slate-500 mt-0.5">
+                  Controlla e correggi il testo, poi premi «Invia». Parte solo quando lo premi.
+                  {bozza.cc.length > 0 && <> In copia: {bozza.cc.join(', ')}.</>}
+                </div>
+              </div>
+            </div>
+            <button onClick={() => setBozza(null)} title="Chiudi senza mandare" className="p-1.5 text-slate-500 hover:bg-slate-100 rounded-lg">
+              <X size={14} />
+            </button>
+          </div>
+          <div>
+            <label className="block text-xs font-medium text-slate-600 mb-1">Oggetto</label>
+            <input value={bozza.subject} maxLength={200} onChange={e => setBozza(b => b && { ...b, subject: e.target.value })}
+              className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg focus:ring-2 focus:ring-blue-500" />
+          </div>
+          <div>
+            <label className="block text-xs font-medium text-slate-600 mb-1">Testo</label>
+            <textarea value={bozza.text} rows={11} maxLength={8000} onChange={e => setBozza(b => b && { ...b, text: e.target.value })}
+              className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg focus:ring-2 focus:ring-blue-500 font-[inherit]" />
+            <p className="text-[11px] text-slate-500 mt-1">
+              {bozza.mode === 'link'
+                ? 'Lascia {link} dove vuoi il link per scegliere la password: lo mette il sistema all\'invio, vale una volta sola e scade dopo un po\' di tempo.'
+                : 'Nel testo c\'è la password appena generata: chi riceve la mail la legge in chiaro. Per i ruoli con dati riservati è meglio la busta, che manda il link.'}
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center justify-end gap-2">
+            {bozza.mode === 'link' && (
+              <button onClick={async () => { const b = bozza; setBozza(null); await handleResendAccess({ id: b.userId, email: b.to }) }} disabled={inviandoBozza}
+                className="px-3 py-2 text-sm text-slate-600 border border-slate-200 rounded-lg hover:bg-slate-50 transition disabled:opacity-40">
+                Manda il testo standard
+              </button>
+            )}
+            <button onClick={() => setBozza(null)} disabled={inviandoBozza}
+              className="px-3 py-2 text-sm text-slate-600 hover:bg-slate-50 rounded-lg transition disabled:opacity-40">
+              Annulla
+            </button>
+            <button onClick={inviaBozza} disabled={inviandoBozza || !bozza.subject.trim() || !bozza.text.trim()}
+              className="flex items-center gap-1.5 px-4 py-2 bg-blue-600 text-white text-sm font-medium rounded-lg hover:bg-blue-700 transition disabled:opacity-50">
+              {inviandoBozza ? <Loader size={14} className="animate-spin" /> : <Send size={14} />}
+              Invia
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* Lista utenti */}
       <div className="divide-y divide-slate-100">
         {filtered.map(u => (
@@ -968,8 +1066,8 @@ function UserSection({ showToast, companyId: COMPANY_ID }: SectionProps) {
                   <KeyRound size={14} />
                 </button>
               )}
-              <button onClick={() => handleResendAccess(u)} disabled={inviando === u.id || !u.is_active}
-                title={u.is_active ? `Rimanda l'email per scegliere la password${u.email_cc ? ` (in copia a ${u.email_cc})` : ''}` : 'Accesso bloccato: sbloccalo prima'}
+              <button onClick={() => apriBozza(u.id, 'link')} disabled={inviando === u.id || !u.is_active}
+                title={u.is_active ? `Prepara l'email per scegliere la password: la vedi e la correggi prima di mandarla${u.email_cc ? ` (in copia a ${u.email_cc})` : ''}` : 'Accesso bloccato: sbloccalo prima'}
                 aria-label="Rimanda l'email di accesso"
                 className="p-1.5 text-slate-400 hover:text-blue-600 hover:bg-blue-50 rounded-lg transition disabled:opacity-40">
                 {inviando === u.id ? <Loader size={14} className="animate-spin" /> : <Mail size={14} />}
