@@ -55,11 +55,25 @@ function funzioni380() {
   return nomi
 }
 
+/**
+ * Le funzioni di finanza nate DOPO la 380, che quindi non stanno nel suo array
+ * v_nomi (la 380 e' una migration applicata: non si riscrive per aggiungere un
+ * nome). Vanno elencate qui, con la migration che le ha create, cosi' la guardia
+ * resta protetta anche su di loro: senza questo elenco un CREATE OR REPLACE
+ * successivo potrebbe toglierla senza che la CI se ne accorga.
+ */
+const AGGIUNTE = [
+  { nome: 'riba_distinta_addebiti', origine: 'migration 491' },
+]
+
 /** Funzione -> chiamata che il suo corpo deve contenere. */
 function regole() {
   const r = new Map()
   for (const nome of funzioni380()) {
     r.set(nome, { guardia: 'ruoli_operativi_non_qui', origine: 'migration 380/381' })
+  }
+  for (const { nome, origine } of AGGIUNTE) {
+    r.set(nome, { guardia: 'ruoli_operativi_non_qui', origine })
   }
   r.set('richiedi_profilo_gestionale', { guardia: 'responsabile_non_qui', origine: 'migration 379' })
   return r
