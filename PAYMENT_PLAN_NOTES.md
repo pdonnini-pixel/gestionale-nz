@@ -96,6 +96,17 @@
 > ricerca e' immediata. `riba_distinta_addebiti(distinta, scrivi)` fa questo, e con
 > `scrivi = false` dice solo cosa farebbe.
 >
+> **4. Le domande gia' aperte portavano ancora il testo vecchio** (`NZ_ONLY_493`, Patrizio:
+> «Si', riscrivile»). `fn_bank_doc_ask` non riscrive una domanda che esiste gia', e fa bene:
+> quindi il testo nuovo della 490 valeva solo per le domande future, e le 7 che Sabrina aveva
+> davanti continuavano a chiederle se le fatture erano registrate. Riscritte con lo stesso
+> format della 490 (contenuto da `riba_gruppo_proposto`), e sulle righe scritti
+> `matched_supplier_id` e la nota con rate, somma e differenza: ora il modale mostra le rate
+> di QUEL fornitore invece di tutte. Backup in `_bkp_riba_domande_20261130` e
+> `_bkp_riba_righe_20261130`; nessun importo, nessuna rata, nessuno stato toccati.
+> Dettaglio aperto: la nota scrive «1 rate» quando l'effetto ha una sola rata (il plurale e'
+> sistemato nel testo della domanda, non nella nota).
+>
 > **Lezione.** Una lista di cose «da sistemare a mano» e' un difetto del codice finche' non
 > si dimostra il contrario **coi numeri**. Qui su 7 righe: 1 era un difetto puro (ARCO), 6
 > erano domande legittime ma **mal poste** (il sistema sapeva di chi erano gli effetti e
