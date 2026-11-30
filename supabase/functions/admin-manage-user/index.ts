@@ -29,6 +29,10 @@
 //                    ha l'invito scaduto). Al massimo una al minuto.
 //   - "set_email"  → corregge l'email di accesso (senza conferma via mail) e
 //                    la scrive anche in user_profiles.email.
+//   - "draft_access" → testo proposto della mail di accesso (link o password),
+//                    da mostrare e correggere prima dell'invio.
+//   - "send_access_custom" → manda all'account la mail corretta dal Super
+//                    Advisor (destinatario fisso, link messo dal sistema).
 //   - "set_cc"     → indirizzo in copia a tutte le email di questo account
 //                    (user_profiles.email_cc, migration 338; vuoto = nessuno).
 //   - "set_password" → genera una nuova password (12 caratteri, senza simboli
@@ -365,6 +369,74 @@ Deno.serve(async (req: Request) => {
       return jsonOk({ ok: true, email });
     }
 
+    // ───────── DRAFT_ACCESS (testo proposto della mail di accesso) ─────────
+    // Il Super Advisor vede e corregge la mail prima che parta (Patrizio,
+    // 30/11/2026). mode "link": mail con il link per scegliere la password
+    // (segnaposto {link}, lo mette il sistema all'invio). mode "password": mail
+    // con la password appena generata (segnaposto {password}, lo riempie la
+    // pagina: la password non torna mai dal server).
+    if (action === "draft_access") {
+      const mode = body.mode === "password" ? "password" : "link";
+      const { data: au } = await admin.auth.admin.getUserById(targetId);
+      const u = au?.user as { email?: string; last_sign_in_at?: string; user_metadata?: { first_name?: string } } | undefined;
+      if (!u?.email) return jsonError(404, "Utente senza email.");
+      const companyName = await getCompanyName(admin, myCompany);
+      const saluto = await nomeSaluto(admin, targetId, String(u.user_metadata?.first_name ?? ""));
+      const cc = await getCc(admin, targetId);
+      const ciao = saluto ? `Ciao ${saluto},` : "Ciao,";
+      if (mode === "password") {
+        const sito = safeOrigin(body.redirectTo);
+        return jsonOk({
+          to: u.email, cc, mode,
+          subject: `Il tuo accesso al gestionale ${companyName}`,
+          text: `${ciao}\n\necco i dati per entrare nel gestionale di ${companyName}.\n\n${sito ? `Indirizzo: ${sito}\n` : ""}Email: ${u.email}\nPassword: {password}\n\nConserva la password con cura e non condividerla. Se non funziona, chiedi all'amministrazione una password nuova.`,
+        });
+      }
+      const kind = u.last_sign_in_at ? "recovery" : "invite";
+      const t = testiAccesso(kind, companyName);
+      return jsonOk({
+        to: u.email, cc, mode,
+        subject: t.subject,
+        text: `${ciao}\n\n${t.intro.replace(/<[^>]+>/g, "")}\n\n${t.button}: {link}\n\n${t.note}`,
+      });
+    }
+
+    // ───────── SEND_ACCESS_CUSTOM (manda la mail scritta dal Super Advisor) ─────────
+    // Destinatario fisso: l'email dell'account, con la copia dell'account.
+    // Il testo arriva dalla pagina ed e' trattato come testo semplice.
+    if (action === "send_access_custom") {
+      const mode = body.mode === "password" ? "password" : "link";
+      const subject = String(body.subject ?? "").replace(/[\r\n]+/g, " ").trim();
+      let text = String(body.text ?? "").replace(/\r\n?/g, "\n").trim();
+      if (!subject || subject.length > 200) return jsonError(400, "Scrivi un oggetto (al massimo 200 caratteri).");
+      if (!text || text.length > 8000) return jsonError(400, "Scrivi il testo della mail (al massimo 8000 caratteri).");
+      if (!resendConfigured()) return jsonError(400, "Su questo gestionale le mail personalizzate non sono attive: usa la mail standard.");
+      const redirectTo = safeRedirect(body.redirectTo);
+      const { data: au } = await admin.auth.admin.getUserById(targetId);
+      const u = au?.user as { email?: string; recovery_sent_at?: string; banned_until?: string; last_sign_in_at?: string } | undefined;
+      if (!u?.email) return jsonError(404, "Utente senza email.");
+      if (u.banned_until && new Date(u.banned_until).getTime() > Date.now()) return jsonError(400, "L'accesso è bloccato: sbloccalo prima di mandare la mail.");
+      let link = "";
+      if (mode === "link") {
+        if (!text.includes("{link}")) return jsonError(400, "Nel testo manca {link}: è il punto dove il sistema mette il link per scegliere la password.");
+        if (u.recovery_sent_at && Date.now() - new Date(u.recovery_sent_at).getTime() < 60_000) {
+          return jsonError(429, "Email appena mandata: riprova fra un minuto.");
+        }
+        const { data: gl, error: linkErr } = await admin.auth.admin.generateLink({
+          type: "recovery", email: u.email, ...(redirectTo ? { options: { redirectTo } } : {}),
+        });
+        if (linkErr || !gl?.properties?.action_link) return jsonError(400, `Link non generato: ${linkErr?.message ?? "sconosciuto"}`);
+        // Stesso «scopo» della busta: chi non e' mai entrato legge il testo del primo accesso.
+        link = emailLink(redirectTo, gl.properties, "recovery", u.last_sign_in_at ? "" : "accesso");
+        text = text.split("{link}").join(link);
+      }
+      const cc = await getCc(admin, targetId);
+      const companyName = await getCompanyName(admin, myCompany);
+      const sent = await sendCustomEmail(u.email, subject, text, link, companyName, redirectTo, cc);
+      if (!sent) return jsonError(502, "Invio dell'email non riuscito: riprova o comunica tu l'accesso.");
+      return jsonOk({ ok: true, mail: "sent", to: u.email, cc });
+    }
+
     // ───────── SET_PASSWORD (nuova password comunicata a voce/mail dall'amministrazione) ─────────
     if (action === "set_password") {
       const password = generatePassword();
@@ -514,6 +586,78 @@ function accessiFrom(baseFrom: string, companyName: string): string {
   return `"${display}" <accessi@${m[1]}>`;
 }
 
+// Testi delle mail di accesso: li usano la mail automatica e la bozza
+// proposta al Super Advisor (draft_access), cosi' restano uguali.
+function testiAccesso(kind: "invite" | "recovery", companyName: string): { subject: string; intro: string; button: string; note: string } {
+  const name = escapeHtml(companyName);
+  return {
+    subject: kind === "invite"
+      ? `Il tuo accesso al gestionale ${companyName}`
+      : `Reimposta la password del gestionale ${companyName}`,
+    intro: kind === "invite"
+      ? `ti è stato creato un accesso al gestionale di <strong>${name}</strong>. Per entrare scegli la tua password dal pulsante qui sotto.`
+      : `abbiamo ricevuto una richiesta per reimpostare la password del gestionale di <strong>${name}</strong>. Scegli la nuova password dal pulsante qui sotto.`,
+    button: kind === "invite" ? "Scegli la password" : "Reimposta la password",
+    note: kind === "invite"
+      ? "Il link si può usare una sola volta e scade dopo un po' di tempo: se non funziona più, chiedi all'amministrazione di mandarti un nuovo accesso. Dopo, entra con la tua email e la password che hai scelto."
+      : "Il link si può usare una sola volta e scade dopo un po' di tempo: se non funziona più, ripeti la richiesta da \"Password dimenticata?\". Se non hai chiesto tu di cambiare password, ignora questa email: la password attuale resta valida.",
+  };
+}
+
+// Solo l'origine https del sito (per scrivere «Indirizzo:» nella mail con la password).
+function safeOrigin(v: unknown): string {
+  try {
+    const u = new URL(String(v ?? ""));
+    return u.protocol === "https:" ? u.origin : "";
+  } catch {
+    return "";
+  }
+}
+
+// Mail scritta dal Super Advisor: testo semplice, stessa cornice delle mail di
+// accesso. Il testo si scappa tutto; il solo link generato dal sistema diventa
+// un pulsante cliccabile.
+async function sendCustomEmail(
+  to: string, subject: string, text: string, link: string, companyName: string, redirectTo: string, cc: string[] = [],
+): Promise<boolean> {
+  const key = Deno.env.get("RESEND_API_KEY");
+  const baseFrom = Deno.env.get("DISTINTA_EMAIL_FROM");
+  if (!key || !baseFrom) return false;
+  const from = accessiFrom(baseFrom, companyName);
+  const site = redirectTo ? new URL(redirectTo).host : "";
+  const name = escapeHtml(companyName);
+  let corpo = escapeHtml(text);
+  if (link) {
+    const l = escapeHtml(link);
+    corpo = corpo.split(l).join(`<a href="${l}" style="color:#2563eb;font-weight:600;word-break:break-all">${l}</a>`);
+  }
+  corpo = corpo.replace(/\n/g, "<br>");
+  const html = `<!doctype html><html lang="it"><body style="margin:0;padding:0;background:#f1f5f9;font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;color:#0f172a">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f1f5f9;padding:24px 12px"><tr><td align="center">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:520px;background:#ffffff;border-radius:16px;overflow:hidden;border:1px solid #e2e8f0">
+<tr><td style="background:#1e3a8a;padding:20px 28px;color:#ffffff">
+<div style="font-size:12px;letter-spacing:.08em;text-transform:uppercase;opacity:.8">Gestionale</div>
+<div style="font-size:20px;font-weight:700;margin-top:2px">${name}</div></td></tr>
+<tr><td style="padding:28px;font-size:15px;line-height:1.55">${corpo}</td></tr>
+<tr><td style="padding:16px 28px;border-top:1px solid #e2e8f0;font-size:12px;color:#94a3b8">${site ? escapeHtml(site) + " · " : ""}Email automatica, non rispondere.</td></tr>
+</table></td></tr></table></body></html>`;
+  try {
+    const resp = await fetch("https://api.resend.com/emails", {
+      method: "POST",
+      headers: { "Authorization": `Bearer ${key}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ from, to: [to], ...(cc.length ? { cc } : {}), subject, html, text }),
+    });
+    if (!resp.ok) {
+      console.error(`[admin-manage-user] Resend custom ${resp.status}:`, (await resp.text()).slice(0, 300));
+      return false;
+    }
+    return true;
+  } catch (e) {
+    console.error("[admin-manage-user] Resend custom:", e);
+    return false;
+  }
+}
+
 async function sendAuthEmail(
   kind: "invite" | "recovery", to: string, link: string, companyName: string, redirectTo: string, firstName = "",
   cc: string[] = [],
@@ -526,16 +670,7 @@ async function sendAuthEmail(
   const site = redirectTo ? new URL(redirectTo).host : "";
   const name = escapeHtml(companyName);
   const hello = firstName.trim() ? `Ciao ${escapeHtml(firstName.trim())},` : "Ciao,";
-  const subject = kind === "invite"
-    ? `Il tuo accesso al gestionale ${companyName}`
-    : `Reimposta la password del gestionale ${companyName}`;
-  const intro = kind === "invite"
-    ? `ti è stato creato un accesso al gestionale di <strong>${name}</strong>. Per entrare scegli la tua password dal pulsante qui sotto.`
-    : `abbiamo ricevuto una richiesta per reimpostare la password del gestionale di <strong>${name}</strong>. Scegli la nuova password dal pulsante qui sotto.`;
-  const button = kind === "invite" ? "Scegli la password" : "Reimposta la password";
-  const note = kind === "invite"
-    ? "Il link si può usare una sola volta e scade dopo un po' di tempo: se non funziona più, chiedi all'amministrazione di mandarti un nuovo accesso. Dopo, entra con la tua email e la password che hai scelto."
-    : "Il link si può usare una sola volta e scade dopo un po' di tempo: se non funziona più, ripeti la richiesta da \"Password dimenticata?\". Se non hai chiesto tu di cambiare password, ignora questa email: la password attuale resta valida.";
+  const { subject, intro, button, note } = testiAccesso(kind, companyName);
 
   const html = `<!doctype html><html lang="it"><body style="margin:0;padding:0;background:#f1f5f9;font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;color:#0f172a">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f1f5f9;padding:24px 12px"><tr><td align="center">
