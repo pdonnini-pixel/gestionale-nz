@@ -27,6 +27,7 @@
 -- REPLACE di turni_persona_in_servizio con lo stesso risultato quando
 -- scheda_prima e' vuota (tutti i cambiamenti di prima). Nessun dato toccato.
 -- REGOLA #0: NZ → Zago. Made fuori. Rollback: _ROLLBACK.sql
+-- APPLICATA il 30/11/2026 via connettore su NZ e Zago (funzioni identiche, md5 verificati).
 -- =====================================================================
 
 ALTER TABLE public.employee_events
