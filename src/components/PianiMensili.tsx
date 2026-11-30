@@ -859,7 +859,15 @@ export default function PianiMensili({ companyId, outletId, nomeNegozio, dati, p
       const pub = await supabase.from('shifts').select('id', { count: 'exact', head: true }).eq('plan_id', p.id).eq('stato', 'pubblicato');
       if (pub.error) throw pub.error;
       if ((pub.count ?? 0) > 0) {
-        toast({ type: 'error', message: `«${p.nome}» ha ${pub.count} turni già pubblicati al negozio: non si toglie. Cambia i turni dal calendario, oppure apri il piano e premi «Ritira la pubblicazione».` });
+        // Il pulsante «Ritira la pubblicazione» riporta in bozza solo i giorni da oggi in poi: se restano
+        // pubblicati giorni passati (mese in corso) il piano non si toglie, e lo si dice.
+        const futuri = await supabase.from('shifts').select('id', { count: 'exact', head: true })
+          .eq('plan_id', p.id).eq('stato', 'pubblicato').gte('data', oggiRoma());
+        if (futuri.error) throw futuri.error;
+        const passati = (pub.count ?? 0) - (futuri.count ?? 0);
+        toast({ type: 'error', duration: 12000, message: passati > 0
+          ? `«${p.nome}» ha ${passati} turni pubblicati in giorni già passati, che valgono per le timbrature: il piano non si toglie. Per rifare i giorni da oggi in poi apri il piano, premi «Ritira la pubblicazione» e poi «Ricalcola il mese», oppure cambia i turni dal calendario.`
+          : `«${p.nome}» ha ${pub.count} turni già pubblicati al negozio: non si toglie. Apri il piano e premi «Ritira la pubblicazione», poi toglilo; oppure cambia i turni dal calendario.` });
         return;
       }
       const cosa = p.simulazione ? 'la simulazione' : p.stato === 'scelto' ? 'il piano che vale per il mese' : 'la bozza';
