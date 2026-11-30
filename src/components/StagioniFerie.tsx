@@ -5,7 +5,7 @@
 //
 // Ogni riga è un periodo (dal, al) di bassa o di alta stagione. Nella bassa il piano del mese propone
 // le ferie per smaltire il residuo e il maturato dei prossimi dodici mesi; nell'alta e fuori dai
-// periodi non le propone. Senza periodi di bassa le proposte restano «in linea con il mese».
+// periodi non le propone. Senza periodi di bassa nessuna proposta (30/11/2026): solo ferie chieste.
 // Ogni riga si salva subito; dove la tabella manca il riquadro lo dice e non fa scegliere niente.
 
 import { useEffect, useState } from 'react';
@@ -53,13 +53,13 @@ export default function StagioniFerie({ companyId, outletId, puoScrivere }: { co
   };
 
   if (righe === null) return <p className="text-sm text-slate-400">Caricamento…</p>;
-  if (!disponibile) return <p className="text-sm text-slate-500">Le stagioni per le ferie si potranno scegliere qui dopo il prossimo aggiornamento del database. Fino ad allora le proposte restano in linea con il mese.</p>;
+  if (!disponibile) return <p className="text-sm text-slate-500">Le stagioni per le ferie si potranno scegliere qui dopo il prossimo aggiornamento del database. Fino ad allora il sistema non propone ferie: valgono solo quelle chieste dalle persone.</p>;
   const inputCls = 'px-2 py-1 rounded border border-slate-300 text-sm disabled:bg-slate-50';
 
   return (
     <div className="space-y-2">
       <p className="text-xs text-slate-500">
-        In bassa stagione il piano del mese propone le ferie che le persone non hanno chiesto, per smaltire il residuo dello studio paghe e quello che matura nei prossimi dodici mesi, divise sui giorni di bassa stagione. In alta stagione, e nei giorni fuori dai periodi, non le propone. Senza periodi di bassa stagione propone ogni mese solo quello che matura nel mese.
+        In bassa stagione il piano del mese propone le ferie che le persone non hanno chiesto, per smaltire il residuo dello studio paghe e quello che matura nei prossimi dodici mesi, divise sui giorni di bassa stagione. In alta stagione, e nei giorni fuori dai periodi, non le propone. Solo ferie, mai permessi. Senza periodi di bassa stagione non propone niente: valgono solo le ferie chieste dalle persone.
       </p>
       {righe.length > 0 && (
         <ul className="divide-y divide-slate-100 rounded-lg border border-slate-200">

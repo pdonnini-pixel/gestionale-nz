@@ -105,6 +105,15 @@ describe('il lunedì fisso', () => {
     expect(esce.filter((x) => x.data === sab.data).every((x) => oreLavorate(x) <= 9.5 + 1e-9)).toBe(true);
     expect(esce.filter((x) => x.data === mer.data).every((x) => oreLavorate(x) <= 8 + 1e-9)).toBe(true);
   });
+
+  it('anche un festivo infrasettimanale arriva fino a 10 ore di presenza (8/12, martedì)', () => {
+    const fest = giorno('2026-12-08', { giorno: 2, fabbisogno: new Array(20).fill(2) });
+    const tt = (employeeId: string, inizio: string, fine: string): Turno => ({ employeeId, data: fest.data, inizio, fine, pausaMinuti: 0 });
+    const esce = ottimizzaSettimana([fest], [tt('anna', '10:00', '14:00'), tt('bea', '14:00', '20:00')], [persona('anna', 40), persona('bea', 40)], R, { giri: 3000 });
+    const presenza = (x: Turno) => (Number(x.fine.slice(0, 2)) * 60 + Number(x.fine.slice(3)) - Number(x.inizio.slice(0, 2)) * 60 - Number(x.inizio.slice(3))) / 60;
+    expect(Math.max(...esce.map(presenza))).toBeGreaterThan(8.5);
+    expect(esce.every((x) => oreLavorate(x) <= 9.5 + 1e-9)).toBe(true);
+  });
 });
 
 describe('niente 7 ore e mezza pagate nei feriali', () => {
@@ -150,4 +159,20 @@ describe('il lunedì fisso nel piano del mese', () => {
     // con le ore del lunedì tolte due volte il mese perdeva circa 8 ore a lunedì (40 in novembre)
     expect(tot(con)).toBeGreaterThan(tot(senza) - 10);
   });
+});
+
+describe('riposi: chi è in ferie li cede alle colleghe (Patrizio, 30/11/2026)', () => {
+  it('le colleghe senza ferie restano a 2 riposi; chi è in ferie lavora i giorni che le restano anche senza riposo vero', () => {
+    const date = ['2026-12-14', '2026-12-15', '2026-12-16', '2026-12-17', '2026-12-18', '2026-12-19', '2026-12-20'];
+    // negozio 10-18:30 (un turno pieno copre la giornata): 2 persone lun-gio, 3 il venerdì, e nel weekend lavorano
+    // tutte (4 persone): 19 giornate. a, b, c con 2 riposi ne fanno 15: le altre 4 le fa d, che ha ferie lun-mer.
+    const gg = date.map((d, i) => giorno(d, { giorno: i + 1, apre: 600, chiude: 1110, fabbisogno: new Array(17).fill(i < 4 ? 2 : 3), minimo: new Array(17).fill(i < 4 ? 2 : 3) }));
+    const ferie = new Set(['2026-12-14', '2026-12-15', '2026-12-16']);
+    const persone = [persona('a', 40), persona('b', 40), persona('c', 40), persona('d', 32, { nonDisponibile: ferie })];
+    const R2 = { ...R, riposiMinSettimana: 2, lunediFisso: false };
+    const esce = ottimizzaSettimana(gg, [], persone, R2, { riposi: { min: 2 }, giorniFuori: 0, giri: 8000 });
+    const giorni = (id: string) => new Set(esce.filter((t) => t.employeeId === id).map((t) => t.data)).size;
+    for (const id of ['a', 'b', 'c']) expect(giorni(id), id).toBeLessThanOrEqual(5);
+    expect(giorni('d')).toBe(4);
+  }, 60000);
 });

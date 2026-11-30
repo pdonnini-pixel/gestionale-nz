@@ -508,3 +508,7 @@ non hanno chiesto il sistema le propone nei periodi in cui c'è meno lavoro.
   dei 12 mesi da lì; null senza bassa → in linea con il mese come prima. Con la quota l'obiettivo del
   mese è (residuo a fine mese + ore già del mese + maturato × 11) × quota, mai oltre il residuo.
   Proposte solo nei giorni di bassa (`inBassaStagione`, l'alta vince sulla bassa).
+
+- **Correzione dello stesso giorno** (Patrizio): solo ferie (F01), mai permessi; senza periodi di bassa
+  stagione nessuna proposta (quota 0), valgono solo le ferie chieste. Il «in linea con il mese» non si
+  usa più nei piani: resta in `quadroPersona` solo quando `quotaStagione` non viene passata.

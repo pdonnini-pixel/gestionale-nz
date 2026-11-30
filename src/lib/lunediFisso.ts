@@ -29,7 +29,7 @@ export function eLunediFisso(g: Pick<GiornoPiano, 'data' | 'chiuso' | 'caldo' | 
  */
 export const TURNO_MAX_SPECIALI_ORE = 9.5;
 
-/** Sabato e domenica anche la proposta del sistema arriva fino a 9 ore e mezza lavorate (30/11/2026). */
+/** Sabato, domenica, festivi e giorni speciali anche la proposta del sistema arriva fino a 9 ore e mezza lavorate (30/11/2026). */
 export const TURNO_MAX_WEEKEND_ORE = TURNO_MAX_SPECIALI_ORE;
 
 /**
