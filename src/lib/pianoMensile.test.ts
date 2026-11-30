@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   blackFriday, tipoDelGiorno, storicoTraffico, trafficoAtteso, fabbisognoDaTraffico, sogliaDelGiorno, assegnaWeekendLiberi,
-  personeMinime, pianificaMese, spostaEAllunga, usaOreResidue, proponiFerie, suggerisciFinestre, oreGiornata, oreFerieGiorno, giorniLavorativiSettimana, type RigaTraffico,
+  personeMinime, pianificaMese, negozioMaiScoperto, spostaEAllunga, usaOreResidue, proponiFerie, suggerisciFinestre, oreGiornata, oreFerieGiorno, giorniLavorativiSettimana, type RigaTraffico,
 } from './pianoMensile';
 import { type Turno, oreScoperte, REGOLE_DEFAULT, costruisciGiorni, giorniDellaSettimana, lunediDi, personeInPiu, lavoroMassimoGiorno, oreLavorate, coperturaLorda, copertura } from './turni';
 
@@ -558,4 +558,52 @@ describe('il piano generato non lascia mai il negozio scoperto (Patrizio, 30/11/
       for (const p of persone) expect(new Set(e.turni.filter((t) => t.employeeId === p.id && sett.includes(t.data)).map((t) => t.data)).size).toBeLessThanOrEqual(6);
     }
   }, 60000);
+
+  it('con i turni fissi nessuna arriva a 7 giorni e nessuna riceve un secondo turno nel giorno di un suo turno fisso', () => {
+    const orari = [1, 2, 3, 4, 5, 6, 7].map((g) => ({ giorno: g, chiuso: false, apre: '10:00', chiude: '20:00' }));
+    const tutte = Array.from({ length: 35 }, (_, i) => new Date(Date.UTC(2026, 10, 30 + i)).toISOString().slice(0, 10));
+    const giorni = costruisciGiorni(tutte, orari, [], []);
+    const atteso = new Map(tutte.map((d) => [d, Array.from({ length: 24 }, (_, h) => (h >= 10 && h < 20 ? 10 : 0))]));
+    const persone = [20, 20].map((ore, i) => ({ id: `p${i}`, oreSettimana: ore, nonDisponibile: new Set<string>(), oreFerie: new Map<string, number>() }));
+    // p0 ha due turni fissi corti (messi a mano) nella settimana 14-20: lunedì e martedì mattina
+    const fissi: Turno[] = [
+      { employeeId: 'p0', data: '2026-12-14', inizio: '10:00', fine: '14:00', pausaMinuti: 0 },
+      { employeeId: 'p0', data: '2026-12-15', inizio: '10:00', fine: '14:00', pausaMinuti: 0 },
+    ];
+    const R = { ...REGOLE_DEFAULT, pausaMinuti: 30, pausaLungaMinuti: 30, duePersone: false, lunediFisso: false };
+    const e = pianificaMese({ mese: '2026-12', giorni, persone, regola: 'nessuno', storicoWeekend: new Map(), atteso, regole: R, fissi });
+    const sett = tutte.filter((d) => d >= '2026-12-14' && d <= '2026-12-20');
+    for (const p of persone) {
+      const suoi = [...e.turni, ...fissi].filter((t) => t.employeeId === p.id && sett.includes(t.data));
+      expect(new Set(suoi.map((t) => t.data)).size, p.id).toBeLessThanOrEqual(6);
+      for (const d of sett) expect(suoi.filter((t) => t.data === d).length, `${p.id} ${d}`).toBeLessThanOrEqual(1);
+    }
+    // e il negozio resta coperto, contando i fissi come presenza
+    for (const g of e.giorni.filter((x) => sett.includes(x.data))) expect(copertura(g, [...e.turni, ...fissi]).every((c) => c >= 1), g.data).toBe(true);
+  }, 60000);
+});
+
+describe('negozioMaiScoperto: i casi del revisore (30/11/2026)', () => {
+  const sett = ['2026-12-14', '2026-12-15', '2026-12-16', '2026-12-17', '2026-12-18', '2026-12-19', '2026-12-20'];
+  const R = { ...REGOLE_DEFAULT, pausaMinuti: 30, pausaLungaMinuti: 30 };
+  const base = costruisciGiorni(sett, [1, 2, 3, 4, 5, 6, 7].map((g) => ({ giorno: g, chiuso: false, apre: '10:00', chiude: '18:00' })), [], [])
+    .map((g) => ({ ...g, fabbisogno: g.fabbisogno.map(() => 1) }));
+  const t = (data: string, inizio: string, fine: string): Turno => ({ employeeId: 'p0', data, inizio, fine, pausaMinuti: 0 });
+  const p0 = { id: 'p0', ore: 40, nonDisponibile: new Set<string>() };
+  const p1 = { id: 'p1', ore: 40, nonDisponibile: new Set(sett) };
+
+  it('3 giorni proposti, 2 fissi e due buchi: arriva a 6 giorni, il settimo resta scoperto per il riposo di legge', () => {
+    const turni = [t(sett[0], '10:00', '18:00'), t(sett[1], '10:00', '18:00'), t(sett[2], '10:00', '18:00')];
+    const fissi = [t(sett[3], '10:00', '18:00'), t(sett[4], '10:00', '18:00')];
+    const esce = negozioMaiScoperto({ base, turni, fissi, persone: [p0, p1], riserva: [], regole: R, settimana: sett, oreFuori: () => 0, oreInPiu: 40 });
+    expect(new Set([...esce, ...fissi].map((x) => x.data)).size).toBe(6);
+  });
+
+  it('un turno fisso corto e il buco dopo nello stesso giorno: nessun secondo turno, il buco lo copre una collega', () => {
+    const fissi = [t(sett[3], '10:00', '14:00')];
+    const collega = { id: 'p1', ore: 40, nonDisponibile: new Set<string>() };
+    const esce = negozioMaiScoperto({ base: [base[3]], turni: [], fissi, persone: [p0, collega], riserva: [], regole: R, settimana: sett, oreFuori: () => 0, oreInPiu: 40 });
+    expect(esce.filter((x) => x.employeeId === 'p0' && x.data === sett[3])).toEqual([]);
+    expect(copertura(base[3], [...esce, ...fissi]).every((c) => c >= 1)).toBe(true);
+  });
 });
