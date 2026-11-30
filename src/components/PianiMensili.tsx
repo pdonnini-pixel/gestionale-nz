@@ -983,9 +983,11 @@ export default function PianiMensili({ companyId, outletId, nomeNegozio, dati, p
     const fuori = settimana.filter((d) => !d.startsWith(mese));
     const lorde = quotaSettimanaDelMese({
       oreSett, salvata: r?.settimane?.[lun], giorniNelMese: giorni.length,
-      altroMeseHaTurni: altroMeseLetto && turniAltroMese.some((x) => fuori.includes(x.data)),
+      // le trasferte dei giorni dell'altro mese contano come lavoro gia' fatto, come nel motore (conTrasferteFuori)
+      altroMeseHaTurni: altroMeseLetto && (turniAltroMese.some((x) => fuori.includes(x.data)) || trasferte.some((x) => fuori.includes(x.data))),
       oreTurniFuori: turniAltroMese.filter((x) => x.employee_id === employeeId && fuori.includes(x.data))
-        .reduce((a, x) => a + oreLavorate({ inizio: x.inizio, fine: x.fine, pausaMinuti: x.pausa_minuti }), 0),
+        .reduce((a, x) => a + oreLavorate({ inizio: x.inizio, fine: x.fine, pausaMinuti: x.pausa_minuti }), 0)
+        + trasferte.filter((x) => x.employeeId === employeeId && fuori.includes(x.data)).reduce((a, x) => a + oreTrasferta(x), 0),
       oreFerieFuori: ferieAltroMese.filter((x) => x.employee_id === employeeId && fuori.includes(x.data))
         .reduce((a, x) => a + oreFerieGiorno(x.tipo, x.ore, oreSett, regolePiano), 0),
     });
@@ -2004,7 +2006,7 @@ export default function PianiMensili({ companyId, outletId, nomeNegozio, dati, p
               // Con la quota rifatta dal vivo (30/11/2026) se l'altro mese ha i suoi turni non resta
               // niente da anticipare: quota = contratto meno turni e ferie di quei giorni.
               const fuori = giorniDellaSettimana(lun).filter((d) => !d.startsWith(mese));
-              if (altroMeseLetto && turniAltroMese.some((x) => fuori.includes(x.data))) return 0;
+              if (altroMeseLetto && (turniAltroMese.some((x) => fuori.includes(x.data)) || trasferte.some((x) => fuori.includes(x.data)))) return 0;
               const giaFuori = turniAltroMese.filter((x) => x.employee_id === id && fuori.includes(x.data))
                 .reduce((a, x) => a + oreDi(x), 0);
               return Math.max(0, Math.min(prog - quota, oreSett - quota - giaFuori));
