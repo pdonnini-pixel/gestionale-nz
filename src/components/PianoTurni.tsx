@@ -29,7 +29,7 @@ import {
 } from '../lib/organico';
 import { caricaGiorniConVoce, eProposta } from '../lib/ferieInLineaDb';
 import { caricaDisponibilita, caricaGiorniFerie, caricaStoricoNegozio, nomeNegozio as nomeDelNegozio, puoLavorareIl, MESI_STORICO_PROPRIO, type DatiOrganico } from '../lib/organicoDati';
-import { ottimizzaSettimana, scegliGiorniLiberi, derogheSettimana, ripartisciStraordinari, sceltePerLaSettimana } from '../lib/ottimizzaTurni';
+import { ottimizzaSettimana, riequilibraRiposi, scegliGiorniLiberi, derogheSettimana, ripartisciStraordinari, sceltePerLaSettimana } from '../lib/ottimizzaTurni';
 import { eventoDaRiga } from '../lib/eventiTurni';
 import { guidaConRipiego } from '../lib/guidaNegozio';
 import { caricaGiorniLiberi, salvaGiorniLiberiDiSistema, impostaGiornoLibero, caricaCoppiePrima, caricaLunediPrima, guidaDelNegozio, caricaRiposi, caricaEventi, caricaAbilitazioni, chiaviDelNegozio, type GiornoLibero, type RiposiPersone, type Abilitazione } from '../lib/regoleNuoveDb';
@@ -653,14 +653,17 @@ export default function PianoTurni({ companyId, outletId, nomeNegozio, dati, puo
       // dei feriali a rotazione, lunedi' con responsabile o vice, ore fino al contratto.
       // in fondo, la chiusura di meta' giornata (446): nessun turno comincia o finisce li' dentro
       // poi le frazioni di persona che MODA chiede ancora: ore aggiunte ai turni di chi ha ore libere (30/11/2026)
-      const ottimizzati = applicaChiusure(giorni, allungaVersoModa(giorni, ottimizzaSettimana(giorni, conDue.filter((t) => !fissiTutti.includes(t)), candidatiOtt, regole,
-        {
-          // con la tabella dei riposi i giorni preferiti arrivano da li' (anche piu' di uno a testa)
-          giornoLibero: riposoATurnazione ? undefined : liberi, guida, coppiePrima, lunediPrima: lunediVisti,
-          riempiContratto: !!regole.riempiContratto, giorniGia: giorniFuori, chiavi,
-          // giorni caldi, apertura e chiusura fra responsabile e vice, riposi, straordinari pari: vuoto dove il negozio non li ha
-          ...sceltePerLaSettimana({ giorni, regole, responsabile: guidaTurni.responsabile, vice: guidaTurni.vice, riposi: riposiMotore, giorniFuori: 7 - date.length }),
-        }, fissiTutti), candidatiOtt, regole, fissiTutti), regole);
+      const nuoveSett = {
+        // con la tabella dei riposi i giorni preferiti arrivano da li' (anche piu' di uno a testa)
+        giornoLibero: riposoATurnazione ? undefined : liberi, guida, coppiePrima, lunediPrima: lunediVisti,
+        riempiContratto: !!regole.riempiContratto, giorniGia: giorniFuori, chiavi,
+        // giorni caldi, apertura e chiusura fra responsabile e vice, riposi, straordinari pari: vuoto dove il negozio non li ha
+        ...sceltePerLaSettimana({ giorni, regole, responsabile: guidaTurni.responsabile, vice: guidaTurni.vice, riposi: riposiMotore, giorniFuori: 7 - date.length }),
+      };
+      const dopoOttimizza = ottimizzaSettimana(giorni, conDue.filter((t) => !fissiTutti.includes(t)), candidatiOtt, regole, nuoveSett, fissiTutti);
+      // riposi equilibrati (30/11/2026): chi ha meno del minimo passa un turno a chi ne ha di piu', se il conto scende
+      const equilibrati = riequilibraRiposi(giorni, dopoOttimizza, candidatiOtt, regole, nuoveSett, fissiTutti);
+      const ottimizzati = applicaChiusure(giorni, allungaVersoModa(giorni, equilibrati, candidatiOtt, regole, fissiTutti), regole);
       // i due turni del lunedì fisso sono turni della proposta come gli altri
       const sistemati = [...ottimizzati, ...lunFissi];
       if (haGiorniLiberi && !riposoATurnazione) await salvaGiorniLiberiDiSistema(companyId, liberi, giorniLiberi).catch(() => undefined);
