@@ -1763,9 +1763,12 @@ function ElencoStudioModal({ employees, outlets, companyId, userId, onClose, onD
       const { righe, errore: err } = parseElenco(matrix);
       if (err) { setErrore(err); return; }
       // Dove la colonna non c'e' (sito Made) la lettura fallisce e non si protegge niente.
-      const { data: ev } = await supabase.from('employee_events')
-        .select('employee_id, tipo, ore_settimanali, created_at')
+      const { data: ev, error: evErr } = await supabase.from('employee_events')
+        .select('employee_id, tipo, ore_settimanali, contratto_tipo, created_at')
         .eq('company_id', companyId).eq('stato', 'confermato').not('scheda_prima', 'is', null);
+      // 42703 = colonna assente: niente da proteggere. Ogni altro errore ferma
+      // l'allineamento, per non rimettere valori cambiati da un operatore.
+      if (evErr && evErr.code !== '42703') { setErrore('Non riesco a leggere i cambiamenti segnati dagli operatori: ' + evErr.message); return; }
       setCambiamenti((ev as CambiamentoOperatore[] | null) ?? []);
       setEsito(confrontaElenco(righe, employees as unknown as DipendenteConfronto[]));
     } catch (e: any) {

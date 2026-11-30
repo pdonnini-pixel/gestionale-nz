@@ -87,6 +87,11 @@ describe('proteggiCambiamentiOperatore (497)', () => {
     const e = proteggiCambiamentiOperatore(grezzo, cambio, '2026-12-05');
     expect(e.aggiornati.find((a) => a.dip.id === 'r')?.differenze.map((d) => d.campo)).toEqual(['part_time_pct']);
   });
+  it('una proroga che cambia il contratto protegge anche il contratto', () => {
+    const g = confrontaElenco(righe, [{ ...db[0], contratto_tipo: 'determinato', part_time_pct: null }]);
+    const e = proteggiCambiamentiOperatore(g, [{ employee_id: 'r', tipo: 'proroga', contratto_tipo: 'determinato', created_at: '2026-11-30T10:00:00Z' }], '2026-11-01');
+    expect(e.protetti?.[0].differenze.map((d) => d.campo)).toContain('contratto_tipo');
+  });
   it('i campi protetti non si scrivono', () => {
     const v = valoriDaAggiornare(righe[1], ['part_time_pct', 'ore_settimanali']);
     expect('part_time_pct' in v).toBe(false);

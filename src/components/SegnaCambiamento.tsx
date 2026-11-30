@@ -224,10 +224,18 @@ export default function SegnaCambiamento({
         // (migration 497). Dove la funzione non c'e' il cambiamento resta
         // segnato come prima.
         let avvisoScheda = '';
+        let schedaAggiornata = false;
         if (VALE_SUBITO.has(tipo) && creato?.id) {
-          const { error: errApplica } = await supabase.rpc('organico_applica_cambiamento', { p_event_id: String(creato.id) });
-          if (errApplica && errApplica.code !== 'PGRST202') {
-            avvisoScheda = ` La scheda non è stata aggiornata (${errApplica.message}).`;
+          const { data: esitoApplica, error: errApplica } = await supabase.rpc('organico_applica_cambiamento', { p_event_id: String(creato.id) });
+          if (errApplica) {
+            // PGRST202: la funzione non c'e' (sito Made): resta segnato come prima.
+            avvisoScheda = errApplica.code === 'PGRST202'
+              ? ' Resta «da confermare»: la scheda non cambia.'
+              : ` La scheda non è stata aggiornata (${errApplica.message}).`;
+          } else if (typeof esitoApplica === 'string' && esitoApplica.startsWith('non_applicato')) {
+            avvisoScheda = ' La scheda non cambia perché c\'è già un cambiamento con una data successiva: resta «da confermare».';
+          } else {
+            schedaAggiornata = true;
           }
         }
 
@@ -252,8 +260,8 @@ export default function SegnaCambiamento({
           tolti = tutti.length;
         }
         toast({
-          type: avvisoScheda ? 'warning' : 'success',
-          message: `Cambiamento segnato${persona ? ` per ${nomePersona(persona.scheda)}` : ''}${VALE_SUBITO.has(tipo) && !avvisoScheda ? ': la scheda è già aggiornata' : ''}.${avvisoScheda}${tolti ? ` ${tolti} turni tolti: rifai la proposta di quelle settimane in «Turni».` : ''}`,
+          type: avvisoScheda && !avvisoScheda.startsWith(' Resta') ? 'warning' : 'success',
+          message: `Cambiamento segnato${persona ? ` per ${nomePersona(persona.scheda)}` : ''}${schedaAggiornata ? ': la scheda è già aggiornata' : ''}.${avvisoScheda}${tolti ? ` ${tolti} turni tolti: rifai la proposta di quelle settimane in «Turni».` : ''}`,
         });
       }
       onSalvato();

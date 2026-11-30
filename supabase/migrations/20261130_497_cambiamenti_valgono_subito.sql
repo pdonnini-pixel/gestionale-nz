@@ -74,6 +74,18 @@ BEGIN
     RAISE EXCEPTION 'Persona non trovata.';
   END IF;
 
+  -- Un cambiamento con data precedente a uno gia' scritto sulla scheda non la
+  -- riscrive (la scheda tornerebbe a un valore vecchio e i «prima» si
+  -- confonderebbero): resta segnato come prima, «da confermare».
+  IF EXISTS (
+    SELECT 1 FROM public.employee_events x
+     WHERE x.employee_id = ev.employee_id AND x.id <> ev.id
+       AND x.stato <> 'annullato' AND x.scheda_prima IS NOT NULL
+       AND x.data_dal > ev.data_dal
+  ) THEN
+    RETURN 'non_applicato: c''e'' gia'' un cambiamento con una data successiva';
+  END IF;
+
   v_outlet := e.outlet_id;
   v_contr  := e.contratto_tipo;
   v_scad   := e.scadenza_td;

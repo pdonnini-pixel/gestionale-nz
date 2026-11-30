@@ -254,6 +254,7 @@ export interface CambiamentoOperatore {
   employee_id: string;
   tipo: string;
   ore_settimanali?: number | string | null;
+  contratto_tipo?: string | null;
   /** Quando l'operatore l'ha segnato (timestamp). */
   created_at: string;
 }
@@ -263,7 +264,7 @@ function campiDelCambiamento(c: CambiamentoOperatore): string[] {
   const ore = c.ore_settimanali != null ? ['part_time_pct', 'ore_settimanali'] : [];
   switch (c.tipo) {
     case 'cambio_orario': return ['part_time_pct', 'ore_settimanali'];
-    case 'proroga': return ['scadenza_td', ...ore];
+    case 'proroga': return ['scadenza_td', ...ore, ...(c.contratto_tipo ? ['contratto_tipo'] : [])];
     case 'trasformazione_indeterminato': return ['contratto_tipo', 'scadenza_td', ...ore];
     default: return [];
   }
