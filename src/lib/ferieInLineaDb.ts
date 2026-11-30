@@ -113,8 +113,20 @@ export async function salvaProposte(args: {
 }
 
 /** Toglie le proposte del piano ancora da decidere (bozze). Quelle già approvate sono ferie vere e restano. */
-export async function togliProposteDelPiano(planId: string): Promise<void> {
-  const { error } = await db.from('leave_requests').delete().eq('plan_id', planId).eq('origine', 'piano_mese').eq('stato', 'bozza');
+export async function togliProposteDelPiano(planId: string, tranneGiorni: Set<string> = new Set()): Promise<void> {
+  if (!tranneGiorni.size) {
+    const { error } = await db.from('leave_requests').delete().eq('plan_id', planId).eq('origine', 'piano_mese').eq('stato', 'bozza');
+    if (error) throw error;
+    return;
+  }
+  // Settimane bloccate (30/11/2026): le proposte che hanno un giorno in quelle settimane restano.
+  const r = await db.from('leave_requests').select('id, leave_request_days(data)').eq('plan_id', planId).eq('origine', 'piano_mese').eq('stato', 'bozza');
+  if (r.error) throw r.error;
+  const via = ((r.data as unknown as { id: string; leave_request_days: { data: string }[] | null }[]) ?? [])
+    .filter((x) => !(x.leave_request_days ?? []).some((g) => tranneGiorni.has(g.data)))
+    .map((x) => x.id);
+  if (!via.length) return;
+  const { error } = await db.from('leave_requests').delete().in('id', via).eq('origine', 'piano_mese').eq('stato', 'bozza');
   if (error) throw error;
 }
 
