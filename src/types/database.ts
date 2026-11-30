@@ -17992,6 +17992,7 @@ export type Database = {
           motivo: string | null
           nota: string | null
           ore_settimanali: number | null
+          scheda_prima: Json | null
           outlet_id: string | null
           stato: string
           tipo: string
@@ -18015,6 +18016,7 @@ export type Database = {
           motivo?: string | null
           nota?: string | null
           ore_settimanali?: number | null
+          scheda_prima?: Json | null
           outlet_id?: string | null
           stato?: string
           tipo: string
@@ -18038,6 +18040,7 @@ export type Database = {
           motivo?: string | null
           nota?: string | null
           ore_settimanali?: number | null
+          scheda_prima?: Json | null
           outlet_id?: string | null
           stato?: string
           tipo?: string
