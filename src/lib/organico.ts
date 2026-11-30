@@ -45,6 +45,20 @@ export interface EventoOrganico {
   created_by_nome?: string | null;
   documento_path?: string | null;
   documento_nome?: string | null;
+  /**
+   * Valori della scheda prima che il cambiamento ci fosse scritto (migration 497,
+   * Patrizio 30/11/2026: un cambiamento segnato vale subito sulla scheda). Per le
+   * date prima del cambiamento si riparte da qui. NULL = scheda non toccata.
+   */
+  scheda_prima?: SchedaPrima | null;
+}
+
+/** Campi della scheda salvati prima di un cambiamento scritto subito sulla scheda. */
+export interface SchedaPrima {
+  ore_settimanali?: number | string | null;
+  outlet_id?: string | null;
+  contratto_tipo?: string | null;
+  scadenza_td?: string | null;
 }
 
 export interface SchedaPersona {
@@ -171,10 +185,26 @@ export function personaAllaData(scheda: SchedaPersona, eventiTutti: EventoOrgani
     .filter((e) => e.employee_id === scheda.id && e.stato !== 'annullato')
     .sort((a, b) => a.data_dal.localeCompare(b.data_dal) || (a.created_at ?? '').localeCompare(b.created_at ?? ''));
 
-  let ore = oreDellaScheda(scheda);
-  let outletId = scheda.outlet_id;
-  let contratto = scheda.contratto_tipo;
-  let scadenza = contratto === 'indeterminato' ? null : scheda.scadenza_td;
+  // Un cambiamento gia' scritto sulla scheda che a questa data non valeva
+  // ancora: si riparte dai valori di prima (dal piu' recente al piu' vecchio,
+  // vince il «prima» piu' vecchio). Copia SQL in turni_persona_in_servizio.
+  let base = scheda;
+  for (const e of [...eventi].reverse()) {
+    if (!e.scheda_prima || data >= e.data_dal) continue;
+    const p = e.scheda_prima;
+    base = {
+      ...base,
+      ore_settimanali: p.ore_settimanali != null && Number.isFinite(Number(p.ore_settimanali)) ? Number(p.ore_settimanali) : null,
+      outlet_id: p.outlet_id ?? null,
+      contratto_tipo: p.contratto_tipo ?? null,
+      scadenza_td: p.scadenza_td ?? null,
+    };
+  }
+
+  let ore = oreDellaScheda(base);
+  let outletId = base.outlet_id;
+  let contratto = base.contratto_tipo;
+  let scadenza = contratto === 'indeterminato' ? null : base.scadenza_td;
   let inizio = scheda.data_assunzione;
   let ultimoGiorno = scheda.data_cessazione;
   let assenza: PersonaOggi['assenza'] = null;

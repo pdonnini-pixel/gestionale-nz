@@ -41,6 +41,9 @@ const TIPI_PERSONA: TipoEvento[] = [
   'cambio_orario', 'cambio_negozio', 'trasformazione_indeterminato', 'rientro', 'altro',
 ];
 
+// Cambiamenti che si scrivono subito sulla scheda (Patrizio, 30/11/2026, migration 497).
+const VALE_SUBITO = new Set<TipoEvento>(['cambio_orario', 'cambio_negozio', 'proroga', 'trasformazione_indeterminato']);
+
 const MOTIVI_ASSENZA = ['maternità', 'malattia lunga', 'infortunio', 'aspettativa', 'altro'];
 const MOTIVI_USCITA = ['licenziamento', 'dimissioni', 'fine periodo di prova', 'risoluzione consensuale', 'altro'];
 
@@ -195,7 +198,7 @@ export default function SegnaCambiamento({
         toast({ type: 'success', message: `${cognome.trim()} ${nome.trim()} aggiunta all'organico dal ${formattaDataBreve(dal)}.${avvisoResponsabile}` });
       } else {
         const doc = await caricaDocumento(chi);
-        const { error } = await supabase.from('employee_events').insert([{
+        const { data: creato, error } = await supabase.from('employee_events').insert([{
           company_id: companyId,
           employee_id: chi,
           tipo,
@@ -213,8 +216,28 @@ export default function SegnaCambiamento({
           documento_path: doc?.path ?? null,
           documento_nome: doc?.nome ?? null,
           created_by_nome: autore,
-        }]);
+        }]).select('id').single();
         if (error) throw error;
+
+        // Vale subito (Patrizio, 30/11/2026): orario, negozio, proroga e
+        // indeterminato si scrivono sulla scheda, con chi l'ha segnato e quando
+        // (migration 497). Dove la funzione non c'e' il cambiamento resta
+        // segnato come prima.
+        let avvisoScheda = '';
+        let schedaAggiornata = false;
+        if (VALE_SUBITO.has(tipo) && creato?.id) {
+          const { data: esitoApplica, error: errApplica } = await supabase.rpc('organico_applica_cambiamento', { p_event_id: String(creato.id) });
+          if (errApplica) {
+            // PGRST202: la funzione non c'e' (sito Made): resta segnato come prima.
+            avvisoScheda = errApplica.code === 'PGRST202'
+              ? ' Resta «da confermare»: la scheda non cambia.'
+              : ` La scheda non è stata aggiornata (${errApplica.message}).`;
+          } else if (typeof esitoApplica === 'string' && esitoApplica.startsWith('non_applicato')) {
+            avvisoScheda = ' La scheda non cambia perché c\'è già un cambiamento con una data successiva: resta «da confermare».';
+          } else {
+            schedaAggiornata = true;
+          }
+        }
 
         // I turni che la persona non puo' piu' fare.
         let tolti = 0;
@@ -237,8 +260,8 @@ export default function SegnaCambiamento({
           tolti = tutti.length;
         }
         toast({
-          type: 'success',
-          message: `Cambiamento segnato${persona ? ` per ${nomePersona(persona.scheda)}` : ''}.${tolti ? ` ${tolti} turni tolti: rifai la proposta di quelle settimane in «Turni».` : ''}`,
+          type: avvisoScheda && !avvisoScheda.startsWith(' Resta') ? 'warning' : 'success',
+          message: `Cambiamento segnato${persona ? ` per ${nomePersona(persona.scheda)}` : ''}${schedaAggiornata ? ': la scheda è già aggiornata' : ''}.${avvisoScheda}${tolti ? ` ${tolti} turni tolti: rifai la proposta di quelle settimane in «Turni».` : ''}`,
         });
       }
       onSalvato();
@@ -437,7 +460,9 @@ export default function SegnaCambiamento({
               )}
               <div className="bg-white border border-slate-200 rounded-lg p-3 flex gap-2 text-slate-700">
                 <Info size={15} className="shrink-0 mt-0.5 text-slate-400" />
-                <span>Resta «da confermare» finché un documento dello studio non dice la stessa cosa. La scheda dello studio non cambia.</span>
+                <span>{VALE_SUBITO.has(tipo)
+                  ? `Vale subito: la scheda si aggiorna adesso${dal ? ` (dal ${formattaDataBreve(dal)})` : ''} e resta scritto chi l'ha cambiato e quando.`
+                  : 'Resta «da confermare» finché un documento dello studio non dice la stessa cosa. La scheda dello studio non cambia.'}</span>
               </div>
             </>
           )}

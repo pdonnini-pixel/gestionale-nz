@@ -17992,6 +17992,7 @@ export type Database = {
           motivo: string | null
           nota: string | null
           ore_settimanali: number | null
+          scheda_prima: Json | null
           outlet_id: string | null
           stato: string
           tipo: string
@@ -18015,6 +18016,7 @@ export type Database = {
           motivo?: string | null
           nota?: string | null
           ore_settimanali?: number | null
+          scheda_prima?: Json | null
           outlet_id?: string | null
           stato?: string
           tipo: string
@@ -18038,6 +18040,7 @@ export type Database = {
           motivo?: string | null
           nota?: string | null
           ore_settimanali?: number | null
+          scheda_prima?: Json | null
           outlet_id?: string | null
           stato?: string
           tipo?: string
@@ -32579,6 +32582,10 @@ export type Database = {
       }
       organico_puo_decidere_fabbisogno: { Args: never; Returns: boolean }
       organico_puo_scrivere: { Args: never; Returns: boolean }
+      organico_applica_cambiamento: {
+        Args: { p_event_id: string }
+        Returns: string
+      }
       organico_riconcilia: { Args: never; Returns: number }
       password_sync_receive: {
         Args: { p_changed_at: string; p_email: string; p_hash: string }
