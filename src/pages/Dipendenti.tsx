@@ -64,7 +64,7 @@ import { puoTenereOrganico } from '../lib/organicoDati';
 import { percorsoDipendente, segmentoDipendente } from '../lib/dipendenteSlug';
 import { mergeSumByKey, duplicateKeys, readableDbError } from '../lib/upsertDedupe';
 import { archiviaFile, avvisoArchiviazioneFallita, sostituisciPrecedenti } from '../lib/archivioFile';
-import { parseElenco, confrontaElenco, notaAllineamento, valoriDaRiga, outletDaFiliale, dataDalNomeFile, type EsitoConfronto, type RigaElenco, type DipendenteConfronto } from '../lib/elencoDipendenti';
+import { parseElenco, confrontaElenco, notaAllineamento, valoriDaRiga, proteggiCambiamentiOperatore, valoriDaAggiornare, type CambiamentoOperatore, outletDaFiliale, dataDalNomeFile, type EsitoConfronto, type RigaElenco, type DipendenteConfronto } from '../lib/elencoDipendenti';
 import { UiTooltip } from '../components/Tooltip'; // alias: 'Tooltip' collide con recharts
 import ExportMenu from '../components/ExportMenu';
 // Organico granitico: fonte unica del conteggio dipendenti (vedi src/lib/headcount.ts).
@@ -1741,7 +1741,11 @@ function ElencoStudioModal({ employees, outlets, companyId, userId, onClose, onD
   const { toast } = useToast();
   const [file, setFile] = useState<File | null>(null);
   const [dataElenco, setDataElenco] = useState('');
-  const [esito, setEsito] = useState<EsitoConfronto | null>(null);
+  const [esitoGrezzo, setEsito] = useState<EsitoConfronto | null>(null);
+  // Cambiamenti segnati da un operatore e gia' scritti sulla scheda (497): un
+  // elenco piu' vecchio non li rimette come prima.
+  const [cambiamenti, setCambiamenti] = useState<CambiamentoOperatore[]>([]);
+  const esito = useMemo(() => (esitoGrezzo ? proteggiCambiamentiOperatore(esitoGrezzo, cambiamenti, dataElenco) : null), [esitoGrezzo, cambiamenti, dataElenco]);
   const [errore, setErrore] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const oggi = new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Rome' });
@@ -1758,6 +1762,11 @@ function ElencoStudioModal({ employees, outlets, companyId, userId, onClose, onD
       const matrix = XLSX.utils.sheet_to_json(ws, { header: 1, blankrows: false, raw: true }) as unknown[][];
       const { righe, errore: err } = parseElenco(matrix);
       if (err) { setErrore(err); return; }
+      // Dove la colonna non c'e' (sito Made) la lettura fallisce e non si protegge niente.
+      const { data: ev } = await supabase.from('employee_events')
+        .select('employee_id, tipo, ore_settimanali, created_at')
+        .eq('company_id', companyId).eq('stato', 'confermato').not('scheda_prima', 'is', null);
+      setCambiamenti((ev as CambiamentoOperatore[] | null) ?? []);
       setEsito(confrontaElenco(righe, employees as unknown as DipendenteConfronto[]));
     } catch (e: any) {
       setErrore('Non riesco a leggere il file: ' + (e?.message || ''));
@@ -1790,7 +1799,7 @@ function ElencoStudioModal({ employees, outlets, companyId, userId, onClose, onD
     const fonte = `elenco dipendenti dello studio paghe al ${fmt(dataElenco)}`;
     for (const a of esito.aggiornati) {
       const nota = notaAllineamento(oggi, dataElenco, a.differenze);
-      const { error } = await supabase.from('employees').update({ ...valoriDaRiga(a.riga), note: [(a.dip as any).note, nota].filter(Boolean).join(' ') } as any).eq('id', a.dip.id);
+      const { error } = await supabase.from('employees').update({ ...valoriDaAggiornare(a.riga, a.protetti), note: [(a.dip as any).note, nota].filter(Boolean).join(' ') } as any).eq('id', a.dip.id);
       if (error) errori.push(`${a.riga.cognome}: ${error.message}`);
     }
     for (const n of esito.nuoviRapporti) {
@@ -1868,6 +1877,15 @@ function ElencoStudioModal({ employees, outlets, companyId, userId, onClose, onD
                     <strong>{a.riga.cognome} {a.riga.nome}</strong>
                     <span className="text-slate-600"> · {a.differenze.map((d) => `${d.label}: ${d.prima} → ${d.dopo}`).join(' · ')}</span>
                   </li>
+                ))}
+              </ul>
+            </Sezione>
+          )}
+          {(esito.protetti?.length ?? 0) > 0 && (
+            <Sezione titolo="Restano come sono: cambiate da un operatore dopo la data dell'elenco" n={esito.protetti!.length} tono="blue">
+              <ul className="text-sm space-y-1">
+                {esito.protetti!.map((p) => (
+                  <li key={p.dip.id}><strong>{p.riga.cognome} {p.riga.nome}</strong> · l'elenco direbbe {p.differenze.map((d) => `${d.label.toLowerCase()} ${d.dopo}`).join(', ')}, la scheda resta {p.differenze.map((d) => d.prima).join(', ')}</li>
                 ))}
               </ul>
             </Sezione>

@@ -61,8 +61,10 @@ export interface EsitoConfronto {
   nuovi: RigaElenco[];
   /** Stesso codice fiscale ma matricola nuova e assunzione successiva: il vecchio rapporto si chiude, se ne apre uno nuovo. */
   nuoviRapporti: { dip: DipendenteConfronto; riga: RigaElenco }[];
-  aggiornati: { dip: DipendenteConfronto; riga: RigaElenco; differenze: Differenza[] }[];
+  aggiornati: { dip: DipendenteConfronto; riga: RigaElenco; differenze: Differenza[]; protetti?: string[] }[];
   invariati: number;
+  /** Campi lasciati com'erano perché un operatore li ha cambiati dopo la data dell'elenco. */
+  protetti?: { dip: DipendenteConfronto; riga: RigaElenco; differenze: Differenza[] }[];
   /** Attivi a database ma assenti dall'elenco: non si toccano, si chiede allo studio. */
   mancanti: DipendenteConfronto[];
 }
@@ -245,6 +247,59 @@ export function confrontaElenco(righe: RigaElenco[], dipendenti: DipendenteConfr
   }
   esito.mancanti = attivi.filter((d) => !usati.has(d.id) && (d.contratto_tipo || '') !== 'amministratore');
   return esito;
+}
+
+/** Un cambiamento segnato da un operatore e già scritto sulla scheda (migration 497). */
+export interface CambiamentoOperatore {
+  employee_id: string;
+  tipo: string;
+  ore_settimanali?: number | string | null;
+  /** Quando l'operatore l'ha segnato (timestamp). */
+  created_at: string;
+}
+
+/** Campi della scheda che un cambiamento dell'operatore ha scritto. */
+function campiDelCambiamento(c: CambiamentoOperatore): string[] {
+  const ore = c.ore_settimanali != null ? ['part_time_pct', 'ore_settimanali'] : [];
+  switch (c.tipo) {
+    case 'cambio_orario': return ['part_time_pct', 'ore_settimanali'];
+    case 'proroga': return ['scadenza_td', ...ore];
+    case 'trasformazione_indeterminato': return ['contratto_tipo', 'scadenza_td', ...ore];
+    default: return [];
+  }
+}
+
+/**
+ * Un elenco dello studio con data precedente (o uguale) a un cambiamento fatto da un
+ * operatore non rimette i valori di prima (Patrizio, 30/11/2026: la scheda cambia solo
+ * con un cambio di contratto o con l'intervento di un operatore). Toglie quei campi
+ * dalle differenze; chi resta senza differenze passa fra le già allineate.
+ */
+export function proteggiCambiamentiOperatore(esito: EsitoConfronto, cambiamenti: CambiamentoOperatore[], dataElenco: string): EsitoConfronto {
+  if (!cambiamenti.length || !dataElenco) return esito;
+  const giornoRoma = (ts: string) => new Date(ts).toLocaleDateString('sv-SE', { timeZone: 'Europe/Rome' });
+  const aggiornati: EsitoConfronto['aggiornati'] = [];
+  const protetti: NonNullable<EsitoConfronto['protetti']> = [];
+  let invariati = esito.invariati;
+  for (const a of esito.aggiornati) {
+    const campi = new Set(cambiamenti
+      .filter((c) => c.employee_id === a.dip.id && dataElenco <= giornoRoma(c.created_at))
+      .flatMap(campiDelCambiamento));
+    const tolte = a.differenze.filter((d) => campi.has(d.campo));
+    if (!tolte.length) { aggiornati.push(a); continue; }
+    protetti.push({ dip: a.dip, riga: a.riga, differenze: tolte });
+    const restano = a.differenze.filter((d) => !campi.has(d.campo));
+    if (restano.length) aggiornati.push({ ...a, differenze: restano, protetti: [...campi] });
+    else invariati++;
+  }
+  return { ...esito, aggiornati, invariati, protetti };
+}
+
+/** Valori da scrivere per una scheda da aggiornare, senza i campi protetti. */
+export function valoriDaAggiornare(r: RigaElenco, protetti?: string[]): Record<string, unknown> {
+  const v: Record<string, unknown> = { ...valoriDaRiga(r) };
+  for (const k of protetti ?? []) delete v[k];
+  return v;
 }
 
 /** Testo della nota datata lasciata sulla scheda. */

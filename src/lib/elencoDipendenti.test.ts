@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { parseElenco, confrontaElenco, badgeScadenza, outletDaFiliale, dataDalNomeFile, type DipendenteConfronto } from './elencoDipendenti';
+import { parseElenco, confrontaElenco, badgeScadenza, outletDaFiliale, dataDalNomeFile, proteggiCambiamentiOperatore, valoriDaAggiornare, type DipendenteConfronto } from './elencoDipendenti';
 
 const HEADER = ['Mtr', 'Cognome', 'Nome', 'Codice fiscale', 'Data\nassunzione', 'Qualifica', 'Livello', 'Natura rapporto', '%\npart time', 'Filiale', 'Scadenza\nTD', 'Durata\nin mesi', 'Proroghe', 'Proroghe\ndisponibili', 'Mesi disponibili\nsenza causale', 'Mesi disponibili\ncon causale', 'Stato'];
 
@@ -64,6 +64,34 @@ describe('confrontaElenco', () => {
     expect(esito.nuovi.map((n) => n.cognome)).toEqual(['NUOVA']);
     expect(esito.mancanti.map((m) => m.id)).toEqual(['m']);
     expect(esito.invariati).toBe(1); // l'amministratore, senza dati da allineare
+  });
+});
+
+describe('proteggiCambiamentiOperatore (497)', () => {
+  const { righe } = parseElenco(matrix);
+  const db = [
+    dip({ id: 'r', matricola: '0000006', codice_fiscale: 'RSSNNA00A41D612X', data_assunzione: '2024-07-04', qualifica: 'Impiegato', livello: '4 Livello', contratto_tipo: 'indeterminato', part_time_pct: '75', filiale: 'VALDICHIANA VILLAGE' }),
+  ];
+  const grezzo = confrontaElenco(righe, db);
+  const cambio = [{ employee_id: 'r', tipo: 'cambio_orario', ore_settimanali: 30, created_at: '2026-11-30T15:40:21Z' }];
+  it('un elenco più vecchio del cambio d’orario non rimette le ore di prima', () => {
+    const e = proteggiCambiamentiOperatore(grezzo, cambio, '2026-11-01');
+    expect(e.aggiornati.find((a) => a.dip.id === 'r')).toBeUndefined();
+    expect(e.protetti?.map((p) => p.dip.id)).toEqual(['r']);
+    expect(e.invariati).toBe(grezzo.invariati + 1);
+  });
+  it('un elenco dello stesso giorno del cambio non lo tocca', () => {
+    expect(proteggiCambiamentiOperatore(grezzo, cambio, '2026-11-30').protetti).toHaveLength(1);
+  });
+  it('un elenco più recente vale: è il nuovo contratto dello studio', () => {
+    const e = proteggiCambiamentiOperatore(grezzo, cambio, '2026-12-05');
+    expect(e.aggiornati.find((a) => a.dip.id === 'r')?.differenze.map((d) => d.campo)).toEqual(['part_time_pct']);
+  });
+  it('i campi protetti non si scrivono', () => {
+    const v = valoriDaAggiornare(righe[1], ['part_time_pct', 'ore_settimanali']);
+    expect('part_time_pct' in v).toBe(false);
+    expect('ore_settimanali' in v).toBe(false);
+    expect(v.livello).toBe('4 Livello');
   });
 });
 
