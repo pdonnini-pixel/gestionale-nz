@@ -1700,3 +1700,9 @@ lavorate e conteggiate e 30 minuti di riposo».
   salvati): con i dati ricostruiti dal database (fasce, scarico del giovedì con dedicate, ferie, contratti,
   turni del 30/11, Kacorri in maternità, chiavi) il motore dà 5 giorni a testa. Il piano è stato tolto
   prima di poterlo confrontare dato per dato: la causa resta da trovare sul prossimo piano.
+
+- **Riposi equilibrati, il caso di Brugnato** (30/11/2026, sera): il piano rifatto ha dato di nuovo, nella settimana
+  14-20/12, 6, 5, 5 e 4 giorni (gli stessi turni). Con il conto del motore stesso (`contoSettimana`) la stessa
+  settimana con 5 giorni a testa costa meno: l'ottimizzatore si fermava in un minimo locale. Ora `riequilibraRiposi`,
+  dopo l'ottimizzatore, passa un turno intero (stesso orario) da chi ha meno riposi del minimo a chi quel giorno
+  non lavora, finché il conto scende. Test con i turni veri letti dal database.

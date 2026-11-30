@@ -26,7 +26,7 @@ import {
   azzeraChiusura, finestraLavoro, pausaDelTurno, applicaChiusure,
   type GiornoPiano, type PersonaTurni, type RegoleTurni, type Turno, type Scopertura, type Fascia,
 } from './turni';
-import { ottimizzaSettimana, senzaRiposoDiLegge, scegliGiorniLiberi, coppieFeriali, coppiaDelGiorno, sceltePerLaSettimana, ripartisciStraordinari, type RegoleNuove, type ContoChiavi } from './ottimizzaTurni';
+import { ottimizzaSettimana, riequilibraRiposi, senzaRiposoDiLegge, scegliGiorniLiberi, coppieFeriali, coppiaDelGiorno, sceltePerLaSettimana, ripartisciStraordinari, type RegoleNuove, type ContoChiavi } from './ottimizzaTurni';
 import { applicaServizi } from './serviziNegozio';
 
 export { giornoPieno };
@@ -1609,8 +1609,7 @@ function pianificaMeseConRegola(args: {
     // contratto» le ore libere vanno in turno. Mai peggio di quello che c'era.
     if (!args.rapido) {
       const fissiRefSett = new Set(fissiSett);
-      esito = [...ottimizzaSettimana(gg, esito.filter((t) => !fissiRefSett.has(t)), candidatiOtt, regole,
-        {
+      const nuoveSett: RegoleNuove = {
           giornoLibero: giorniLiberi, guida, coppiePrima: coppieViste, riempiContratto: !!regole.riempiContratto,
           lunediPrima: lunediVisti,
           // giorni caldi, apertura e chiusura fra responsabile e vice, riposi e straordinari pari: le
@@ -1624,7 +1623,10 @@ function pianificaMeseConRegola(args: {
           // i giorni gia' lavorati nei giorni dell'altro mese della stessa settimana contano nel massimo
           giorniGia: new Map(candidati.map((c) => [c.id, giorniDellaSettimana(lun).filter((d) => !nelMese(d) && (args.oreFuoriMese?.get(c.id)?.get(d) ?? 0) > 0).length])),
           ...(args.nuove?.chiavi ? { chiavi: { ...args.nuove.chiavi, prima: chiaviViste } } : {}),
-        }, fissiSett), ...fissiSett];
+      };
+      esito = [...ottimizzaSettimana(gg, esito.filter((t) => !fissiRefSett.has(t)), candidatiOtt, regole, nuoveSett, fissiSett), ...fissiSett];
+      // riposi equilibrati (30/11/2026): chi ha meno del minimo passa un turno a chi ne ha di piu', se il conto scende
+      esito = [...riequilibraRiposi(gg, esito.filter((t) => !fissiRefSett.has(t)), candidatiOtt, regole, nuoveSett, fissiSett), ...fissiSett];
       for (const [k, n] of coppieFeriali(esito)) coppieViste.set(k, (coppieViste.get(k) ?? 0) + n);
       if (args.nuove?.chiavi) contaChiavi(chiaviViste, gg, esito, args.nuove.chiavi);
       if (date.includes(lun)) { const k = coppiaDelGiorno(esito, lun); if (k) lunediVisti.unshift(k); }

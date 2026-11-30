@@ -1,8 +1,8 @@
 import { describe, it, expect } from 'vitest';
 import { eLunediFisso, orariDelLunedi, scegliLunedi, chiHaChiuso, coperturaDelLunedi } from './lunediFisso';
-import { REGOLE_DEFAULT, hhmm, costruisciGiorni, oreLavorate, type GiornoPiano, type PersonaTurni, type Turno } from './turni';
+import { REGOLE_DEFAULT, hhmm, costruisciGiorni, oreLavorate, copertura, type GiornoPiano, type PersonaTurni, type Turno } from './turni';
 import { pianificaMese } from './pianoMensile';
-import { contoSettimana, derogheSettimana, ottimizzaSettimana } from './ottimizzaTurni';
+import { contoSettimana, derogheSettimana, ottimizzaSettimana, riequilibraRiposi } from './ottimizzaTurni';
 
 // Le regole del 27/11/2026 (Patrizio): turno massimo 8 ore lavorate + 30' nei feriali; il lunedì due
 // persone, una 10-18:30 e una 11:30-chiusura (8 ore pagate + 30'); chi apre il lunedì non ha chiuso la
@@ -175,4 +175,38 @@ describe('riposi: chi è in ferie li cede alle colleghe (Patrizio, 30/11/2026)',
     for (const id of ['a', 'b', 'c']) expect(giorni(id), id).toBeLessThanOrEqual(5);
     expect(giorni('d')).toBe(4);
   }, 60000);
+});
+
+describe('riposi equilibrati sui turni veri di Brugnato, 14-20/12/2026 (Patrizio, 30/11/2026)', () => {
+  // i turni del piano di Brugnato rifatto il 30/11 (letti dal database): Buratta 6 giorni, Cafferata 5, Rossini 5, Ruggeri 4
+  const B = (s: string) => s.split(',').map(Number);
+  const fasce: Record<number, number[]> = {
+    1: B('1,1,1,2,2,2,2,2,2,2,2,2,2,2,2,2,2,1,1,1'), 2: B('1,1,1,1,2,2,2,2,2,2,2,2,2,2,2,2,1,1,1,1'), 3: B('1,1,1,1,2,2,2,2,2,2,2,2,2,2,2,2,1,1,1,1'),
+    4: B('2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,1,1,1,1'), 5: B('1,1,1,1,2,2,2,2,2,2,2,2,2,2,2,2,1,1,1,1'), 6: B('1,1,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,1,1'), 7: B('1,1,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,1,1'),
+  };
+  const date = ['2026-12-14', '2026-12-15', '2026-12-16', '2026-12-17', '2026-12-18', '2026-12-19', '2026-12-20'];
+  const gg = date.map((d, i) => giorno(d, { giorno: i + 1, fabbisogno: fasce[i + 1], minimo: fasce[i + 1], esatto: fasce[i + 1] }));
+  const t = (e: string, d: number, i: string, f: string): Turno => {
+    const lav = (Number(f.slice(0, 2)) * 60 + Number(f.slice(3)) - Number(i.slice(0, 2)) * 60 - Number(i.slice(3)));
+    return { employeeId: e, data: `2026-12-${d}`, inizio: i, fine: f, pausaMinuti: lav > 360 ? 30 : 0 };
+  };
+  const lunedi = [t('buratta', 14, '11:30', '20:00'), t('rossini', 14, '10:00', '18:30')];
+  const turni = [
+    t('buratta', 15, '10:00', '14:00'), t('buratta', 17, '10:00', '18:30'), t('buratta', 18, '10:00', '18:30'), t('buratta', 19, '11:00', '16:00'), t('buratta', 20, '11:00', '15:00'),
+    t('cafferata', 15, '14:00', '20:00'), t('cafferata', 16, '10:00', '18:30'), t('cafferata', 17, '14:00', '20:00'), t('cafferata', 19, '14:00', '19:00'), t('cafferata', 20, '10:00', '14:30'),
+    t('rossini', 15, '12:00', '18:00'), t('rossini', 17, '10:00', '14:00'), t('rossini', 19, '16:00', '20:00'), t('rossini', 20, '14:30', '20:00'),
+    t('ruggeri', 16, '11:30', '20:00'), t('ruggeri', 18, '11:30', '20:00'), t('ruggeri', 19, '10:00', '14:00'), t('ruggeri', 20, '15:00', '19:00'),
+  ];
+  const persone = [persona('buratta', 40), persona('cafferata', 40), persona('rossini', 30), persona('ruggeri', 30)];
+  const R2 = { ...R, riposiMinSettimana: 2 };
+  const nuove = { riposi: { min: 2 }, giorniFuori: 0, guida: ['buratta', 'rossini'] };
+
+  it('nessuna resta con un riposo solo: il turno passa a chi ne aveva tre, e il conto scende', () => {
+    const giorni = (lista: Turno[], id: string) => new Set([...lista, ...lunedi].filter((x) => x.employeeId === id).map((x) => x.data)).size;
+    expect(giorni(turni, 'buratta')).toBe(6);
+    const dopo = riequilibraRiposi(gg, turni, persone, R2, nuove, lunedi);
+    for (const id of ['buratta', 'cafferata', 'rossini', 'ruggeri']) expect(giorni(dopo, id), id).toBeLessThanOrEqual(5);
+    expect(contoSettimana(gg, dopo, persone, R2, nuove, lunedi)).toBeLessThan(contoSettimana(gg, turni, persone, R2, nuove, lunedi));
+    for (const g of gg) expect(copertura(g, [...dopo, ...lunedi]).every((c) => c >= 1), g.data).toBe(true);
+  });
 });

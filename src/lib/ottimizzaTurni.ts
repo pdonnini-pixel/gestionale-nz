@@ -1267,6 +1267,49 @@ function prepara(
  * Infinity = fuori dai vincoli duri). Serve ai test e alle misure per confrontare due settimane
  * con le stesse regole. I turni che il conto non sa rappresentare contano come fissi.
  */
+/**
+ * Riposi equilibrati (Patrizio, 30/11/2026: «deve esserci il riposo equilibrato, il più equilibrato possibile
+ * tra tutti i dipendenti [...] minimo, se possibile, 2»). Dopo l'ottimizzatore: chi ha meno riposi del minimo
+ * passa un suo turno, con lo stesso orario, a una collega che quel giorno non lavora; lo scambio si fa solo se
+ * il conto della settimana (lo stesso dell'ottimizzatore: copertura, contratto, riposo di legge, fissi, weekend,
+ * chiavi, lunedì) scende. Il turno deve stare negli orari della collega (accordi della scheda). I fissi non si
+ * toccano. Le ferie contano come riposo: chi è in ferie cede i riposi alle colleghe.
+ */
+export function riequilibraRiposi(
+  giorni: GiornoPiano[], turni: Turno[], persone: PersonaTurni[], regole: RegoleTurni = REGOLE_DEFAULT,
+  nuove: RegoleNuove = {}, fissi: Turno[] = [],
+): Turno[] {
+  if (!nuove.riposi?.min) return turni;
+  let lista = turni;
+  let conto = contoSettimana(giorni, lista, persone, regole, nuove, fissi);
+  if (!Number.isFinite(conto)) return turni;
+  const date = new Set(giorni.map((g) => g.data));
+  for (let giro = 0; giro < 40; giro++) {
+    const lavori = (id: string) => new Set([...lista, ...fissi].filter((t) => t.employeeId === id && date.has(t.data)).map((t) => t.data));
+    const riposi = (id: string) => 7 - (nuove.giorniFuori ?? Math.max(0, 7 - giorni.length)) - lavori(id).size;
+    let meglio: { lista: Turno[]; conto: number } | null = null;
+    // chi ha meno riposi del minimo, partendo da chi ne ha meno
+    const corte = persone.filter((p) => riposi(p.id) < nuove.riposi!.min!).sort((a, b) => riposi(a.id) - riposi(b.id));
+    for (const a of corte) {
+      for (const t of lista.filter((x) => x.employeeId === a.id)) {
+        const g = giorni.find((x) => x.data === t.data);
+        if (!g) continue;
+        for (const b of persone) {
+          if (b.id === a.id || b.nonDisponibile.has(t.data) || lavori(b.id).has(t.data)) continue;
+          const l = limitiPersona(b, g);
+          if (minuti(t.inizio) < l.apre || minuti(t.fine) > l.chiude) continue;
+          const prova = lista.map((x) => (x === t ? { ...t, employeeId: b.id } : x));
+          const c = contoSettimana(giorni, prova, persone, regole, nuove, fissi);
+          if (c < (meglio?.conto ?? conto) - 1e-6) meglio = { lista: prova, conto: c };
+        }
+      }
+    }
+    if (!meglio) break;
+    lista = meglio.lista; conto = meglio.conto;
+  }
+  return lista;
+}
+
 export function contoSettimana(
   giorni: GiornoPiano[], turni: Turno[], persone: PersonaTurni[], regole: RegoleTurni = REGOLE_DEFAULT,
   nuove: RegoleNuove = {}, fissi: Turno[] = [],
