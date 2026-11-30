@@ -1970,7 +1970,14 @@ export default function PianiMensili({ companyId, outletId, nomeNegozio, dati, p
               if (quota == null) return 0;
               const prog = turni.filter((x) => qui.includes(x.data))
                 .reduce((a, x) => a + oreDi(x) - ('ore_straordinario' in x ? Number(x.ore_straordinario ?? 0) : 0), 0);
-              return Math.max(0, Math.min(prog - quota, oreSett - quota));
+              // Si anticipano solo le ore che l'altro mese non ha ancora usato (Patrizio, 30/11/2026:
+              // Rossini, settimana 30/11-6/12, 5 h gia' lavorate lunedi' 30/11 in novembre e 3 h
+              // oltre il contratto mostrate come «anticipate»). Se l'altro mese ha gia' i suoi turni
+              // la quota e' gia' il contratto meno quelle ore: il resto e' «in piu'», come nelle
+              // settimane intere.
+              const giaFuori = turniAltroMese.filter((x) => x.employee_id === id && giorniDellaSettimana(lun).includes(x.data))
+                .reduce((a, x) => a + oreDi(x), 0);
+              return Math.max(0, Math.min(prog - quota, oreSett - quota - giaFuori));
             };
             const giornoCorto = (d: string) => `${Number(d.slice(8))}/${Number(d.slice(5, 7))}`;
             const settimane = [...new Set(dateMese.map(lunediDi))];
