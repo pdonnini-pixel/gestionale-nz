@@ -1962,10 +1962,8 @@ export default function PianiMensili({ companyId, outletId, nomeNegozio, dati, p
             // piano puo' usare qui ore della stessa settimana che toccherebbero all'altro mese,
             // per non lasciare il negozio scoperto. Non sono straordinario: valgono fino al
             // contratto dell'intera settimana, e al piano dell'altro mese restano meno ore.
-            // Ore gia' nei turni dei giorni dell'altro mese della settimana (30/11/2026): quelle
-            // ore sono usate, quindi non si possono anche «anticipare» qui. Brugnato, settimana
-            // 30/11-6/12: 5 h pubblicate lunedi' 30 e 30 h a dicembre su un contratto da 30 h
-            // risultavano «in linea, + 5 h anticipate» invece di 5 h oltre il contratto.
+            // Ore gia' nei turni dei giorni dell'altro mese della settimana: entrano nel Totale
+            // della settimana intera (giorni in grigio compresi, come nelle stampe, 27/11/2026).
             const oreFuoriMese = (id: string, lun: string): number => {
               const fuori = giorniDellaSettimana(lun).filter((d) => !d.startsWith(mese));
               return turniAltroMese.filter((x) => x.employee_id === id && fuori.includes(x.data)).reduce((a, x) => a + oreDi(x), 0);
@@ -1978,7 +1976,14 @@ export default function PianiMensili({ companyId, outletId, nomeNegozio, dati, p
               if (quota == null) return 0;
               const prog = turni.filter((x) => qui.includes(x.data))
                 .reduce((a, x) => a + oreDi(x) - ('ore_straordinario' in x ? Number(x.ore_straordinario ?? 0) : 0), 0);
-              return Math.max(0, Math.min(prog - quota, oreSett - quota - oreFuoriMese(id, lun)));
+              // Si anticipano solo le ore che l'altro mese non ha ancora usato (Patrizio, 30/11/2026:
+              // Rossini, settimana 30/11-6/12, 5 h gia' lavorate lunedi' 30/11 in novembre e 3 h
+              // oltre il contratto mostrate come «anticipate»). Se l'altro mese ha gia' i suoi turni
+              // la quota e' gia' il contratto meno quelle ore: il resto e' «in piu'», come nelle
+              // settimane intere.
+              const giaFuori = turniAltroMese.filter((x) => x.employee_id === id && giorniDellaSettimana(lun).includes(x.data))
+                .reduce((a, x) => a + oreDi(x), 0);
+              return Math.max(0, Math.min(prog - quota, oreSett - quota - giaFuori));
             };
             const giornoCorto = (d: string) => `${Number(d.slice(8))}/${Number(d.slice(5, 7))}`;
             const settimane = [...new Set(dateMese.map(lunediDi))];
