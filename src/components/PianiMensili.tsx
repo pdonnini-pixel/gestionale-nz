@@ -40,7 +40,7 @@ import {
 import { turniCheValgono, type PianoDelMese } from '../lib/turniFuoriMese';
 import { chiHaChiuso } from '../lib/lunediFisso';
 import {
-  quadroPersona, scegliGiorni, rifinisciProposte, misuraPiano, maturaIlMese, messaggioDopoModifica, quotaDelMese, inBassaStagione, inAltaStagione, type StagioneFerie, type GiornoFerieEsistente, type PropostaFerie, type RateoPersona, type RestoFerie,
+  quadroPersona, scegliGiorni, rifinisciProposte, misuraPiano, maturaIlMese, messaggioDopoModifica, quotaDelMese, inBassaStagione, type StagioneFerie, type GiornoFerieEsistente, type PropostaFerie, type RateoPersona, type RestoFerie,
 } from '../lib/ferieInLinea';
 import {
   caricaRatei, caricaGiorniConVoce, eProposta, salvaProposte, togliProposteDelPiano, togliProposta, spostaProposta, approvaProposta, puoDecidereFerie, riscriviTurniProposti, type GiornoFerieDb,
@@ -652,11 +652,14 @@ export default function PianiMensili({ companyId, outletId, nomeNegozio, dati, p
     const gv = await caricaGiorniConVoce(companyId, dalSaldo(rt.ratei), dateMese[dateMese.length - 1]);
     if (!gv.ha411) return null;
     const esistenti = esistentiDa(gv.giorni, null);
-    // alta e bassa stagione del negozio (495): dove la tabella manca le proposte restano in linea con il mese
+    // alta e bassa stagione del negozio (495): dove la tabella manca non si propone niente
     const stagioni = await caricaStagioni();
-    const quotaStagione = quotaDelMese(stagioni, mese);
+    // Solo ferie, e solo dove il negozio ha scritto la bassa stagione (Patrizio, 30/11/2026: «non proporre i
+    // permessi ma solo le ferie e solo dopo aver messo i mesi di alta e bassa stagione; finché i mesi non sono
+    // specificati valgono solo le ferie richieste»). Senza bassa stagione la quota è 0: nessuna proposta.
+    const quotaStagione = quotaDelMese(stagioni, mese) ?? 0;
     // in alta stagione niente proposte, anche dove il negozio non ha scritto periodi di bassa
-    const inStagione = (d: string) => (quotaStagione == null ? !inAltaStagione(stagioni, d) : inBassaStagione(stagioni, d));
+    const inStagione = (d: string) => inBassaStagione(stagioni, d);
     const base = calcolaPiano(b, regola);
     const pp = new Map(base.personePiano.map((x) => [x.id, x]));
     const senzaTabulato: string[] = [];
@@ -665,8 +668,12 @@ export default function PianiMensili({ companyId, outletId, nomeNegozio, dati, p
       if (!oreSett) return [];
       const suoi = rt.ratei.filter((r) => r.employeeId === scheda.id);
       if (!suoi.length) { senzaTabulato.push(nomePersona(scheda)); return []; }
-      const quadro = quadroPersona({ ratei: suoi, giorni: esistenti.filter((g) => g.employeeId === scheda.id), mese, maturaIlMese: maturaIlMese(giorniInServizio(perGiorno)), quotaStagione });
-      return [{ id: scheda.id, oreGiornata: Math.round(oreFerieGiorno('giornata', 0, oreSett, b.regole) * 100) / 100, daProporre: Object.fromEntries(quadro.map((q) => [q.voce, q.daProporre])) }];
+      const quadro = quadroPersona({ ratei: suoi, giorni: esistenti.filter((g) => g.employeeId === scheda.id), mese, maturaIlMese: maturaIlMese(giorniInServizio(perGiorno)), quotaStagione })
+        .map((q) => (q.voce === 'F01' ? q : { ...q, daProporre: 0 }));
+      const oreGiornata = Math.round(oreFerieGiorno('giornata', 0, oreSett, b.regole) * 100) / 100;
+      // solo giornate intere di ferie (30/11/2026): l'avanzo sotto la giornata non diventa una proposta a ore, resta da godere
+      const giornateIntere = (ore: number) => (oreGiornata > 0 ? Math.floor((ore + 1e-6) / oreGiornata) * oreGiornata : 0);
+      return [{ id: scheda.id, oreGiornata, daProporre: Object.fromEntries(quadro.map((q) => [q.voce, q.voce === 'F01' ? giornateIntere(q.daProporre) : 0])) }];
     });
     const negozio = dati.negozi.find((n) => n.id === outletId);
     const guida = [negozio?.referente_employee_id, negozio?.vice_referente_employee_id].filter((x): x is string => !!x);
@@ -709,7 +716,7 @@ export default function PianiMensili({ companyId, outletId, nomeNegozio, dati, p
       // Ferie e permessi in linea con il mese: solo nel piano vero «con ferie e permessi».
       const inLinea = !ipotesi && !senzaFerie && !chiuso && !senzaProposte ? await proponiInLinea(b, regola).catch((e: unknown) => {
         // niente silenzio: il piano nasce lo stesso, ma senza le proposte, e si dice perché
-        toast({ type: 'warning', duration: 15000, message: `Le proposte di ferie e permessi non sono state calcolate (${e instanceof Error ? e.message : 'errore nella lettura dei dati'}): il piano viene creato senza. Per averle togli il piano e ricrealo.` });
+        toast({ type: 'warning', duration: 15000, message: `Le proposte di ferie non sono state calcolate (${e instanceof Error ? e.message : 'errore nella lettura dei dati'}): il piano viene creato senza. Per averle togli il piano e ricrealo.` });
         return null;
       }) : null;
       const { esito, straordinariPersona, tolte } = inLinea ? { ...inLinea.con, tolte: new Set<string>() }
@@ -774,12 +781,12 @@ export default function PianiMensili({ companyId, outletId, nomeNegozio, dati, p
             titolo: `Proposta del piano di ${NOMI_MESE[Number(mese.slice(5))]} ${mese.slice(0, 4)}`,
             proposte: inLinea.proposte, utenteId: u.user?.id ?? null, utenteNome: null,
           });
-          toast({ type: 'success', duration: 12000, message: `Ferie e permessi in linea con il mese: proposte ${fmt(riepilogo.ferieInLinea?.oreProposte)} ore. Sono proposte: si approvano, si spostano o si tolgono nel riquadro «Ferie e permessi in linea con il mese».` });
+          toast({ type: 'success', duration: 12000, message: `Ferie proposte dal sistema: ${fmt(riepilogo.ferieInLinea?.oreProposte)} ore. Sono proposte: si approvano, si spostano o si tolgono nel riquadro «Ferie proposte».` });
         } catch (e) {
           // le proposte salvate a metà si tolgono prima del piano: se non si tolgono il piano resta, così
           // le si vede e le si toglie dal riquadro, invece di lasciarle senza piano
           try { await togliProposteDelPiano(planId); } catch (e2) {
-            toast({ type: 'error', duration: 20000, message: `Alcune proposte di ferie sono rimaste salvate e non si sono tolte (${e2 instanceof Error ? e2.message : 'errore'}): apri il piano e toglile dal riquadro «Ferie e permessi in linea con il mese», poi togli il piano e ricrealo.` });
+            toast({ type: 'error', duration: 20000, message: `Alcune proposte di ferie sono rimaste salvate e non si sono tolte (${e2 instanceof Error ? e2.message : 'errore'}): apri il piano e toglile dal riquadro «Ferie proposte», poi togli il piano e ricrealo.` });
             setVersione((v) => v + 1);
             return;
           }
@@ -877,7 +884,7 @@ export default function PianiMensili({ companyId, outletId, nomeNegozio, dati, p
       // proposta resta senza piano (la 411 non la lascerebbe approvare).
       if (ha411) {
         try { await togliProposteDelPiano(p.id); } catch (e) {
-          throw new Error(`Le proposte di ferie del piano non si sono tolte (${e instanceof Error ? e.message : 'errore'}): il piano resta com'era. Riprova, oppure toglile una per una dal riquadro «Ferie e permessi in linea con il mese».`);
+          throw new Error(`Le proposte di ferie del piano non si sono tolte (${e instanceof Error ? e.message : 'errore'}): il piano resta com'era. Riprova, oppure toglile una per una dal riquadro «Ferie proposte».`);
         }
       }
       const a = await supabase.from('shifts').delete().eq('plan_id', p.id).neq('stato', 'pubblicato');
@@ -1226,7 +1233,7 @@ export default function PianiMensili({ companyId, outletId, nomeNegozio, dati, p
               senzaTabulato: inLinea.senzaTabulato,
             },
           };
-          testoProposte = ` Proposte di ferie e permessi rifatte: ${fmt(inLinea.proposte.reduce((a, x) => a + x.ore, 0))} ore.`;
+          testoProposte = ` Proposte di ferie rifatte: ${fmt(inLinea.proposte.reduce((a, x) => a + x.ore, 0))} ore.`;
         }
       }
       fatto = await ricalcola('mese', b, extra);
@@ -1264,7 +1271,7 @@ export default function PianiMensili({ companyId, outletId, nomeNegozio, dati, p
     });
   });
 
-  // Il riquadro «Ferie e permessi in linea con il mese»: dal vivo, con le ferie e le proposte di adesso.
+  // Il riquadro «Ferie proposte»: dal vivo, con le ferie e le proposte di adesso.
   const mostraInLinea = !!pianoAperto && !pianoAperto.simulazione && ha411 && ratei.disponibile;
   const oggi = oggiRoma();
   const guidaNegozio = (() => { const n = dati.negozi.find((x) => x.id === outletId); return [n?.referente_employee_id, n?.vice_referente_employee_id].filter((x): x is string => !!x); })();
@@ -1274,7 +1281,8 @@ export default function PianiMensili({ companyId, outletId, nomeNegozio, dati, p
     const base = { id: scheda.id, nome: nomePersona(scheda) };
     if (!oreSett) return { ...base, senza: 'chiamata' as const, voci: [], proposte: [] };
     if (!suoi.length) return { ...base, senza: 'tabulato' as const, voci: [], proposte: [] };
-    const voci = quadroPersona({ ratei: suoi, giorni: esistentiDa(giorniVoce, aperto).filter((g) => g.employeeId === scheda.id), mese, maturaIlMese: maturaIlMese(giorniInServizio(perGiorno)), quotaStagione: quotaDelMese(stagioni, mese) });
+    const voci = quadroPersona({ ratei: suoi, giorni: esistentiDa(giorniVoce, aperto).filter((g) => g.employeeId === scheda.id), mese, maturaIlMese: maturaIlMese(giorniInServizio(perGiorno)), quotaStagione: quotaDelMese(stagioni, mese) ?? 0 })
+      .map((q) => (q.voce === 'F01' ? q : { ...q, daProporre: 0 }));
     const gruppi = new Map<string, GiornoFerieDb[]>();
     for (const g of giorniVoce) if (g.employee_id === scheda.id && eProposta(g) && g.plan_id === aperto) gruppi.set(g.request_id, [...(gruppi.get(g.request_id) ?? []), g]);
     const proposteRiga = [...gruppi.entries()].map(([requestId, gg]) => {
@@ -1896,7 +1904,7 @@ export default function PianiMensili({ companyId, outletId, nomeNegozio, dati, p
             onApprova={approvaUna} onApprovaTutte={approvaTutte} onSposta={spostaUna} onTogli={togliUna} onRicalcolaMese={ricalcolaMese} />
           {!pianoAperto.riepilogo.ferieInLinea && (
             <p className="text-xs text-slate-500 bg-slate-50 border border-slate-200 rounded-lg px-3 py-2">
-              Questo piano non ha ancora le proposte di ferie e permessi: nascono con «Ricalcola il mese».
+              Questo piano non ha ancora le proposte di ferie: nascono con «Ricalcola il mese», solo se il negozio ha scritto la bassa stagione.
             </p>
           )}
         </>
@@ -2001,6 +2009,12 @@ export default function PianiMensili({ companyId, outletId, nomeNegozio, dati, p
             // piano puo' usare qui ore della stessa settimana che toccherebbero all'altro mese,
             // per non lasciare il negozio scoperto. Non sono straordinario: valgono fino al
             // contratto dell'intera settimana, e al piano dell'altro mese restano meno ore.
+            // Ore gia' nei turni dei giorni dell'altro mese della settimana: entrano nel Totale
+            // della settimana intera (giorni in grigio compresi, come nelle stampe, 27/11/2026).
+            const oreFuoriMese = (id: string, lun: string): number => {
+              const fuori = giorniDellaSettimana(lun).filter((d) => !d.startsWith(mese));
+              return turniAltroMese.filter((x) => x.employee_id === id && fuori.includes(x.data)).reduce((a, x) => a + oreDi(x), 0);
+            };
             const anticipoSettimana = (id: string, lun: string, turni: { data: string; inizio: string; fine: string; pausa_minuti: number }[], oreSett: number | null): number => {
               if (oreSett == null) return 0;
               const qui = giorniDellaSettimana(lun).filter((d) => d.startsWith(mese));
@@ -2009,7 +2023,14 @@ export default function PianiMensili({ companyId, outletId, nomeNegozio, dati, p
               if (quota == null) return 0;
               const prog = turni.filter((x) => qui.includes(x.data))
                 .reduce((a, x) => a + oreDi(x) - ('ore_straordinario' in x ? Number(x.ore_straordinario ?? 0) : 0), 0);
-              return Math.max(0, Math.min(prog - quota, oreSett - quota));
+              // Si anticipano solo le ore che l'altro mese non ha ancora usato (Patrizio, 30/11/2026:
+              // Rossini, settimana 30/11-6/12, 5 h gia' lavorate lunedi' 30/11 in novembre e 3 h
+              // oltre il contratto mostrate come «anticipate»). Se l'altro mese ha gia' i suoi turni
+              // la quota e' gia' il contratto meno quelle ore: il resto e' «in piu'», come nelle
+              // settimane intere.
+              const giaFuori = turniAltroMese.filter((x) => x.employee_id === id && giorniDellaSettimana(lun).includes(x.data))
+                .reduce((a, x) => a + oreDi(x), 0);
+              return Math.max(0, Math.min(prog - quota, oreSett - quota - giaFuori));
             };
             const giornoCorto = (d: string) => `${Number(d.slice(8))}/${Number(d.slice(5, 7))}`;
             const settimane = [...new Set(dateMese.map(lunediDi))];
@@ -2113,7 +2134,7 @@ export default function PianiMensili({ companyId, outletId, nomeNegozio, dati, p
               const f = ferieMese.find((x) => x.employee_id === riga.id && x.data === d);
               const fTesto = f ? (f.proposta ? (f.tipo === 'giornata' ? 'ferie proposte' : `permesso proposto ${fmt(f.ore)} h`)
                 : f.tipo === 'giornata' ? 'ferie' : f.tipo === 'ore' ? `permesso ${fmt(f.ore)} h` : 'mezza giornata di ferie') : '';
-              const titoloProposta = 'Proposta del sistema, non ancora approvata: si approva, si sposta o si toglie nel riquadro «Ferie e permessi in linea con il mese»';
+              const titoloProposta = 'Proposta del sistema, non ancora approvata: si approva, si sposta o si toglie nel riquadro «Ferie proposte»';
               if (t) {
                 const ore = oreDi(t);
                 return (
@@ -2188,6 +2209,7 @@ export default function PianiMensili({ companyId, outletId, nomeNegozio, dati, p
                                 const programmate = suoiSett.reduce((a, x) => a + oreDi(x), 0) - straordSett;
                                 const daContratto = riga.nuova ? null : contrattoSettimanaOra(riga.id, lun, riga.oreSett);
                                 const anticipate = riga.nuova ? 0 : anticipoSettimana(riga.id, lun, riga.turni, riga.oreSett);
+                                const fuoriSett = riga.nuova || daContratto == null ? 0 : oreFuoriMese(riga.id, lun);
                                 const scarto = daContratto == null ? 0 : programmate - daContratto - anticipate;
                                 return (
                                   <tr key={riga.id} className={riga.nuova ? 'bg-violet-50/40' : ''}>
@@ -2219,12 +2241,13 @@ export default function PianiMensili({ companyId, outletId, nomeNegozio, dati, p
                                           className={`px-1 py-1.5 text-center border-b border-slate-100 ${accetta ? 'bg-blue-50 outline-2 outline-dashed outline-blue-300 -outline-offset-2' : gs >= 6 ? 'bg-slate-50/60' : ''}`}>{casellaCliccabile(riga, d)}</td>
                                       );
                                     })}
-                                    {/* Totale della settimana accanto ai turni (Patrizio, 10/11/2026) */}
+                                    {/* Totale della settimana intera, giorni dell'altro mese compresi (27/11/2026) */}
                                     <td className="px-2 py-1.5 text-right align-top border-b border-l border-slate-100 bg-slate-50/60 tabular-nums">
-                                      <span className="block text-sm font-semibold text-slate-900">{fmt(programmate)} h</span>
+                                      <span className="block text-sm font-semibold text-slate-900">{fmt(programmate + fuoriSett)} h</span>
+                                      {fuoriSett > 0.25 && <span className="block text-[10px] text-slate-500">di cui {fmt(fuoriSett)} h nell'altro mese</span>}
                                       {daContratto != null ? (
                                         <>
-                                          <span className="block text-[10px] text-slate-500">di {fmt(daContratto)} h da contratto</span>
+                                          <span className="block text-[10px] text-slate-500">di {fmt(daContratto + fuoriSett)} h da contratto</span>
                                           {Math.abs(scarto) <= 0.25 ? <span className="block text-[10px] text-emerald-700 font-semibold">in linea</span>
                                             : scarto < 0 ? <span className="block text-[10px] text-slate-700 font-semibold">{fmt(-scarto)} h da assegnare</span>
                                               : <span className="block text-[10px] text-amber-800 font-semibold">{fmt(scarto)} h in più</span>}
