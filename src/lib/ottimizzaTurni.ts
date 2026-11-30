@@ -1286,7 +1286,8 @@ export function riequilibraRiposi(
   const date = new Set(giorni.map((g) => g.data));
   for (let giro = 0; giro < 40; giro++) {
     const lavori = (id: string) => new Set([...lista, ...fissi].filter((t) => t.employeeId === id && date.has(t.data)).map((t) => t.data));
-    const riposi = (id: string) => 7 - (nuove.giorniFuori ?? Math.max(0, 7 - giorni.length)) - lavori(id).size;
+    // stessa formula del conto: giorni della settimana meno giorni lavorati, anche nell'altro mese
+    const riposi = (id: string) => giorni.length + (nuove.giorniFuori ?? 0) - lavori(id).size - (nuove.giorniGia?.get(id) ?? 0);
     let meglio: { lista: Turno[]; conto: number } | null = null;
     // chi ha meno riposi del minimo, partendo da chi ne ha meno
     const corte = persone.filter((p) => riposi(p.id) < nuove.riposi!.min!).sort((a, b) => riposi(a.id) - riposi(b.id));
