@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { turniCheValgono, type PianoDelMese } from './turniFuoriMese';
+import { turniCheValgono, quotaSettimanaDelMese, type PianoDelMese } from './turniFuoriMese';
 
 const N = 'negozio';
 const t = (data: string, plan_id: string | null, outlet_id = N) => ({ data, plan_id, outlet_id, chi: `${data}/${plan_id ?? 'senza'}` });
@@ -63,5 +63,33 @@ describe('turni dei giorni dell\'altro mese che contano', () => {
 
   it('un turno con un piano che non si conosce (di un altro negozio non letto) non conta', () => {
     expect(turniCheValgono([t('2026-11-30', 'X')], [])).toEqual([]);
+  });
+});
+
+describe('quota della settimana a cavallo, dal vivo', () => {
+  const base = { oreSett: 30, giorniNelMese: 6, oreFerieFuori: 0 };
+  it('Brugnato 30/11-6/12: 5 h gia\' lavorate lunedi\' in novembre lasciano 25 h a dicembre', () => {
+    expect(quotaSettimanaDelMese({ ...base, salvata: 25, altroMeseHaTurni: true, oreTurniFuori: 5 })).toBe(25);
+  });
+  it('quota salvata vecchia (30 h, il lunedi\' pubblicato dopo): conta il dato di adesso, non la fotografia', () => {
+    expect(quotaSettimanaDelMese({ ...base, salvata: 30, altroMeseHaTurni: true, oreTurniFuori: 5 })).toBe(25);
+  });
+  it('turni dell\'altro mese tolti dopo: le ore tornano a questo mese', () => {
+    expect(quotaSettimanaDelMese({ ...base, salvata: 25, altroMeseHaTurni: true, oreTurniFuori: 0 })).toBe(30);
+  });
+  it('le ferie approvate nei giorni dell\'altro mese tolgono ore come i turni', () => {
+    expect(quotaSettimanaDelMese({ ...base, salvata: 30, altroMeseHaTurni: true, oreTurniFuori: 0, oreFerieFuori: 5 })).toBe(25);
+  });
+  it('altro mese ancora senza turni: vale la quota salvata del pezzo di settimana', () => {
+    expect(quotaSettimanaDelMese({ ...base, giorniNelMese: 2, salvata: 9, altroMeseHaTurni: false, oreTurniFuori: 0 })).toBe(9);
+  });
+  it('senza quota salvata e senza turni dell\'altro mese: in proporzione ai giorni', () => {
+    expect(quotaSettimanaDelMese({ ...base, giorniNelMese: 1, salvata: null, altroMeseHaTurni: false, oreTurniFuori: 0 })).toBeCloseTo(30 / 7);
+  });
+  it('settimana intera: la quota salvata, mai toccata', () => {
+    expect(quotaSettimanaDelMese({ ...base, giorniNelMese: 7, salvata: 28, altroMeseHaTurni: true, oreTurniFuori: 5 })).toBe(28);
+  });
+  it('mai sotto zero', () => {
+    expect(quotaSettimanaDelMese({ ...base, salvata: 25, altroMeseHaTurni: true, oreTurniFuori: 32 })).toBe(0);
   });
 });

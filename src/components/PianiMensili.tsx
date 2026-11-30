@@ -37,7 +37,7 @@ import {
   NOMI_GIORNO_BREVI, costruisciGiorni, opzioniGiorni, regoleDaRiga, giorniDellaSettimana, giornoIso, lunediDi, oreLavorate, oreEMinuti, eventiDelNegozio, eventiDelGiorno, personeInPiu,
   REGOLE_DEFAULT, minuti, copertura, mancanza, type EventoNegozio, type GiornoPiano, type RegoleTurni, type Turno,
 } from '../lib/turni';
-import { turniCheValgono, type PianoDelMese } from '../lib/turniFuoriMese';
+import { turniCheValgono, quotaSettimanaDelMese, type PianoDelMese } from '../lib/turniFuoriMese';
 import { chiHaChiuso } from '../lib/lunediFisso';
 import {
   quadroPersona, scegliGiorni, rifinisciProposte, misuraPiano, maturaIlMese, messaggioDopoModifica, quotaDelMese, inBassaStagione, type StagioneFerie, type GiornoFerieEsistente, type PropostaFerie, type RateoPersona, type RestoFerie,
@@ -235,7 +235,12 @@ export default function PianiMensili({ companyId, outletId, nomeNegozio, dati, p
   const [stagioni, setStagioni] = useState<StagioneFerie[]>([]);
   // I turni che valgono nei giorni dell'altro mese delle settimane a cavallo (Patrizio, 30/11/2026:
   // «i giorni di novembre non li vedo»): in grigio, in sola lettura, come nel piano settimanale.
-  const [turniAltroMese, setTurniAltroMese] = useState<{ employee_id: string; data: string; inizio: string; fine: string; pausa_minuti: number }[]>([]);
+  // tutti i negozi: le ore lavorate altrove nei giorni dell'altro mese tolgono ore alla settimana come nel motore
+  const [turniAltroMese, setTurniAltroMese] = useState<{ employee_id: string; outlet_id: string; data: string; inizio: string; fine: string; pausa_minuti: number }[]>([]);
+  // false se turni, piani o ferie dell'altro mese non si leggono: allora vale la quota salvata nel piano
+  const [altroMeseLetto, setAltroMeseLetto] = useState(false);
+  // ferie e permessi approvati nei giorni dell'altro mese delle settimane a cavallo: tolgono ore alla settimana (30/11/2026)
+  const [ferieAltroMese, setFerieAltroMese] = useState<{ employee_id: string; data: string; ore: number; tipo: string }[]>([]);
   // Modifica a mano di un turno dal calendario del mese (solo HR).
   const [editorMese, setEditorMese] = useState<{ employeeId: string; data: string; turno: TurnoDb | null } | null>(null);
   // Spostare un turno trascinandolo su un'altra casella (Patrizio, 29/10/2026).
@@ -270,18 +275,22 @@ export default function PianiMensili({ companyId, outletId, nomeNegozio, dati, p
     setTrasferte(tr);
     const fuoriDate = settimaneMese.filter((d) => !d.startsWith(mese));
     if (fuoriDate.length) {
-      const [tf, pf] = await Promise.all([
+      const [tf, pf, ff] = await Promise.all([
         supabase.from('shifts').select('employee_id, data, inizio, fine, pausa_minuti, plan_id, outlet_id, origine, stato')
-          .eq('company_id', companyId).eq('outlet_id', outletId).in('data', fuoriDate).neq('stato', 'annullato'),
+          .eq('company_id', companyId).in('data', fuoriDate).neq('stato', 'annullato'),
         supabase.from('shift_plans').select('id, outlet_id, mese, stato, simulazione, created_at').eq('company_id', companyId)
           .in('mese', [...new Set(fuoriDate.map((d) => `${d.slice(0, 7)}-01`))]),
+        caricaGiorniFerie(companyId, fuoriDate[0], fuoriDate[fuoriDate.length - 1]).catch(() => null),
       ]);
+      setFerieAltroMese((ff ?? []).filter((x) => fuoriDate.includes(x.data) && STATI_FERIE_APPROVATE.includes(x.stato_richiesta) && GIORNI_FERIE_VALIDI.includes(x.stato_giorno))
+        .map((x) => ({ employee_id: x.employee_id, data: x.data, ore: Number(x.ore), tipo: x.tipo })));
       // se non si leggono resta vuoto: e' solo da vedere, il conto delle ore lo fa il calcolo del piano
       setTurniAltroMese(tf.error || pf.error ? [] : turniCheValgono(
         (tf.data as unknown as { employee_id: string; data: string; inizio: string; fine: string; pausa_minuti: number | null; plan_id: string | null; outlet_id: string; origine: string | null; stato: string | null }[]) ?? [],
         (pf.data as PianoDelMese[] | null) ?? [],
-      ).map((x) => ({ employee_id: x.employee_id, data: x.data, inizio: x.inizio.slice(0, 5), fine: x.fine.slice(0, 5), pausa_minuti: x.pausa_minuti ?? 0 })));
-    } else setTurniAltroMese([]);
+      ).map((x) => ({ employee_id: x.employee_id, outlet_id: x.outlet_id, data: x.data, inizio: x.inizio.slice(0, 5), fine: x.fine.slice(0, 5), pausa_minuti: x.pausa_minuti ?? 0 })));
+      setAltroMeseLetto(!tf.error && !pf.error && ff != null);
+    } else { setTurniAltroMese([]); setFerieAltroMese([]); setAltroMeseLetto(false); }
     if (p.error) toast({ type: 'error', message: `Piani non caricati: ${p.error.message}` });
     const lista = ((p.data as Piano[]) ?? []);
     setPiani(lista);
@@ -967,8 +976,19 @@ export default function PianiMensili({ companyId, outletId, nomeNegozio, dati, p
   const contrattoSettimanaOra = (employeeId: string, lun: string, oreSett: number | null): number | null => {
     const r = pianoAperto?.riepilogo.persone?.[employeeId];
     if (oreSett == null || r?.riserva) return null;
-    const giorni = giorniDellaSettimana(lun).filter((d) => d.startsWith(mese));
-    const lorde = r?.settimane?.[lun] ?? (giorni.length >= 7 ? oreSett : oreSett * giorni.length / 7);
+    const settimana = giorniDellaSettimana(lun);
+    const giorni = settimana.filter((d) => d.startsWith(mese));
+    // Nelle settimane a cavallo la quota si rifà dal vivo con i turni e le ferie dei giorni
+    // dell'altro mese (30/11/2026): quella salvata nel piano può essere vecchia.
+    const fuori = settimana.filter((d) => !d.startsWith(mese));
+    const lorde = quotaSettimanaDelMese({
+      oreSett, salvata: r?.settimane?.[lun], giorniNelMese: giorni.length,
+      altroMeseHaTurni: altroMeseLetto && turniAltroMese.some((x) => fuori.includes(x.data)),
+      oreTurniFuori: turniAltroMese.filter((x) => x.employee_id === employeeId && fuori.includes(x.data))
+        .reduce((a, x) => a + oreLavorate({ inizio: x.inizio, fine: x.fine, pausaMinuti: x.pausa_minuti }), 0),
+      oreFerieFuori: ferieAltroMese.filter((x) => x.employee_id === employeeId && fuori.includes(x.data))
+        .reduce((a, x) => a + oreFerieGiorno(x.tipo, x.ore, oreSett, regolePiano), 0),
+    });
     const via = ferieMese.filter((x) => x.employee_id === employeeId && giorni.includes(x.data)).reduce((a, x) => a + x.ore, 0)
       + trasferte.filter((x) => x.employeeId === employeeId && giorni.includes(x.data)).reduce((a, x) => a + oreTrasferta(x), 0);
     return Math.max(0, lorde - via);
@@ -1981,7 +2001,11 @@ export default function PianiMensili({ companyId, outletId, nomeNegozio, dati, p
               // oltre il contratto mostrate come «anticipate»). Se l'altro mese ha gia' i suoi turni
               // la quota e' gia' il contratto meno quelle ore: il resto e' «in piu'», come nelle
               // settimane intere.
-              const giaFuori = turniAltroMese.filter((x) => x.employee_id === id && giorniDellaSettimana(lun).includes(x.data))
+              // Con la quota rifatta dal vivo (30/11/2026) se l'altro mese ha i suoi turni non resta
+              // niente da anticipare: quota = contratto meno turni e ferie di quei giorni.
+              const fuori = giorniDellaSettimana(lun).filter((d) => !d.startsWith(mese));
+              if (altroMeseLetto && turniAltroMese.some((x) => fuori.includes(x.data))) return 0;
+              const giaFuori = turniAltroMese.filter((x) => x.employee_id === id && fuori.includes(x.data))
                 .reduce((a, x) => a + oreDi(x), 0);
               return Math.max(0, Math.min(prog - quota, oreSett - quota - giaFuori));
             };
@@ -2069,7 +2093,7 @@ export default function PianiMensili({ companyId, outletId, nomeNegozio, dati, p
             const casella = (riga: (typeof righe)[number], d: string): ReactNode => {
               if (!dateMese.includes(d)) {
                 // giorno dell'altro mese: il turno che vale, in grigio e in sola lettura (30/11/2026)
-                const fuori = turniAltroMese.filter((x) => x.employee_id === riga.id && x.data === d);
+                const fuori = turniAltroMese.filter((x) => x.employee_id === riga.id && x.data === d && x.outlet_id === outletId);
                 if (!fuori.length) return <span className="block py-1.5 text-slate-200">·</span>;
                 return (
                   <>
