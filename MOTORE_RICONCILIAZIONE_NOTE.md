@@ -1410,3 +1410,109 @@ NZ e Zago, prima del lavoro di oggi: **430 funzioni, impronta
 `cccf3503a63c2e384eb394a7a71c3d11`**. Dopo le tre migration: **435 funzioni,
 impronta `e636b35ba6fef0aa8185f736973e12f6`**, identica sui due tenant. Il 16/11
 erano 396. Made resta fuori dal confronto per la decisione del 03/11.
+
+---
+
+## Il controllo del 30/11/2026: una distinta non si paga col POS
+
+Sette giri su sette riusciti, tutti fra 50 e 52 secondi (la settimana prima
+andavano da 48 a 161: adesso il tempo è stabile). Zero esecuzioni non riuscite
+su **7.382** giri di tutti i job del cron. Undici agganci applicati, due
+proposte da confermare, zero anomalie sulle undici fatture toccate.
+
+**La guardia della settimana scorsa tiene.** UNICOOP 044/000009 è ancora fra le
+coppie escluse, senza movimento agganciato e con zero righe di log `applied`: per
+sette notti di fila il motore non l'ha rifatta. Era il punto della 443, e
+funziona.
+
+Dieci agganci su undici sono solidi, e si leggono in una riga ciascuno:
+UnipolTech col numero di fattura in causale; Futura Immobiliare dal ramo della
+distinta, dove 199,93 è 1.108,69 meno la nota di credito da 908,76, esatto; tre
+dall'estratto della carta BCC di settembre (ramo R27); cinque Enegan dal
+cumulativo, coi numeri scritti in causale e la somma che fa 1.814,36 al
+centesimo, più 1,00 di commissione MPS.
+
+### L'undicesimo: un POS a Figline per una fattura di Ariccia
+
+Il 26/11 il motore ha chiuso la **pro forma 247/2026 di DST ITALIA AMF**
+(231,80, assistenza annua sul registratore Epson) contro un **pagamento col POS
+della carta \*453** fatto il 20/11 a Figline Valdarno da **230,94**.
+
+Tre fatti dicono che è sbagliato, e nessuno è un'opinione:
+
+- **DST ITALIA AMF ha sede ad Ariccia (RM) e in anagrafica si paga con
+  bonifico.** Non incassa da un POS a Figline Valdarno.
+- **Quella fattura era in distinta dal 05/11** sulla BCC Valdarno, a saldo, per
+  231,80. Un bonifico da 231,80 su quel conto a novembre **non c'è**: il
+  pagamento vero deve ancora arrivare, e intanto la fattura risultava pagata.
+- **Gli importi non combaciano**: 231,80 contro 230,94. Nello stesso esercente
+  c'è un altro acquisto con la stessa carta il 12/11 da 172,99: sono spese di
+  negozio.
+
+**Da dove nasce.** In `try_match_bank_transaction` l'identità del fornitore si
+stabilisce in tre modi: il nome in causale, il numero di fattura in causale, o
+`v_disp_hit`, cioè «questa fattura è stata disposta in distinta su questa banca
+in queste date». Il terzo dà anche 25 punti. Su quel movimento è stato l'unico ad
+accendersi: nome 0,95, numero 0, importo 48,14, bonus banca 10, distinta 25,
+totale 84,09, sopra la soglia di 80 che fa chiudere da sé.
+
+Per un bonifico il ragionamento è sano, ed è lo stesso che lo stesso giorno ha
+agganciato bene Futura Immobiliare. Ma **una distinta si paga per bonifico, RiBa
+o MAV, mai col POS di una carta**: la distinta prova che la fattura è stata messa
+in pagamento, non che QUEL movimento sia il suo pagamento. Su un movimento di
+carta quella prova non vale, quindi la **470** la spegne: né identità né
+punteggio. Senza i 25 punti un caso come questo scende a 59 e diventa una
+proposta da confermare, cioè la decisione torna a una persona.
+
+**Misura prima di toccare il motore.** Pagamenti con carta in tutta la storia di
+NZ: **179**. Di questi 34 hanno una fattura agganciata, e **uno solo** era in
+distinta su quella banca in quelle date: l'errore del 26/11. Tutti gli altri
+hanno il nome del fornitore in causale e l'importo esatto al centesimo (DA YONG,
+I' BIKKE, PRATESI, ANTICA CANTINA, SCARF, AREADOCKS, TRENITALIA, UNICOOP), o li
+ha messi una persona, o sono chiusure del go-live. Su Zago i pagamenti con carta
+sono zero. Quindi la regola nuova toglie l'aggancio sbagliato e non ne tocca
+nessun altro.
+
+**Come si riconosce un pagamento di carta**, senza inventare niente: le tre forme
+che le banche usano nei dati veri, «Operazione POS» (BCC), «PAGAMENTO TRAMITE
+POS» e «PAG.POS» (MPS). Si cercano per intero, perché *IMPOSTE*, *DISPOSIZIONE*
+e *COMPETENZE* hanno «POS» dentro e non sono pagamenti di carta: con un `~ 'POS'`
+ingenuo finivano dentro 218 righe di «Causale…», 213 di «VOSTRA DISPOSIZIONE» e
+34 di «IMPOSTE E TASSE». Restano fuori anche l'addebito mensile dell'estratto
+carte e la ricarica della prepagata, che sono un'altra cosa.
+
+### Due differenze dalla settimana scorsa, che vale notare
+
+**Qui la fattura non era pagata davvero.** Il 23/11 UNICOOP era pagata con la
+carta e si doveva solo staccare il collegamento, lasciando stato e importi
+intatti. Questa volta l'ha chiusa il motore: quindi la **471** la riporta
+indietro per intero (`amount_paid` 231,80 → 0, data di pagamento via, stato
+`pagato` → `scaduto`) e la fattura torna ad aspettare il suo bonifico. La
+disposizione del 05/11 non si tocca: è un fatto, e quando il bonifico arriverà il
+ramo della distinta lo riconoscerà, come deve.
+
+**`undo_reconcile_movement` non si poteva usare**, e per un motivo in più
+rispetto al 23/11: la riga di log ha `applied_amount` NULL (quel ramo non lo
+scrive), quindi quella funzione risponde «not_applicable». Lo stacco si fa a
+mano, con il controllo dello stato finale dentro la migration.
+
+### Il controllo del byte ha funzionato al primo colpo
+
+La regola nata il 23/11 con la 446 (confrontare `md5(prosrc)` fra repo e vivo
+dopo ogni migration che tocca una funzione) oggi è stata applicata subito: il
+corpo di `movimento_pagamento_carta` combacia al byte fra file e database su
+entrambi i tenant. Nessun commento perso.
+
+### Una cosa da sapere sui numeri delle migration
+
+Su `main` ci sono **due** collisioni di numero: `20261123_446` è usato sia dai
+commenti persi sia dagli orari con la chiusura di metà giornata, e `20261125_466`
+sia dagli avvisi dei turni sia dalla festa del patrono. Non è un problema di
+funzionamento (i file si applicano per nome, non per numero) ma rende confuso
+il racconto. Oggi ho preso **470** e **471**, dopo il 469, che era l'ultimo
+libero.
+
+### Parità
+
+NZ e Zago: **451 funzioni, impronta `542ee752670c4f9f92967fc912a55c55`**,
+identica. Il 23/11 erano 435, il 16/11 396. Made resta fuori dal confronto.
