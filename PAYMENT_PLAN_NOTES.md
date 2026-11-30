@@ -78,8 +78,8 @@
 > effetti nella stessa distinta; SHINE 6 rate 8.091,65 contro 12.263,44 → **mancano
 > 4.313,92, cioe' al gestionale mancano delle fatture SHINE**: da guardare a parte.
 >
-> **3. Tre addebiti «EFFETTI RITIRATI» per una distinta** (`20261130_491`, **scritta e NON
-> ancora applicata**: il connettore ha chiesto conferma e non e' arrivata).
+> **3. Tre addebiti «EFFETTI RITIRATI» per una distinta** (`20261130_491`, **applicata su NZ
+> e Zago il 30/11/2026**, impronta `ae28547788e97aca949c1badbbc0bb61` su entrambi).
 > Il 30/11 in banca sono arrivati tre addebiti da 10 effetti: 84.612,17 + 49.330,83 +
 > 3.050,91 = 136.993,91, tutti da riconciliare. I conti tornano: 140.159,64 meno i due
 > effetti che scadono a dicembre (ARCO 504,10 il 10/12, Humatics 2.673,63 l'01/12) fa
@@ -95,6 +95,28 @@
 > 10; poi 49.330,83 → una sola fra i 20 che restano; i 10 rimasti fanno 84.612,17) la
 > ricerca e' immediata. `riba_distinta_addebiti(distinta, scrivi)` fa questo, e con
 > `scrivi = false` dice solo cosa farebbe.
+>
+> **MA LA FUNZIONE DA SOLA NON CHIUDE NIENTE, e il 30/11 non ha chiuso** (previsto dal
+> revisore database). Conta solo gli effetti che hanno rate agganciate: 24 su 32, per
+> 26.097,12 contro i 136.993,91 degli addebiti, quindi «non torna» e si ferma, come deve.
+> Perche' i tre addebiti si chiudano servono agganciati **tutti i 30 effetti scaduti il
+> 30/11**. Dopo il ripristino di S.B.A. (487) e le correzioni al motore (489, 490, 492), un
+> rilancio di `apply_riba_distinta` sulla stessa distinta (si ricarica lo stesso file dalla
+> pagina Banche: il contenuto viene riconosciuto e le righe non confermate si rilavorano)
+> aggancerebbe **2 dei 7**:
+>   * ARCO 504,10 (il ripiego ora trova una sola rata: V1/0075877);
+>   * S.B.A. 11.083,94 (i numeri 965 e 983 ora trovano le meta': 4.087,92 + 6.996,03 =
+>     11.083,95, un centesimo, dentro la tolleranza di 0,02 del ramo dei numeri).
+> Restano 5 effetti per 99.800,85, ognuno con una differenza vera da decidere:
+>   * MIAN 48.375,23 → 232,20 (16 rate e le NC 151 e 171)
+>   * GRUPPO F.B. 15.921,06 → 3.017,27 (acconto sulla 5828 meno 7 note di credito)
+>   * SHINE 12.263,44 → 4.313,92 **in piu'** dell'effetto: al gestionale mancano fatture SHINE
+>   * S.B.A. 16.679,35 → 247,05, cioe' **meta'** della nota di credito 142
+>   * TANESINI 6.561,77 → 42,09
+> Finche' queste cinque restano, i tre addebiti del 30/11 non si chiudono da soli: o si
+> compongono gli effetti a mano (e per SHINE serve capire che fatture mancano), oppure si
+> decide di chiudere i tre movimenti contro la distinta nel suo insieme, che e' una scelta
+> di Patrizio.
 >
 > **4. Le domande gia' aperte portavano ancora il testo vecchio** (`NZ_ONLY_493`, Patrizio:
 > «Si', riscrivile»). `fn_bank_doc_ask` non riscrive una domanda che esiste gia', e fa bene:
