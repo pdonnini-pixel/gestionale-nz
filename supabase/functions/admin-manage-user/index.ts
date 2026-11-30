@@ -397,7 +397,7 @@ Deno.serve(async (req: Request) => {
       return jsonOk({
         to: u.email, cc, mode,
         subject: t.subject,
-        text: `${ciao}\n\n${t.intro.replace(/<[^>]+>/g, "")}\n\n${t.button}: {link}\n\n${t.note}`,
+        text: `${ciao}\n\n${testoSemplice(t.intro)}\n\n${t.button}: {link}\n\n${t.note}`,
       });
     }
 
@@ -486,10 +486,24 @@ function resendConfigured(): boolean {
 function safeRedirect(v: unknown): string {
   try {
     const u = new URL(String(v ?? ""));
-    return u.protocol === "https:" && u.pathname === "/reset-password" ? u.toString() : "";
+    return u.protocol === "https:" && u.pathname === "/reset-password" && sitoNostro(u.hostname) ? u.toString() : "";
   } catch {
     return "";
   }
+}
+
+// Siti del gestionale a cui puo' puntare un link con il token (revisore
+// sicurezza, 30/11/2026): senza questo controllo chiunque poteva chiedere la
+// mail di «password dimenticata» con un redirectTo verso un sito suo e farsi
+// arrivare il token. Sono i site Netlify di tenants.ts (anteprime comprese);
+// ALLOWED_SITE_HOSTS (facoltativo, separati da virgola) aggiunge altri host.
+// Un host non ammesso non blocca la mail: si usa il link di Supabase, che
+// controlla da se' i Redirect URLs.
+const SITI_GESTIONALE = ["gestionale-nz.netlify.app", "gestionale-zago.netlify.app", "zago-gestionale-nz.netlify.app", "made-gestionale-nz.netlify.app"];
+function sitoNostro(host: string): boolean {
+  const h = host.toLowerCase();
+  const extra = String(Deno.env.get("ALLOWED_SITE_HOSTS") ?? "").split(",").map((x) => x.trim().toLowerCase()).filter(Boolean);
+  return [...SITI_GESTIONALE, ...extra].some((s) => h === s || h.endsWith(`--${s}`));
 }
 
 // Link da mettere nella mail. Non punta a /auth/v1/verify (che consuma il token
@@ -604,11 +618,18 @@ function testiAccesso(kind: "invite" | "recovery", companyName: string): { subje
   };
 }
 
+// Da HTML dei testi di accesso a testo semplice per la bozza: via i tag e le
+// entita' messe da escapeHtml (un nome azienda con & resta &, non &amp;).
+function testoSemplice(html: string): string {
+  return html.replace(/<[^>]+>/g, "")
+    .replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, "&");
+}
+
 // Solo l'origine https del sito (per scrivere «Indirizzo:» nella mail con la password).
 function safeOrigin(v: unknown): string {
   try {
     const u = new URL(String(v ?? ""));
-    return u.protocol === "https:" ? u.origin : "";
+    return u.protocol === "https:" && sitoNostro(u.hostname) ? u.origin : "";
   } catch {
     return "";
   }
