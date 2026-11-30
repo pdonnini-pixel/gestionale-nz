@@ -37,7 +37,7 @@ import {
   SLOT_MINUTI, REGOLE_DEFAULT, RIPOSO_LEGALE, LUNEDI_MAX_PERSONE, giornoIso, giornoPieno, hhmm, minuti, oreLavorate, pausaMinimaPerPresenza, limitiPersona, pausaDelTurno,
   type GiornoPiano, type PersonaTurni, type RegoleTurni, type Turno, eFestivo,
 } from './turni';
-import { eFeriale, eLunediFisso, LAVORO_VIETATO_FERIALE_MINUTI, orariDelLunedi, TURNO_MAX_SPECIALI_ORE } from './lunediFisso';
+import { eFeriale, eLunediFisso, LAVORO_VIETATO_FERIALE_MINUTI, orariDelLunedi, TURNO_MAX_SPECIALI_ORE, TURNO_MAX_WEEKEND_ORE } from './lunediFisso';
 
 export interface RegoleNuove {
   /** giorno libero fisso di ognuno (1 = lunedi' ... 7 = domenica) */
@@ -1087,10 +1087,15 @@ function prepara(
   let minLavoro = regole.turnoMinOre * 60;
   while (minLavoro < 24 * 60 && lavMin[Math.ceil(minLavoro / SLOT_MINUTI)] < regole.turnoMinOre * 60 - 1e-9) minLavoro += SLOT_MINUTI;
   minLavoro = Math.ceil(minLavoro / SLOT_MINUTI) * SLOT_MINUTI;
-  /** La presenza piu' lunga che sta nell'orario e nel turno massimo. */
-  const presenzaMassima = (giornata: number) => {
+  /**
+   * La presenza piu' lunga che sta nell'orario e nel turno massimo del giorno: nei feriali quello
+   * del negozio (8 ore lavorate + 30'), sabato e domenica fino a 9 ore e mezza lavorate + 30'
+   * (Patrizio, 30/11/2026), mai meno di quello del negozio.
+   */
+  const presenzaMassima = (giornata: number, data: string) => {
+    const maxLavoro = (giornoIso(data) >= 6 ? Math.max(regole.turnoMaxOre, TURNO_MAX_WEEKEND_ORE) : regole.turnoMaxOre) * 60;
     let d = Math.floor(giornata / SLOT_MINUTI) * SLOT_MINUTI;
-    while (d > 0 && lavMin[d / SLOT_MINUTI] > regole.turnoMaxOre * 60 + 1e-9) d -= SLOT_MINUTI;
+    while (d > 0 && lavMin[d / SLOT_MINUTI] > maxLavoro + 1e-9) d -= SLOT_MINUTI;
     return d;
   };
   // I turni che non sono di queste persone, o che sono in piu' nello stesso giorno, restano com'erano.
@@ -1114,7 +1119,7 @@ function prepara(
     limiti: persone.map((p) => giorni.map((g) => {
       if (g.chiuso || p.nonDisponibile.has(g.data)) return { apre: 0, chiude: 0, max: 0 };
       const l = limitiPersona(p, g);
-      return { ...l, max: presenzaMassima(l.chiude - l.apre) };
+      return { ...l, max: presenzaMassima(l.chiude - l.apre, g.data) };
     })),
   } as Quadro;
   const guidaIds = (nuove.guida ?? []).length >= 2 ? nuove.guida! : [];

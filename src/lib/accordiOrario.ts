@@ -7,7 +7,7 @@
 // Valgono per il piano del mese, il piano settimanale e le simulazioni, dentro
 // le date di validita' (vuote = sempre). Li modifica solo la responsabile HR.
 
-import { lavoroMassimoGiorno, minuti, REGOLE_DEFAULT, type Fascia, type RegoleTurni } from './turni';
+import { eFestivo, lavoroMassimoGiorno, minuti, REGOLE_DEFAULT, type Fascia, type RegoleTurni } from './turni';
 
 export type FasciaOraria = { dalle: string; alle: string };
 
@@ -19,6 +19,10 @@ export interface Accordo {
   validoDal: string | null;
   validoAl: string | null;
   nota: string | null;
+  /** lavora anche nei festivi fuori dai suoi giorni (Patrizio, 30/11/2026; migration 494) */
+  festivi?: boolean;
+  /** lavora anche negli eventi e nei giorni speciali del negozio fuori dai suoi giorni (494) */
+  speciali?: boolean;
 }
 
 export const NOMI_GIORNI_BREVI_ACCORDI = ['', 'lun', 'mar', 'mer', 'gio', 'ven', 'sab', 'dom'];
@@ -30,10 +34,17 @@ export function accordoValeIl(a: Accordo, data: string): boolean {
   return (!a.validoDal || data >= a.validoDal) && (!a.validoAl || data <= a.validoAl);
 }
 
-/** La persona puo' lavorare in quella data secondo i suoi accordi? Senza accordo: sempre. */
-export function puoLavorareIl(accordi: Map<string, Accordo>, employeeId: string, data: string): boolean {
+/**
+ * La persona puo' lavorare in quella data secondo i suoi accordi? Senza accordo: sempre.
+ * Fuori dai suoi giorni lavora lo stesso nei festivi e nei giorni speciali quando l'accordo lo
+ * dice (Patrizio, 30/11/2026: «Daria Pampaloni lavora solo il mercoledì, venerdì, sabato,
+ * domenica e festivi»). `speciale` dice se la data è un evento o un giorno speciale del negozio.
+ */
+export function puoLavorareIl(accordi: Map<string, Accordo>, employeeId: string, data: string, speciale?: (data: string) => boolean): boolean {
   const a = accordi.get(employeeId);
-  return !a || !accordoValeIl(a, data) || a.giorni.includes(giornoIsoDi(data));
+  if (!a || !accordoValeIl(a, data) || a.giorni.includes(giornoIsoDi(data))) return true;
+  if (a.festivi && eFestivo(data)) return true;
+  return !!a.speciali && !!speciale?.(data);
 }
 
 /** La fascia in cui puo' lavorare quel giorno (la piu' lunga), o null se puo' tutto l'orario. */
@@ -67,6 +78,8 @@ export function testoAccordo(a: Accordo): string {
     parti.push(`${mai.map((g) => NOMI_GIORNI_BREVI_ACCORDI[g]).join(', ')} mai`);
   }
   for (const g of conFascia) parti.push(`${NOMI_GIORNI_BREVI_ACCORDI[g]} ${fasciaTesto(g)}`);
+  // festivi e giorni speciali contano solo se toglie qualche giorno: altrimenti lavora sempre comunque
+  if (mai.length && (a.festivi || a.speciali)) parti.push(`anche ${[a.festivi ? 'festivi' : '', a.speciali ? 'giorni speciali' : ''].filter(Boolean).join(' e ')}`);
   return parti.join(' · ') || 'sempre disponibile';
 }
 

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import type { SupabaseClient } from '@supabase/supabase-js';
 import { CalendarClock, ChevronDown } from 'lucide-react';
 import { supabase } from '../lib/supabase';
 import { useToast } from './Toast';
@@ -40,19 +41,32 @@ export default function AccordiOrario({ employeeId, companyId, outletId, oreSett
   const [orario, setOrario] = useState<Record<number, { apre: number; chiude: number } | null>>({});
   const [regole, setRegole] = useState<RegoleTurni>(REGOLE_DEFAULT);
   const [busy, setBusy] = useState(false);
+  // festivi e giorni speciali (Patrizio, 30/11/2026; migration 494): dove le colonne mancano non si mostrano
+  const [festivi, setFestivi] = useState(false);
+  const [speciali, setSpeciali] = useState(false);
+  const [ha494, setHa494] = useState(false);
 
   useEffect(() => {
     let vivo = true;
     (async () => {
+      const db = supabase as unknown as SupabaseClient;
+      const leggi = async () => {
+        const nuovo = await db.from('employee_availability').select('giorni, fasce, valido_dal, valido_al, nota, festivi, giorni_speciali').eq('employee_id', employeeId).maybeSingle();
+        if (!nuovo.error) return { ...nuovo, colonne: true };
+        return { ...(await db.from('employee_availability').select('giorni, fasce, valido_dal, valido_al, nota').eq('employee_id', employeeId).maybeSingle()), colonne: false };
+      };
       const [a, hr, o, r] = await Promise.all([
-        supabase.from('employee_availability').select('giorni, fasce, valido_dal, valido_al, nota').eq('employee_id', employeeId).maybeSingle(),
+        leggi(),
         supabase.rpc('organico_e_hr'),
         outletId ? supabase.from('outlet_opening_hours').select('giorno, chiuso, apre, chiude').eq('outlet_id', outletId) : Promise.resolve({ data: [] }),
         outletId ? supabase.from('outlet_shift_rules').select('*').eq('outlet_id', outletId).maybeSingle() : Promise.resolve({ data: null }),
       ]);
       if (!vivo) return;
-      const x = a.data as { giorni: number[]; fasce: Record<string, FasciaOraria[]> | null; valido_dal: string | null; valido_al: string | null; nota: string | null } | null;
-      const acc: Accordo | null = x ? { giorni: x.giorni.map(Number), fasce: x.fasce ?? {}, validoDal: x.valido_dal, validoAl: x.valido_al, nota: x.nota } : null;
+      const x = a.data as { giorni: number[]; fasce: Record<string, FasciaOraria[]> | null; valido_dal: string | null; valido_al: string | null; nota: string | null; festivi?: boolean | null; giorni_speciali?: boolean | null } | null;
+      const acc: Accordo | null = x ? { giorni: x.giorni.map(Number), fasce: x.fasce ?? {}, validoDal: x.valido_dal, validoAl: x.valido_al, nota: x.nota, festivi: !!x.festivi, speciali: !!x.giorni_speciali } : null;
+      setHa494(a.colonne);
+      setFestivi(!!acc?.festivi);
+      setSpeciali(!!acc?.speciali);
       setSalvato(acc);
       setRighe(righeDa(acc));
       setNota(acc?.nota ?? '');
@@ -76,12 +90,13 @@ export default function AccordiOrario({ employeeId, companyId, outletId, oreSett
       .filter((g) => righe[g].scelta === 'fascia' && righe[g].dalle && righe[g].alle)
       .map((g) => [String(g), [{ dalle: righe[g].dalle, alle: righe[g].alle }]])),
     validoDal: dal || null, validoAl: al || null, nota: nota.trim() || null,
-  }), [righe, dal, al, nota]);
+    festivi, speciali,
+  }), [righe, dal, al, nota, festivi, speciali]);
   const tuttoSempre = bozza.giorni.length === 7 && !Object.keys(bozza.fasce).length;
   const haOrario = Object.keys(orario).length > 0;
   const possibili = haOrario ? orePossibiliSettimana(tuttoSempre ? null : bozza, orario, regole) : null;
   const fasciaErrata = [1, 2, 3, 4, 5, 6, 7].find((g) => righe[g].scelta === 'fascia' && (!righe[g].dalle || !righe[g].alle || righe[g].alle <= righe[g].dalle));
-  const nessuno: Accordo = { giorni: [1, 2, 3, 4, 5, 6, 7], fasce: {}, validoDal: null, validoAl: null, nota: null };
+  const nessuno: Accordo = { giorni: [1, 2, 3, 4, 5, 6, 7], fasce: {}, validoDal: null, validoAl: null, nota: null, festivi: false, speciali: false };
   const cambiato = JSON.stringify(bozza) !== JSON.stringify(salvato ?? nessuno);
 
   const imposta = (g: number, v: Partial<Riga>) => setRighe((r) => ({ ...r, [g]: { ...r[g], ...v } }));
@@ -92,7 +107,7 @@ export default function AccordiOrario({ employeeId, companyId, outletId, oreSett
     if (dal && al && al < dal) { toast({ type: 'error', message: 'La data di fine viene prima di quella di inizio.' }); return; }
     setBusy(true);
     try {
-      if (tuttoSempre && !bozza.nota && !bozza.validoDal && !bozza.validoAl) {
+      if (tuttoSempre && !bozza.nota && !bozza.validoDal && !bozza.validoAl && !festivi && !speciali) {
         // nessun vincolo: si toglie l'accordo, la persona torna disponibile sempre
         const { error } = await supabase.from('employee_availability').delete().eq('employee_id', employeeId);
         if (error) throw error;
@@ -101,7 +116,8 @@ export default function AccordiOrario({ employeeId, companyId, outletId, oreSett
         const { error } = await supabase.from('employee_availability').upsert([{
           employee_id: employeeId, company_id: companyId, giorni: bozza.giorni, fasce: bozza.fasce,
           valido_dal: bozza.validoDal, valido_al: bozza.validoAl, nota: bozza.nota, updated_at: new Date().toISOString(),
-        }], { onConflict: 'employee_id' });
+          ...(ha494 ? { festivi, giorni_speciali: speciali } : {}),
+        }] as never, { onConflict: 'employee_id' });
         if (error) throw error;
         setSalvato(bozza);
       }
@@ -150,6 +166,14 @@ export default function AccordiOrario({ employeeId, companyId, outletId, oreSett
           );
         })}
       </div>
+      {ha494 && (
+        <div className="mt-2 space-y-1 text-sm text-slate-700">
+          <label className="flex items-center gap-2"><input type="checkbox" checked={festivi} disabled={!eHr} onChange={(e) => setFestivi(e.target.checked)} />
+            Lavora anche nei festivi, anche fuori dai suoi giorni</label>
+          <label className="flex items-center gap-2"><input type="checkbox" checked={speciali} disabled={!eHr} onChange={(e) => setSpeciali(e.target.checked)} />
+            Lavora anche negli eventi e nei giorni speciali del negozio, anche fuori dai suoi giorni</label>
+        </div>
+      )}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 mt-3">
         <label className="text-xs text-slate-500 sm:col-span-3">Accordo (con chi, perché)
           <input type="text" value={nota} disabled={!eHr} onChange={(e) => setNota(e.target.value)} placeholder="es. accordo con la referente: il martedì porta il figlio a scuola"
@@ -174,7 +198,7 @@ export default function AccordiOrario({ employeeId, companyId, outletId, oreSett
         <div className="flex flex-wrap gap-2 mt-3">
           <button type="button" disabled={busy || !cambiato} onClick={salva}
             className="px-3 py-1.5 rounded-lg bg-blue-600 text-white text-xs font-semibold hover:bg-blue-700 disabled:opacity-50">Salva gli accordi</button>
-          <button type="button" disabled={busy || tuttoSempre} onClick={() => setRighe({ ...TUTTI_SEMPRE })}
+          <button type="button" disabled={busy || (tuttoSempre && !festivi && !speciali)} onClick={() => { setRighe({ ...TUTTI_SEMPRE }); setFestivi(false); setSpeciali(false); }}
             className="px-3 py-1.5 rounded-lg border border-slate-300 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50">Sempre disponibile</button>
         </div>
       )}

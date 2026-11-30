@@ -318,7 +318,7 @@ export default function SchedaDipendente() {
           <div className="bg-white border border-slate-200 rounded-xl p-4">
             <h2 className="font-semibold text-slate-900">Giorni di riposo</h2>
             <p className="text-xs text-slate-500 mb-3">Giorni in cui riposa di preferenza e giorni in cui non riposa mai. Per legge c’è sempre almeno un giorno di riposo a settimana; quanti riposi a testa si decide nelle regole del negozio.</p>
-            <RiposiNegozio companyId={companyId} persone={[{ id: emp.id, nome: nomeCompleto(emp) }]} puoScrivere={puoOrganico} />
+            <RiposiNegozio companyId={companyId} persone={[{ id: emp.id, nome: nomeCompleto(emp) }]} puoScrivere={puoOrganico} conGiorniLavoro={false} />
             <GiornoLiberoPersona companyId={companyId} employeeId={emp.id} outletId={emp.outlet_id ?? null} puoScrivere={puoOrganico} />
           </div>
         </section>

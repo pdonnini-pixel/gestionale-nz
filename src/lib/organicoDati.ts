@@ -1,3 +1,4 @@
+import type { SupabaseClient } from '@supabase/supabase-js';
 // Caricamento dei dati dell'organico di oggi, condiviso da Organico, Turni e
 // Piano ferie. Le regole stanno in organico.ts (pure, testate); qui ci sono
 // solo le query.
@@ -237,10 +238,14 @@ export async function caricaTraffico(companyId: string, outletId: string | null)
  * lavorare sempre. Le regole stanno in accordiOrario.ts.
  */
 export async function caricaDisponibilita(companyId: string): Promise<Map<string, Accordo>> {
-  const { data, error } = await supabase.from('employee_availability').select('employee_id, giorni, fasce, valido_dal, valido_al, nota').eq('company_id', companyId);
-  if (error) throw error;
-  return new Map(((data as { employee_id: string; giorni: number[]; fasce: Record<string, FasciaOraria[]> | null; valido_dal: string | null; valido_al: string | null; nota: string | null }[]) ?? [])
-    .map((x) => [x.employee_id, { giorni: x.giorni.map(Number), fasce: x.fasce ?? {}, validoDal: x.valido_dal, validoAl: x.valido_al, nota: x.nota }]));
+  const base = 'employee_id, giorni, fasce, valido_dal, valido_al, nota';
+  // festivi e giorni speciali (migration 494): dove le colonne mancano si legge come prima
+  const db = supabase as unknown as SupabaseClient;
+  let r: { data: unknown; error: { message: string } | null } = await db.from('employee_availability').select(`${base}, festivi, giorni_speciali`).eq('company_id', companyId);
+  if (r.error) r = await db.from('employee_availability').select(base).eq('company_id', companyId);
+  if (r.error) throw r.error;
+  return new Map(((r.data as { employee_id: string; giorni: number[]; fasce: Record<string, FasciaOraria[]> | null; valido_dal: string | null; valido_al: string | null; nota: string | null; festivi?: boolean | null; giorni_speciali?: boolean | null }[]) ?? [])
+    .map((x) => [x.employee_id, { giorni: x.giorni.map(Number), fasce: x.fasce ?? {}, validoDal: x.valido_dal, validoAl: x.valido_al, nota: x.nota, festivi: !!x.festivi, speciali: !!x.giorni_speciali }]));
 }
 
 export { puoLavorareIl };

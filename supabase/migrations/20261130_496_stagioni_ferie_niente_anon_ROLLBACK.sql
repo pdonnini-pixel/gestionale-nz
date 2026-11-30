@@ -1,0 +1,1 @@
+-- ROLLBACK 496 (sconsigliato): GRANT SELECT ON public.outlet_ferie_stagioni TO anon;

@@ -218,3 +218,34 @@ describe('ferie in linea con il mese: cosa si dice dopo aver tolto o spostato un
     expect(messaggioDopoModifica('tolta', 'errore')).toBe('Proposta tolta, ma i turni non sono stati rifatti: premi «Ricalcola il mese».');
   });
 });
+
+import { giorniDiBassa, inBassaStagione, quotaDelMese, type StagioneFerie } from './ferieInLinea';
+describe('alta e bassa stagione del negozio (Patrizio, 30/11/2026)', () => {
+  const stagioni: StagioneFerie[] = [
+    { dal: '2027-01-15', al: '2027-02-28', tipo: 'bassa' },
+    { dal: '2027-09-01', al: '2027-10-31', tipo: 'bassa' },
+    { dal: '2027-02-10', al: '2027-02-14', tipo: 'alta' }, // San Valentino dentro la bassa: vince l'alta
+  ];
+  it('l\'alta stagione vince dentro un periodo di bassa', () => {
+    expect(inBassaStagione(stagioni, '2027-02-09')).toBe(true);
+    expect(inBassaStagione(stagioni, '2027-02-12')).toBe(false);
+    expect(inBassaStagione(stagioni, '2026-12-15')).toBe(false);
+    expect(giorniDiBassa(stagioni, '2027-02-01', '2027-02-28')).toBe(23);
+  });
+  it('a dicembre (niente bassa) non si propone, a gennaio la sua parte dei dodici mesi', () => {
+    expect(quotaDelMese(stagioni, '2026-12')).toBe(0);
+    const totale = 17 + 23 + 30 + 31; // gennaio dal 15, febbraio senza 10-14, settembre, ottobre
+    expect(quotaDelMese(stagioni, '2027-01')).toBeCloseTo(17 / totale, 6);
+    expect(quotaDelMese([], '2026-12')).toBeNull();
+  });
+  it('nella bassa stagione si propone anche il residuo vecchio, non solo il maturato del mese', () => {
+    // 120 ore di residuo al 31/10, 12 ore di maturato al mese: a gennaio con 1/4 dei giorni di bassa
+    const [conStagione] = quadroPersona({ ratei: [rateo('F01', 144, 120)], giorni: [], mese: '2027-01', maturaIlMese: true, quotaStagione: 0.25 });
+    // residuo a fine gennaio = 120 + 12 × 3 (nov, dic, gen) = 156; più 11 mesi × 12 = 132; un quarto di 288 = 72
+    expect(conStagione.daProporre).toBe(72);
+    const [inLinea] = quadroPersona({ ratei: [rateo('F01', 144, 120)], giorni: [], mese: '2027-01', maturaIlMese: true });
+    expect(inLinea.daProporre).toBe(12);
+    const [alta] = quadroPersona({ ratei: [rateo('F01', 144, 120)], giorni: [], mese: '2026-12', maturaIlMese: true, quotaStagione: 0 });
+    expect(alta.daProporre).toBe(0);
+  });
+});

@@ -18,8 +18,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type MutableRefObject, type ReactNode } from 'react';
 import { Copy, Lock, Plus, Save, Sparkles, Trash2 } from 'lucide-react';
 import FasceEditor, { type FasciaSemplice } from './FasceEditor';
-import RiposiNegozio from './RiposiNegozio';
 import EventiDelNegozio from './EventiDelNegozio';
+import StagioniFerie from './StagioniFerie';
 import FeriePermessiNegozio from './FeriePermessiNegozio';
 import { useToast } from './Toast';
 import { Modal } from './ui/Modal';
@@ -682,7 +682,8 @@ export default function OrariNegozio({ companyId, outletId, nomeNegozio, puoScri
               )}
             </>
           )}
-          <RiposiNegozio companyId={companyId} persone={persone} puoScrivere={puoScrivere} />
+          {/* i giorni di ognuno (quando lavora, riposi preferiti e vietati) stanno solo in «Persone e riposi» (Patrizio, 30/11/2026: lo stesso modulo due volte non serve) */}
+          <p className="text-xs text-slate-500">Quando lavora ogni persona e i giorni in cui riposa di preferenza o non riposa mai si scelgono in «Persone e riposi», in fondo alla pagina Turni.</p>
         </Scheda>
 
         <Scheda n={6} titolo="Ore e straordinari" sotto="Il contratto è a settimana, da lunedì a domenica.">
@@ -694,7 +695,7 @@ export default function OrariNegozio({ companyId, outletId, nomeNegozio, puoScri
             </span>
           </Riga>
           {/* turno massimo dei feriali (Patrizio, 27/11/2026): oltre, fino a 10 ore, solo nei giorni speciali */}
-          <p className="text-xs text-slate-500 -mt-1">Il turno più lungo vale nei giorni feriali (8 ore lavorate e pagate più 30 minuti di pausa: 10-18:30); nei feriali la proposta non fa il turno da 7 ore e mezza più la pausa (10-18). Nei giorni speciali (sabato, domenica, festivi, eventi) un turno messo a mano può arrivare a {TURNO_MAX_SPECIALI_ORE} ore; le ore in più sono straordinario solo se la settimana supera il contratto. Il lunedì lavorano due persone con il turno pieno, una dall'apertura e una fino alla chiusura (10-18:30 e 11:30-20).</p>
+          <p className="text-xs text-slate-500 -mt-1">Il turno più lungo vale nei giorni feriali (8 ore lavorate e pagate più 30 minuti di pausa: 10-18:30); nei feriali la proposta non fa il turno da 7 ore e mezza più la pausa (10-18). Nei giorni speciali (sabato, domenica, festivi, eventi) un turno può arrivare a {String(TURNO_MAX_SPECIALI_ORE).replace('.', ',')} ore lavorate più 30 minuti di pausa (10 ore di presenza); il sabato e la domenica ci arriva anche la proposta del sistema. Le ore in più sono straordinario solo se la settimana supera il contratto. Il lunedì lavorano due persone con il turno pieno, una dall'apertura e una fino alla chiusura (10-18:30 e 11:30-20).</p>
           {ha403 && (
             <>
               <Riga etichetta="Giorni di lavoro a settimana, al massimo">
@@ -727,6 +728,10 @@ export default function OrariNegozio({ companyId, outletId, nomeNegozio, puoScri
           <Scheda n={9} titolo="Ferie e permessi" sotto="La richiesta parte dall’app. Qui decidi chi la approva e quando si può chiedere. Questa scheda ha il suo pulsante «Salva ferie e permessi».">
             <FeriePermessiNegozio companyId={companyId} outletId={outletId} nomeNegozio={nomeNegozio} puoScrivere={puoScrivere} superAdvisor={puoFabbisogno}
               giorniCaldiTutti={!!regole.giorniPieni && (regole.caldiTutti ?? true)} />
+          </Scheda>
+          {/* stagioni per le ferie proposte (Patrizio, 30/11/2026, migration 495): si salvano riga per riga */}
+          <Scheda n={10} titolo="Stagioni per le ferie" sotto="Bassa e alta stagione del negozio: le ferie che le persone non hanno chiesto il sistema le propone solo in bassa stagione. Ogni periodo si salva subito.">
+            <StagioniFerie companyId={companyId} outletId={outletId} puoScrivere={puoScrivere} />
           </Scheda>
         </div>
       </div>

@@ -17648,6 +17648,8 @@ export type Database = {
           company_id: string
           employee_id: string
           fasce: Json | null
+          festivi: boolean
+          giorni_speciali: boolean
           giorni: number[]
           nota: string | null
           updated_at: string
@@ -17659,6 +17661,8 @@ export type Database = {
           company_id: string
           employee_id: string
           fasce?: Json | null
+          festivi?: boolean
+          giorni_speciali?: boolean
           giorni: number[]
           nota?: string | null
           updated_at?: string
@@ -17670,6 +17674,8 @@ export type Database = {
           company_id?: string
           employee_id?: string
           fasce?: Json | null
+          festivi?: boolean
+          giorni_speciali?: boolean
           giorni?: number[]
           nota?: string | null
           updated_at?: string
@@ -21513,6 +21519,42 @@ export type Database = {
             referencedColumns: ["outlet_id"]
           },
         ]
+      }
+      outlet_ferie_stagioni: {
+        Row: {
+          al: string
+          company_id: string
+          created_at: string
+          dal: string
+          id: string
+          nota: string | null
+          outlet_id: string
+          tipo: string
+          updated_by: string | null
+        }
+        Insert: {
+          al: string
+          company_id: string
+          created_at?: string
+          dal: string
+          id?: string
+          nota?: string | null
+          outlet_id: string
+          tipo: string
+          updated_by?: string | null
+        }
+        Update: {
+          al?: string
+          company_id?: string
+          created_at?: string
+          dal?: string
+          id?: string
+          nota?: string | null
+          outlet_id?: string
+          tipo?: string
+          updated_by?: string | null
+        }
+        Relationships: []
       }
       outlet_events: {
         Row: {
