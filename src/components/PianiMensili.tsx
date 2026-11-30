@@ -238,7 +238,7 @@ export default function PianiMensili({ companyId, outletId, nomeNegozio, dati, p
   const [dove, setDove] = useState<{ employeeId: string; nome: string; ore: number; finestre: FinestraSuggerita[] | null; residui?: Record<string, number> } | null>(null);
   const [proposta, setProposta] = useState<{ employeeId: string; nome: string; ore: number; giorni: FeriaProposta[] } | null>(null);
   const [giorniApertura, setGiorniApertura] = useState<Map<string, { apre: number; chiude: number; chiuso: boolean; chiusura?: { dalle: number; alle: number }; speciale?: boolean; evento?: string | null }>>(new Map());
-  // eventi e giorni speciali del calendario: chi ha «anche i giorni speciali» lavora anche fuori dai suoi giorni (487)
+  // eventi e giorni speciali del calendario: chi ha «anche i giorni speciali» lavora anche fuori dai suoi giorni (494)
   const specialeIl = (d: string) => { const g = giorniApertura.get(d); return !!g && (!!g.speciale || !!g.evento); };
 
   const dateMese = useMemo(() => dateDelMese(mese), [mese]);

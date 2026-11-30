@@ -239,7 +239,7 @@ export async function caricaTraffico(companyId: string, outletId: string | null)
  */
 export async function caricaDisponibilita(companyId: string): Promise<Map<string, Accordo>> {
   const base = 'employee_id, giorni, fasce, valido_dal, valido_al, nota';
-  // festivi e giorni speciali (migration 487): dove le colonne mancano si legge come prima
+  // festivi e giorni speciali (migration 494): dove le colonne mancano si legge come prima
   const db = supabase as unknown as SupabaseClient;
   let r: { data: unknown; error: { message: string } | null } = await db.from('employee_availability').select(`${base}, festivi, giorni_speciali`).eq('company_id', companyId);
   if (r.error) r = await db.from('employee_availability').select(base).eq('company_id', companyId);

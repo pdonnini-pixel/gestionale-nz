@@ -7,7 +7,7 @@
 // «Quando lavora» (Patrizio, 30/11/2026: «poter dire dipendente per dipendente quando
 // lavora e se lavora anche festivi e giorni speciali»): i giorni della settimana in cui la
 // persona lavora, piu' festivi e giorni speciali anche fuori da quei giorni. Sono gli accordi
-// della scheda dipendente (employee_availability, 322 e 487): li cambia solo chi e' HR, come
+// della scheda dipendente (employee_availability, 322 e 494): li cambia solo chi e' HR, come
 // nella scheda; fasce orarie, note e date di validita' restano quelle della scheda.
 
 import { useEffect, useState } from 'react';
@@ -36,10 +36,10 @@ export default function RiposiNegozio({ companyId, persone, puoScrivere, conGior
   const [preferiti, setPreferiti] = useState<Map<string, number[]>>(new Map());
   const [mai, setMai] = useState<Map<string, number[]>>(new Map());
   const [disponibile, setDisponibile] = useState<boolean | null>(null);
-  // quando lavora: accordi della scheda (322), festivi e giorni speciali (487)
+  // quando lavora: accordi della scheda (322), festivi e giorni speciali (494)
   const [accordi, setAccordi] = useState<Map<string, Accordo>>(new Map());
   const [eHr, setEHr] = useState(false);
-  const [ha487, setHa487] = useState(false);
+  const [ha494, setHa494] = useState(false);
 
   useEffect(() => {
     let vivo = true;
@@ -51,7 +51,7 @@ export default function RiposiNegozio({ companyId, persone, puoScrivere, conGior
       caricaDisponibilita(companyId).then((m) => { if (vivo) setAccordi(m); }).catch(() => undefined);
       void supabase.rpc('organico_e_hr').then(({ data }) => { if (vivo) setEHr(!!data); });
       // le colonne di festivi e giorni speciali ci sono? (dove mancano le due scelte non compaiono)
-      void db.from('employee_availability').select('festivi').limit(1).then(({ error }) => { if (vivo) setHa487(!error); });
+      void db.from('employee_availability').select('festivi').limit(1).then(({ error }) => { if (vivo) setHa494(!error); });
     }
     return () => { vivo = false; };
   }, [companyId, conGiorniLavoro]);
@@ -71,7 +71,7 @@ export default function RiposiNegozio({ companyId, persone, puoScrivere, conGior
         ? await db.from('employee_availability').delete().eq('employee_id', id)
         : await db.from('employee_availability').upsert([{
           employee_id: id, company_id: companyId, giorni: [...nuovo.giorni].sort(), updated_at: new Date().toISOString(),
-          ...(ha487 ? { festivi: nuovo.festivi, giorni_speciali: nuovo.speciali } : {}),
+          ...(ha494 ? { festivi: nuovo.festivi, giorni_speciali: nuovo.speciali } : {}),
         }], { onConflict: 'employee_id' });
       if (error) throw error;
     } catch (e) {
@@ -149,7 +149,7 @@ export default function RiposiNegozio({ companyId, persone, puoScrivere, conGior
                             aria-label={`${x.nome}: lavora il ${d.nome}`}
                             onClick={() => toccaLavoro(x.id, d.g)} className={chipLavoro(giorni.includes(d.g))}>{d.n}</button>
                         ))}
-                        {ha487 && (
+                        {ha494 && (
                           <>
                             <button type="button" disabled={!eHr} aria-pressed={!!a?.festivi} aria-label={`${x.nome}: lavora anche nei festivi`}
                               onClick={() => toccaLavoro(x.id, 'festivi')} className={chipLavoro(!!a?.festivi)}>Festivi</button>

@@ -17648,6 +17648,8 @@ export type Database = {
           company_id: string
           employee_id: string
           fasce: Json | null
+          festivi: boolean
+          giorni_speciali: boolean
           giorni: number[]
           nota: string | null
           updated_at: string
@@ -17659,6 +17661,8 @@ export type Database = {
           company_id: string
           employee_id: string
           fasce?: Json | null
+          festivi?: boolean
+          giorni_speciali?: boolean
           giorni: number[]
           nota?: string | null
           updated_at?: string
@@ -17670,6 +17674,8 @@ export type Database = {
           company_id?: string
           employee_id?: string
           fasce?: Json | null
+          festivi?: boolean
+          giorni_speciali?: boolean
           giorni?: number[]
           nota?: string | null
           updated_at?: string

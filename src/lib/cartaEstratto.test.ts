@@ -156,7 +156,7 @@ describe('Prepagata Tasca', () => {
     expect(s.lines).toHaveLength(2)
     expect(s.lines[0]).toMatchObject({ purchase_date: '2026-07-28', posting_date: '2026-07-29', description: 'SALERNI FALIERA & C. S PIETRASANTA ITA', amount: -12, fee: 0 })
     expect(s.lines[1]).toMatchObject({ amount: 500, fee: -1 })
-    expect(s.total_computed).toBe(487)
+    expect(s.total_computed).toBe(494)
     expect(s.warnings).toEqual([])
   })
 })

@@ -1675,7 +1675,7 @@ lavorate e conteggiate e 30 minuti di riposo».
 «Poter dire dipendente per dipendente quando lavora e se lavora anche festivi e giorni speciali»
 (esempio vero: Daria Pampaloni, Barberino, solo mercoledì, venerdì, sabato, domenica e festivi).
 
-- `employee_availability.festivi` e `.giorni_speciali` (migration 487, false di default): accese, la
+- `employee_availability.festivi` e `.giorni_speciali` (migration 494, false di default): accese, la
   persona lavora anche nei festivi o negli eventi e giorni speciali del negozio fuori dai suoi giorni.
   `puoLavorareIl(accordi, id, data, speciale)`: `speciale` dice se la data è evento o giorno speciale
   del calendario (`GiornoPiano.evento` o `.speciale`).

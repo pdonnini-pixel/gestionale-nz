@@ -41,10 +41,10 @@ export default function AccordiOrario({ employeeId, companyId, outletId, oreSett
   const [orario, setOrario] = useState<Record<number, { apre: number; chiude: number } | null>>({});
   const [regole, setRegole] = useState<RegoleTurni>(REGOLE_DEFAULT);
   const [busy, setBusy] = useState(false);
-  // festivi e giorni speciali (Patrizio, 30/11/2026; migration 487): dove le colonne mancano non si mostrano
+  // festivi e giorni speciali (Patrizio, 30/11/2026; migration 494): dove le colonne mancano non si mostrano
   const [festivi, setFestivi] = useState(false);
   const [speciali, setSpeciali] = useState(false);
-  const [ha487, setHa487] = useState(false);
+  const [ha494, setHa494] = useState(false);
 
   useEffect(() => {
     let vivo = true;
@@ -64,7 +64,7 @@ export default function AccordiOrario({ employeeId, companyId, outletId, oreSett
       if (!vivo) return;
       const x = a.data as { giorni: number[]; fasce: Record<string, FasciaOraria[]> | null; valido_dal: string | null; valido_al: string | null; nota: string | null; festivi?: boolean | null; giorni_speciali?: boolean | null } | null;
       const acc: Accordo | null = x ? { giorni: x.giorni.map(Number), fasce: x.fasce ?? {}, validoDal: x.valido_dal, validoAl: x.valido_al, nota: x.nota, festivi: !!x.festivi, speciali: !!x.giorni_speciali } : null;
-      setHa487(a.colonne);
+      setHa494(a.colonne);
       setFestivi(!!acc?.festivi);
       setSpeciali(!!acc?.speciali);
       setSalvato(acc);
@@ -116,7 +116,7 @@ export default function AccordiOrario({ employeeId, companyId, outletId, oreSett
         const { error } = await supabase.from('employee_availability').upsert([{
           employee_id: employeeId, company_id: companyId, giorni: bozza.giorni, fasce: bozza.fasce,
           valido_dal: bozza.validoDal, valido_al: bozza.validoAl, nota: bozza.nota, updated_at: new Date().toISOString(),
-          ...(ha487 ? { festivi, giorni_speciali: speciali } : {}),
+          ...(ha494 ? { festivi, giorni_speciali: speciali } : {}),
         }] as never, { onConflict: 'employee_id' });
         if (error) throw error;
         setSalvato(bozza);
@@ -166,7 +166,7 @@ export default function AccordiOrario({ employeeId, companyId, outletId, oreSett
           );
         })}
       </div>
-      {ha487 && (
+      {ha494 && (
         <div className="mt-2 space-y-1 text-sm text-slate-700">
           <label className="flex items-center gap-2"><input type="checkbox" checked={festivi} disabled={!eHr} onChange={(e) => setFestivi(e.target.checked)} />
             Lavora anche nei festivi, anche fuori dai suoi giorni</label>

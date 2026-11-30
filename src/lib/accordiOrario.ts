@@ -19,9 +19,9 @@ export interface Accordo {
   validoDal: string | null;
   validoAl: string | null;
   nota: string | null;
-  /** lavora anche nei festivi fuori dai suoi giorni (Patrizio, 30/11/2026; migration 487) */
+  /** lavora anche nei festivi fuori dai suoi giorni (Patrizio, 30/11/2026; migration 494) */
   festivi?: boolean;
-  /** lavora anche negli eventi e nei giorni speciali del negozio fuori dai suoi giorni (487) */
+  /** lavora anche negli eventi e nei giorni speciali del negozio fuori dai suoi giorni (494) */
   speciali?: boolean;
 }
 

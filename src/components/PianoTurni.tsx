@@ -320,7 +320,7 @@ export default function PianoTurni({ companyId, outletId, nomeNegozio, dati, puo
   const inFerie = useCallback((empId: string, data: string) => ferie.find((f) => f.employee_id === empId && f.data === data
     && STATI_FERIE_APPROVATE.includes(f.stato_richiesta) && GIORNI_FERIE_VALIDI.includes(f.stato_giorno)), [ferie]);
 
-  // eventi e giorni speciali del calendario: chi ha «anche i giorni speciali» lavora anche fuori dai suoi giorni (487)
+  // eventi e giorni speciali del calendario: chi ha «anche i giorni speciali» lavora anche fuori dai suoi giorni (494)
   const specialeIl = useCallback((d: string) => giorniBase.some((g) => g.data === d && (g.speciale || !!g.evento)), [giorniBase]);
   const motivoNonDisponibile = useCallback((pg: PersonaOggi, empId: string, data: string): string | null => {
     if (pg.stato === 'assente') return pg.assenza?.motivo ?? 'assente';

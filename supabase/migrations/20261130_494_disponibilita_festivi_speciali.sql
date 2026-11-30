@@ -1,4 +1,4 @@
--- 487 — Quando lavora ogni persona: anche i festivi e i giorni speciali (Patrizio, 30/11/2026)
+-- 494 — Quando lavora ogni persona: anche i festivi e i giorni speciali (Patrizio, 30/11/2026)
 --
 -- «mi serve di più poter dire dipendente per dipendente quando lavora e se lavora anche
 --  festivi e giorni speciali [...] esempio vero: Daria Pampaloni lavora solo il mercoledì,
