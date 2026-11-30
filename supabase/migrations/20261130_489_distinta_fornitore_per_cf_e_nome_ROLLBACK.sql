@@ -46,3 +46,9 @@ COMMIT;
 -- Per togliere anche le due funzioni di lettura:
 --   DROP FUNCTION IF EXISTS public.riba_stesso_fornitore(uuid, uuid, text, text, text);
 --   DROP FUNCTION IF EXISTS public.riba_prima_parola(text);
+--
+-- ATTENZIONE (rilievo del revisore-codice): quei due DROP si eseguono SOLO dopo
+-- aver disfatto anche la 490 e la 491. `riba_gruppo_proposto` (490) chiama
+-- `riba_prima_parola`, e `apply_riba_distinta` con l'innesto della 490 chiama
+-- `riba_gruppo_proposto`: togliendo le funzioni prima, il caricamento di una
+-- distinta si romperebbe con «function does not exist».

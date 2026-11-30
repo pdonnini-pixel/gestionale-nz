@@ -33,6 +33,15 @@
 -- niente: la regola «solo cio' che si riscontra al centesimo» resta intera, e
 -- l'ambiguita' non si risolve a caso.
 --
+-- I TAGLI SULLA RICERCA (rilievo del revisore database: senza, una distinta con
+-- molti effetti e un solo addebito avrebbe generato ogni sottoinsieme, 2^n righe).
+--   * se un addebito vale TUTTI gli effetti che restano, non si cerca niente:
+--     si prendono e si verifica solo la somma;
+--   * nella ricorsione un ramo muore appena non possono restare abbastanza effetti
+--     per arrivare al numero dichiarato dall'addebito;
+--   * la somma parziale non puo' superare il bersaglio;
+--   * la funzione ha un tetto di tempo suo (60 secondi).
+--
 -- COSA FA.
 --   riba_distinta_addebiti(distinta, scrivi) legge la distinta, mette insieme i
 --   movimenti «EFFETTI RITIRATI» non riconciliati di quel conto e di quella data,
@@ -77,9 +86,15 @@ DECLARE
   v_esito      jsonb;
   v_scadenze   int := 0;
   v_fatte      int := 0;
+  v_tot_eff    int;      -- quanti effetti restano da dividere, per il taglio sulla ricorsione
+  v_amb        boolean;  -- il primo tentativo ha trovato piu' di un gruppo: non si prova il secondo
   v_motivi     jsonb := '[]'::jsonb;
 BEGIN
   PERFORM public.ruoli_operativi_non_qui(); -- migration 380
+  -- Tetto di tempo: la ricerca della divisione e' combinatoria. Con i tagli qui sotto
+  -- sui dati veri finisce in meno di un secondo, ma nessuna distinta deve poter
+  -- tenere occupato il database.
+  SET LOCAL statement_timeout = '60s';
 
   SELECT * INTO d FROM public.riba_distinte WHERE id = p_distinta;
   IF d IS NULL THEN
@@ -180,25 +195,48 @@ BEGIN
         EXIT;
       END IF;
       -- L'importo degli effetti: l'addebito meno le commissioni (o l'addebito secco).
-      v_righe := NULL; v_sets := 0;
-      FOREACH v_target IN ARRAY ARRAY[v_mov.amt - 0.40 * v_k, v_mov.amt] LOOP
-        IF v_righe IS NOT NULL THEN CONTINUE; END IF;
-        WITH RECURSIVE combo AS (
-          SELECT e.k, ARRAY[e.line_id] AS ids, e.amt::numeric AS tot, 1 AS cnt FROM _eff e
-          UNION ALL
-          SELECT e.k, combo.ids || e.line_id, (combo.tot + e.amt)::numeric, combo.cnt + 1
-            FROM combo JOIN _eff e ON e.k > combo.k
-           WHERE combo.cnt < v_k AND combo.tot + e.amt <= v_target + 0.01
-        ), ok AS (
-          SELECT ids FROM combo WHERE cnt = v_k AND abs(tot - v_target) <= 0.01
-        )
-        SELECT z.ids, count(*) OVER () INTO v_righe, v_sets FROM (SELECT ids FROM ok LIMIT 2) z LIMIT 1;
-        IF COALESCE(v_sets, 0) <> 1 THEN v_righe := NULL; END IF;
-      END LOOP;
+      v_righe := NULL; v_sets := 0; v_amb := false;
+      SELECT count(*) INTO v_tot_eff FROM _eff;
+
+      IF v_k = v_tot_eff THEN
+        -- Prende tutto quello che resta: non c'e' niente da cercare, basta il conto.
+        -- (Senza questo, con un addebito che vale tutti gli effetti la ricorsione
+        --  genererebbe ogni sottoinsieme: 2^n righe.)
+        SELECT array_agg(e.line_id), COALESCE(sum(e.amt), 0) INTO v_righe, v_target FROM _eff e;
+        IF abs(v_target - (v_mov.amt - 0.40 * v_k)) > 0.01 AND abs(v_target - v_mov.amt) > 0.01 THEN
+          v_righe := NULL;
+        END IF;
+      ELSE
+        FOREACH v_target IN ARRAY ARRAY[v_mov.amt - 0.40 * v_k, v_mov.amt] LOOP
+          IF v_righe IS NOT NULL OR v_amb THEN CONTINUE; END IF;
+          WITH RECURSIVE combo AS (
+            SELECT e.k, ARRAY[e.line_id] AS ids, e.amt::numeric AS tot, 1 AS cnt FROM _eff e
+             WHERE 1 + (v_tot_eff - e.k) >= v_k
+            UNION ALL
+            SELECT e.k, combo.ids || e.line_id, (combo.tot + e.amt)::numeric, combo.cnt + 1
+              FROM combo JOIN _eff e ON e.k > combo.k
+             WHERE combo.cnt < v_k
+               AND combo.tot + e.amt <= v_target + 0.01
+               -- devono restare abbastanza effetti per arrivare a v_k: le chiavi sono
+               -- di fila da 1 a v_tot_eff, quindi dopo e.k ce ne sono v_tot_eff - e.k
+               AND combo.cnt + 1 + (v_tot_eff - e.k) >= v_k
+          ), ok AS (
+            SELECT ids FROM combo WHERE cnt = v_k AND abs(tot - v_target) <= 0.01
+          )
+          SELECT z.ids, count(*) OVER () INTO v_righe, v_sets FROM (SELECT ids FROM ok LIMIT 2) z LIMIT 1;
+          IF COALESCE(v_sets, 0) > 1 THEN
+            -- Piu' di un gruppo torna: ambiguo, e non si prova l'altro importo
+            -- (sarebbe scegliere a caso fra due divisioni possibili).
+            v_righe := NULL; v_amb := true;
+          ELSIF COALESCE(v_sets, 0) <> 1 THEN
+            v_righe := NULL;
+          END IF;
+        END LOOP;
+      END IF;
 
       IF v_righe IS NULL THEN
         v_motivi := v_motivi || jsonb_build_object('addebito', v_mov.id, 'importo', v_mov.amt, 'motivo',
-          CASE WHEN COALESCE(v_sets, 0) > 1 THEN 'piu'' gruppi di effetti tornano: non si sceglie'
+          CASE WHEN v_amb OR COALESCE(v_sets, 0) > 1 THEN 'piu'' gruppi di effetti tornano: non si sceglie'
                ELSE 'nessun gruppo di effetti torna a questo addebito' END);
         v_assegnate := NULL;
         EXIT;
@@ -207,6 +245,11 @@ BEGIN
       v_assegnate := v_assegnate || jsonb_build_object(
         'addebito', v_mov.id, 'importo', v_mov.amt, 'effetti', to_jsonb(v_righe));
       DELETE FROM _eff WHERE line_id = ANY (v_righe);
+      -- Le chiavi devono restare di fila da 1 a quanti sono: il taglio della
+      -- ricorsione conta gli effetti che vengono dopo come «v_tot_eff - e.k», e
+      -- con i buchi lasciati dalla DELETE quel conto sarebbe sbagliato.
+      WITH r AS (SELECT line_id, row_number() OVER (ORDER BY amt, line_id) AS nk FROM _eff)
+      UPDATE _eff e SET k = r.nk FROM r WHERE r.line_id = e.line_id;
     END LOOP;
 
     IF v_assegnate IS NULL THEN CONTINUE; END IF;

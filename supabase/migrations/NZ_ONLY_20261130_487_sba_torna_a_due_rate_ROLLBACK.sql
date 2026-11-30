@@ -10,6 +10,12 @@
 -- Solo UPDATE dai backup, nessun DELETE. Le righe di payable_actions restano:
 -- sono storia. La guardia ferma tutto se nel frattempo una scadenza e' stata
 -- agganciata a un movimento della banca.
+--
+-- ORDINE (rilievo del revisore-codice): se serve disfare anche la 488, si esegue
+-- PRIMA il rollback della 488 e POI questo. Questo file NON tocca la 1128FV2026
+-- (la riga la esclude), proprio perche' il backup la contiene a rata unica da
+-- 5.228,55: rimettercela mentre la seconda rata creata dalla 488 e' ancora attiva
+-- raddoppierebbe il debito verso S.B.A.
 -- =============================================================================
 
 BEGIN;
@@ -47,12 +53,14 @@ UPDATE public.payables p
        notes = b.notes,
        updated_at = now()
   FROM public._bkp_sba_due_rate_20261130 b
- WHERE p.id = b.id;
+ WHERE p.id = b.id
+   AND b.invoice_number <> '1128FV2026';  -- la divide/riunisce il rollback della 488
 
 INSERT INTO public.payable_actions (payable_id, action_type, amount, note, performed_at)
 SELECT b.id, 'ricalcolo_piano', b.gross_amount,
        'S.B.A. ' || b.invoice_number || ': ripristino dello stato del 30/11/2026 (rollback 487)', now()
-  FROM public._bkp_sba_due_rate_20261130 b;
+  FROM public._bkp_sba_due_rate_20261130 b
+ WHERE b.invoice_number <> '1128FV2026';
 
 UPDATE public.suppliers s
    SET numero_rate = b.numero_rate,

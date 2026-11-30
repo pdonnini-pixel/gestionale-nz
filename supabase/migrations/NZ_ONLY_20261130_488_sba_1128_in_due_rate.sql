@@ -32,6 +32,14 @@
 -- GUARDIE. Si ferma se la fattura non e' piu' a rata unica, se e' stata pagata o
 -- agganciata a un movimento, o se le due rate non sommano all'importo di prima.
 --
+-- DA SAPERE, SE SI RIUSA QUESTO SCHEMA (rilievo del revisore-codice). La rata nuova
+-- eredita per copia anche `withholding_amount` (intero, NON diviso), `postponed_to`,
+-- `postpone_count`, `verified`, `closed_manually`, `manual_close_reason` e `priority`.
+-- Sulla 1128FV2026 sono tutti neutri, verificato sui dati il 30/11/2026 (ritenuta 0,
+-- nessun rinvio, non verificata, non chiusa a mano, priorita' 0), quindi qui non
+-- cambia niente. Su un'altra fattura andrebbero azzerati o divisi: chi copia questo
+-- blocco li aggiunga all'elenco dei campi da mettere a posto nell'INSERT.
+--
 -- Rollback: NZ_ONLY_20261130_488_sba_1128_in_due_rate_ROLLBACK.sql
 -- =============================================================================
 

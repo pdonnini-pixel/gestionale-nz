@@ -46,7 +46,8 @@
 -- Rollback: 20261130_490_distinta_effetto_cumulativo_proposta_ROLLBACK.sql
 --
 -- NOTA DI APPLICAZIONE. Su NZ questo file e' stato applicato in due passi: prima
--- la versione iniziale, poi `20261130_490b_distinta_gruppo_note_credito_precise`
+-- la versione iniziale, poi `NZ_ONLY_20261130_490b_distinta_gruppo_note_credito_precise.sql`
+-- (versionato qui accanto)
 -- che ha corretto tre cose nella funzione (le note di credito si prendono solo dai
 -- numeri attaccati a «NC» e non da tutti i numeri della causale; il conteggio
 -- degli effetti dello stesso fornitore usa la partita quando c'e'; singolare e
