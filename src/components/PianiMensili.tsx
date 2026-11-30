@@ -662,12 +662,19 @@ export default function PianiMensili({ companyId, outletId, nomeNegozio, dati, p
    * minime, con una persona sola o qualcuno senza riposo si tolgono. null = non si propone
    * (la 411 non c'è, il tabulato delle paghe non si legge, mese chiuso).
    */
-  const proponiInLinea = async (b: BaseMese, regola: RegolaWeekend) => {
+  // bloccati: giorni delle settimane bloccate (30/11/2026). Le proposte del piano che vi restano contano
+  // come già proposte, così la quota di chi le ha non si propone due volte, e lì non ne nascono di nuove.
+  const proponiInLinea = async (b: BaseMese, regola: RegolaWeekend, bloccati: Set<string> = new Set()) => {
     const rt = await caricaRatei(companyId);
     if (!rt.disponibile) return null;
     const gv = await caricaGiorniConVoce(companyId, dalSaldo(rt.ratei), dateMese[dateMese.length - 1]);
     if (!gv.ha411) return null;
-    const esistenti = esistentiDa(gv.giorni, null);
+    const pianoId = pianoAperto?.id ?? null;
+    const tenute = new Set(pianoId && bloccati.size ? gv.giorni.filter((g) => eProposta(g) && g.plan_id === pianoId && bloccati.has(g.data)).map((g) => g.request_id) : []);
+    const esistenti = [
+      ...esistentiDa(gv.giorni, null),
+      ...esistentiDa(gv.giorni.filter((g) => tenute.has(g.request_id)), pianoId),
+    ];
     // alta e bassa stagione del negozio (495): dove la tabella manca non si propone niente
     const stagioni = await caricaStagioni();
     // Solo ferie, e solo dove il negozio ha scritto la bassa stagione (Patrizio, 30/11/2026: «non proporre i
@@ -699,9 +706,9 @@ export default function PianiMensili({ companyId, outletId, nomeNegozio, dati, p
     const scelta = scegliGiorni({
       persone: daProporre,
       // il lunedì una fra responsabile e vice è in negozio: a loro il lunedì non si propone
-      giorniPerGiornata: (id) => dateMese.filter((d) => giornoPerProposta(b, pp.get(id)!, d, 'ferie') && inStagione(d) && !(giornoIso(d) === 1 && guida.includes(id))),
+      giorniPerGiornata: (id) => dateMese.filter((d) => giornoPerProposta(b, pp.get(id)!, d, 'ferie') && inStagione(d) && !bloccati.has(d) && !(giornoIso(d) === 1 && guida.includes(id))),
       // il permesso a ore va in un giorno in cui la persona ha un turno abbastanza lungo da accorciare
-      giorniPerPermesso: (id) => dateMese.filter((d) => giornoPerProposta(b, pp.get(id)!, d, 'permessi') && inStagione(d)
+      giorniPerPermesso: (id) => dateMese.filter((d) => giornoPerProposta(b, pp.get(id)!, d, 'permessi') && inStagione(d) && !bloccati.has(d)
         && base.esito.turni.some((t) => t.employeeId === id && t.data === d && oreLavorate(t) >= b.regole.turnoMinOre + 2)),
       ingressi,
       postiLiberi: (d) => {
@@ -1247,7 +1254,9 @@ export default function PianiMensili({ companyId, outletId, nomeNegozio, dati, p
     if (!b) return null;
     // il giorno nuovo deve essere ammesso: mai un giorno caldo o un evento, e come dice la scheda 9 del negozio
     const giornoNuovo = b.giorni.find((x) => x.data === nuova);
-    if (giorniBloccati(pianoAperto?.riepilogo.settimaneBloccate).has(nuova)) throw new Error('Quella settimana è bloccata: sbloccala prima di spostarci una proposta.');
+    const bloccatiOra = giorniBloccati(pianoAperto?.riepilogo.settimaneBloccate);
+    if (bloccatiOra.has(nuova)) throw new Error('Quella settimana è bloccata: sbloccala prima di spostarci una proposta.');
+    if (gg.some((x) => bloccatiOra.has(x.data))) throw new Error('La proposta è in una settimana bloccata: sbloccala prima di spostarla.');
     if (!giornoNuovo || giornoNuovo.chiuso || giornoNuovo.caldo || giornoNuovo.evento) throw new Error('In quel giorno non si propongono ferie né permessi: è chiuso, è un giorno caldo o c\'è un evento.');
     const esito = esitoRichiesta(nuova, gg.some((x) => x.tipo === 'giornata') ? 'ferie' : 'permessi', b.eventiFerie, b.regoleFerie);
     if (!esito.ammessa) throw new Error(esito.motivo);
@@ -1267,14 +1276,14 @@ export default function PianiMensili({ companyId, outletId, nomeNegozio, dati, p
       // un calendario «senza ferie» di prima diventa un piano normale: le ferie approvate contano e le proposte nascono
       let extra: Partial<Riepilogo> = { daRifare: undefined, senzaFerie: undefined };
       if (!pianoAperto.simulazione && !chiuso && decideFerie) {
-        const inLinea = await proponiInLinea(b, pianoAperto.regola_weekend).catch((e: unknown) => {
+        const bloccati = await giorniBloccatiOra();
+        const inLinea = await proponiInLinea(b, pianoAperto.regola_weekend, bloccati).catch((e: unknown) => {
           // le proposte di prima restano: si rifanno solo i turni, e si dice perché
           toast({ type: 'warning', duration: 15000, message: `Le proposte di ferie non sono state rifatte (${e instanceof Error ? e.message : 'errore'}): restano quelle di prima.` });
           return null;
         });
         if (inLinea) {
           // settimane bloccate: le loro proposte restano, e lì non ne nascono di nuove
-          const bloccati = await giorniBloccatiOra();
           inLinea.proposte = inLinea.proposte.filter((x) => !bloccati.has(x.data));
           await togliProposteDelPiano(pianoAperto.id, bloccati);
           if (inLinea.proposte.length) {
