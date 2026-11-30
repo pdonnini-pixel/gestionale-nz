@@ -1665,9 +1665,9 @@ lavorate e conteggiate e 30 minuti di riposo».
 - **Turno massimo nei giorni speciali**: 9 ore e mezza lavorate e pagate + 30' di pausa, 10 ore di
   presenza (`TURNO_MAX_SPECIALI_ORE = 9.5` in `lunediFisso.ts`; prima 10 ore lavorate). Oltre è la
   deroga `turno_lungo`.
-- **La proposta del sabato e della domenica** arriva fino a lì (`TURNO_MAX_WEEKEND_ORE`,
-  `presenzaMassima(giornata, data)` in `ottimizzaTurni.ts`); feriali, festivi ed eventi
-  infrasettimanali restano entro il turno massimo del negozio (8 + 30'). Le mosse dell'ottimizzatore
+- **La proposta del sabato, della domenica, dei festivi e dei giorni speciali** arriva fino a lì (correzione dello stesso giorno: prima solo sabato e domenica) (`TURNO_MAX_WEEKEND_ORE`,
+  `presenzaMassima(giornata, data)` in `ottimizzaTurni.ts`); i feriali normali restano entro
+  il turno massimo del negozio (8 + 30'). Le mosse dell'ottimizzatore
   allungano un turno fino alla presenza massima del giorno; i passi prima (proposta, ritocchi,
   `allungaVersoModa`) restano a 8 ore. **Non rimisurato sui negozi veri prima del merge**: il primo
   «Ricalcola il mese» di dicembre lo mostra.

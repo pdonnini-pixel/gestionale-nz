@@ -1088,12 +1088,13 @@ function prepara(
   while (minLavoro < 24 * 60 && lavMin[Math.ceil(minLavoro / SLOT_MINUTI)] < regole.turnoMinOre * 60 - 1e-9) minLavoro += SLOT_MINUTI;
   minLavoro = Math.ceil(minLavoro / SLOT_MINUTI) * SLOT_MINUTI;
   /**
-   * La presenza piu' lunga che sta nell'orario e nel turno massimo del giorno: nei feriali quello
-   * del negozio (8 ore lavorate + 30'), sabato e domenica fino a 9 ore e mezza lavorate + 30'
-   * (Patrizio, 30/11/2026), mai meno di quello del negozio.
+   * La presenza più lunga che sta nell'orario e nel turno massimo del giorno: nei feriali quello del
+   * negozio (8 ore lavorate + 30'), sabato, domenica, festivi e giorni speciali (eventi e giorni speciali
+   * del calendario) fino a 9 ore e mezza lavorate + 30' (Patrizio, 30/11/2026), mai meno di quello del negozio.
    */
-  const presenzaMassima = (giornata: number, data: string) => {
-    const maxLavoro = (giornoIso(data) >= 6 ? Math.max(regole.turnoMaxOre, TURNO_MAX_WEEKEND_ORE) : regole.turnoMaxOre) * 60;
+  const presenzaMassima = (giornata: number, g: GiornoPiano) => {
+    const lungo = giornoIso(g.data) >= 6 || !!g.caldo || !!g.evento || g.speciale || eFestivo(g.data);
+    const maxLavoro = (lungo ? Math.max(regole.turnoMaxOre, TURNO_MAX_WEEKEND_ORE) : regole.turnoMaxOre) * 60;
     let d = Math.floor(giornata / SLOT_MINUTI) * SLOT_MINUTI;
     while (d > 0 && lavMin[d / SLOT_MINUTI] > maxLavoro + 1e-9) d -= SLOT_MINUTI;
     return d;
@@ -1119,7 +1120,7 @@ function prepara(
     limiti: persone.map((p) => giorni.map((g) => {
       if (g.chiuso || p.nonDisponibile.has(g.data)) return { apre: 0, chiude: 0, max: 0 };
       const l = limitiPersona(p, g);
-      return { ...l, max: presenzaMassima(l.chiude - l.apre, g.data) };
+      return { ...l, max: presenzaMassima(l.chiude - l.apre, g) };
     })),
   } as Quadro;
   const guidaIds = (nuove.guida ?? []).length >= 2 ? nuove.guida! : [];
