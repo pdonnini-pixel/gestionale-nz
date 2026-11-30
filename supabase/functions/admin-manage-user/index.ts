@@ -495,7 +495,8 @@ function safeRedirect(v: unknown): string {
 // Siti del gestionale a cui puo' puntare un link con il token (revisore
 // sicurezza, 30/11/2026): senza questo controllo chiunque poteva chiedere la
 // mail di «password dimenticata» con un redirectTo verso un sito suo e farsi
-// arrivare il token. Sono i site Netlify di tenants.ts (anteprime comprese);
+// arrivare il token. Sono i site Netlify di tenants.ts, solo l'host esatto
+// (niente anteprime «--»: un sito altrui chiamato x--gestionale-nz passerebbe);
 // ALLOWED_SITE_HOSTS (facoltativo, separati da virgola) aggiunge altri host.
 // Un host non ammesso non blocca la mail: si usa il link di Supabase, che
 // controlla da se' i Redirect URLs.
@@ -503,7 +504,7 @@ const SITI_GESTIONALE = ["gestionale-nz.netlify.app", "gestionale-zago.netlify.a
 function sitoNostro(host: string): boolean {
   const h = host.toLowerCase();
   const extra = String(Deno.env.get("ALLOWED_SITE_HOSTS") ?? "").split(",").map((x) => x.trim().toLowerCase()).filter(Boolean);
-  return [...SITI_GESTIONALE, ...extra].some((s) => h === s || h.endsWith(`--${s}`));
+  return [...SITI_GESTIONALE, ...extra].includes(h);
 }
 
 // Link da mettere nella mail. Non punta a /auth/v1/verify (che consuma il token
