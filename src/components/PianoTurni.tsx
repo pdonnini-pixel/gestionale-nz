@@ -16,6 +16,7 @@ import { AlertTriangle, CheckCircle2, ChevronLeft, ChevronRight, Copy, Info, Mai
 import { almenoDuePersone, attesoDelleDate, fabbisognoDaTraffico, tettoDelLunedi, type StoricoTraffico } from '../lib/pianoMensile';
 import EditorTurno from './EditorTurno';
 import TurniPubblicatiTolti from './TurniPubblicatiTolti';
+import RegistroTurni from './RegistroTurni';
 import { giornoDiPubblicazione, riallineaStraordinariForti } from '../lib/straordinariDb';
 import SpostaTurnoModal from './SpostaTurnoModal';
 import { applicaServizi, testoServizi } from '../lib/serviziNegozio';
@@ -36,7 +37,7 @@ import { caricaGiorniLiberi, salvaGiorniLiberiDiSistema, impostaGiornoLibero, ca
 import { cosaMancaAllaGuida, etichettaRuoloGuida, ruoloGuida } from '../lib/guidaNegozio';
 import { getCurrentTenant } from '../lib/tenants';
 import { fasceDelle, fasciaIl, type Accordo } from '../lib/accordiOrario';
-import { avvisiMossa as avvisiDellaMossa, esitoMossa, mossePossibili, type ContestoSpostamenti, type MossaTurno } from '../lib/spostaTurni';
+import { avvisiMossa as avvisiDellaMossa, bloccoMossa, esitoMossa, mossePossibili, type ContestoSpostamenti, type MossaTurno } from '../lib/spostaTurni';
 import { eseguiMossaSuShifts } from '../lib/spostaTurniDb';
 import { caricaTrasferte, copertureVerso, oreTrasferta, type Trasferta } from '../lib/trasferte';
 import {
@@ -810,6 +811,9 @@ export default function PianoTurni({ companyId, outletId, nomeNegozio, dati, puo
     settimanaDi: () => date,
   };
   const eseguiMossa = async (m: MossaTurno, t: TurnoDb, versoId: string, versoData: string, ore?: { inizio: string; fine: string; pausa_minuti: number }): Promise<string | null> => {
+    // il negozio scoperto blocca (Patrizio, 30/11/2026)
+    const blocco = bloccoMossa(contestoMosse, m, t, versoId, versoData, ore);
+    if (blocco) { toast({ type: 'error', duration: 15000, message: blocco }); return null; }
     try {
       await eseguiMossaSuShifts({ companyId, outletId, planDi: (d) => pianiScelti.get(d.slice(0, 7)) ?? null, turni: attivi, mossa: m, turno: t, versoId, versoData, ore });
       return esitoMossa(contestoMosse, m, t, versoId, versoData);
@@ -925,6 +929,7 @@ export default function PianoTurni({ companyId, outletId, nomeNegozio, dati, puo
         </div>
       )}
       <TurniPubblicatiTolti companyId={companyId} outletId={outletId} dal={date[0]} al={ultimo} nomeDi={nomeDi} aggiorna={turni} />
+      <RegistroTurni companyId={companyId} outletId={outletId} dal={date[0]} al={ultimo} nomeDi={nomeDi} aggiorna={turni} titolo="Registro delle modifiche ai turni di questa settimana" />
       {passo === 3 && (
         <section aria-label="Pubblica e invia" className="rounded-xl border-2 border-blue-300 bg-blue-50 p-4 text-sm text-blue-950">
           <h3 className="font-semibold text-base">Pubblica e invia</h3>
@@ -1142,6 +1147,7 @@ export default function PianoTurni({ companyId, outletId, nomeNegozio, dati, puo
           nome={nomePersona(dati.schede.find((s) => s.id === editor.employeeId) ?? { nome: '', cognome: '' })}
           apre={giorni.find((g) => g.data === editor.data)!.apre} chiude={giorni.find((g) => g.data === editor.data)!.chiude}
           chiusura={giorni.find((g) => g.data === editor.data)!.chiusura}
+          turniGiorno={[...attivi.filter((x) => x.data === editor.data), ...contestoMosse.coperture.filter((x) => x.data === editor.data).map((x, i) => ({ ...x, id: `copertura-${i}` }))]}
           regole={regole} conMotivo={haMotivo} conAMano={ha408} giornoForte={!!regole.giorniPieni && giornoPieno(giorni.find((g) => g.data === editor.data)!)}
           passaggio={editor.turno ? (() => {
             const t = editor.turno!;
