@@ -38,6 +38,7 @@ import {
   REGOLE_DEFAULT, minuti, copertura, mancanza, type EventoNegozio, type GiornoPiano, type RegoleTurni, type Turno,
 } from '../lib/turni';
 import { turniCheValgono, quotaSettimanaDelMese, type PianoDelMese } from '../lib/turniFuoriMese';
+import { cambiaBlocco, giorniBloccati, lunediBloccati } from '../lib/settimaneBloccate';
 import { chiHaChiuso } from '../lib/lunediFisso';
 import {
   quadroPersona, scegliGiorni, rifinisciProposte, misuraPiano, maturaIlMese, messaggioDopoModifica, quotaDelMese, inBassaStagione, type StagioneFerie, type GiornoFerieEsistente, type PropostaFerie, type RateoPersona, type RestoFerie,
@@ -89,6 +90,12 @@ type Riepilogo = {
    * toglie il database; sparisce al primo «Ricalcola il mese» di chi gestisce i turni.
    */
   daRicalcolare?: boolean;
+  /**
+   * Settimane bloccate, per lunedì (Patrizio, 30/11/2026): i loro turni e le loro proposte di ferie
+   * restano come sono, «Ricalcola il mese» e i ricalcoli automatici rifanno solo le altre.
+   * Vedi src/lib/settimaneBloccate.ts.
+   */
+  settimaneBloccate?: string[];
   /**
    * Turni e proposte di ferie da rifare da capo (Patrizio, 30/11/2026: «ricancella tutti i turni in
    * modo che si riproducano»): chi gestisce i turni apre il piano e il mese si ricalcola da solo,
@@ -655,12 +662,19 @@ export default function PianiMensili({ companyId, outletId, nomeNegozio, dati, p
    * minime, con una persona sola o qualcuno senza riposo si tolgono. null = non si propone
    * (la 411 non c'è, il tabulato delle paghe non si legge, mese chiuso).
    */
-  const proponiInLinea = async (b: BaseMese, regola: RegolaWeekend) => {
+  // bloccati: giorni delle settimane bloccate (30/11/2026). Le proposte del piano che vi restano contano
+  // come già proposte, così la quota di chi le ha non si propone due volte, e lì non ne nascono di nuove.
+  const proponiInLinea = async (b: BaseMese, regola: RegolaWeekend, bloccati: Set<string> = new Set()) => {
     const rt = await caricaRatei(companyId);
     if (!rt.disponibile) return null;
     const gv = await caricaGiorniConVoce(companyId, dalSaldo(rt.ratei), dateMese[dateMese.length - 1]);
     if (!gv.ha411) return null;
-    const esistenti = esistentiDa(gv.giorni, null);
+    const pianoId = pianoAperto?.id ?? null;
+    const tenute = new Set(pianoId && bloccati.size ? gv.giorni.filter((g) => eProposta(g) && g.plan_id === pianoId && bloccati.has(g.data)).map((g) => g.request_id) : []);
+    const esistenti = [
+      ...esistentiDa(gv.giorni, null),
+      ...esistentiDa(gv.giorni.filter((g) => tenute.has(g.request_id)), pianoId),
+    ];
     // alta e bassa stagione del negozio (495): dove la tabella manca non si propone niente
     const stagioni = await caricaStagioni();
     // Solo ferie, e solo dove il negozio ha scritto la bassa stagione (Patrizio, 30/11/2026: «non proporre i
@@ -692,9 +706,9 @@ export default function PianiMensili({ companyId, outletId, nomeNegozio, dati, p
     const scelta = scegliGiorni({
       persone: daProporre,
       // il lunedì una fra responsabile e vice è in negozio: a loro il lunedì non si propone
-      giorniPerGiornata: (id) => dateMese.filter((d) => giornoPerProposta(b, pp.get(id)!, d, 'ferie') && inStagione(d) && !(giornoIso(d) === 1 && guida.includes(id))),
+      giorniPerGiornata: (id) => dateMese.filter((d) => giornoPerProposta(b, pp.get(id)!, d, 'ferie') && inStagione(d) && !bloccati.has(d) && !(giornoIso(d) === 1 && guida.includes(id))),
       // il permesso a ore va in un giorno in cui la persona ha un turno abbastanza lungo da accorciare
-      giorniPerPermesso: (id) => dateMese.filter((d) => giornoPerProposta(b, pp.get(id)!, d, 'permessi') && inStagione(d)
+      giorniPerPermesso: (id) => dateMese.filter((d) => giornoPerProposta(b, pp.get(id)!, d, 'permessi') && inStagione(d) && !bloccati.has(d)
         && base.esito.turni.some((t) => t.employeeId === id && t.data === d && oreLavorate(t) >= b.regole.turnoMinOre + 2)),
       ingressi,
       postiLiberi: (d) => {
@@ -1085,18 +1099,47 @@ export default function PianiMensili({ companyId, outletId, nomeNegozio, dati, p
   // Si rifanno solo i turni proposti dal sistema ancora in bozza, nelle settimane toccate o in
   // tutto il mese: i turni messi a mano e quelli pubblicati restano fermi e contano come ore
   // già fatte. Mai su un mese chiuso.
+  // Settimane bloccate (Patrizio, 30/11/2026): si leggono e si scrivono sul piano adesso, non dallo stato della pagina.
+  const giorniBloccatiOra = async (): Promise<Set<string>> => {
+    if (!pianoAperto) return new Set();
+    const { data, error } = await supabase.from('shift_plans').select('riepilogo').eq('id', pianoAperto.id).maybeSingle();
+    if (error) throw error;
+    return giorniBloccati((data as { riepilogo: Riepilogo | null } | null)?.riepilogo?.settimaneBloccate);
+  };
+  const bloccaSettimana = (lun: string, blocca: boolean) => conLavoro(async () => {
+    if (!pianoAperto) return null;
+    const { data, error } = await supabase.from('shift_plans').select('riepilogo').eq('id', pianoAperto.id).maybeSingle();
+    if (error) throw error;
+    const r = ((data as { riepilogo: Riepilogo | null } | null)?.riepilogo ?? {}) as Riepilogo;
+    const nuove = cambiaBlocco(r.settimaneBloccate, lun, blocca);
+    const up = await supabase.from('shift_plans').update({ riepilogo: { ...r, settimaneBloccate: nuove.length ? nuove : undefined } } as never)
+      .eq('id', pianoAperto.id).select('id');
+    if (up.error) throw up.error;
+    if (!(up.data as unknown[] | null)?.length) throw new Error('Il tuo profilo non può cambiare questo piano.');
+    const quando = `dal ${Number(lun.slice(8))}/${Number(lun.slice(5, 7))}`;
+    return blocca
+      ? `Settimana ${quando} bloccata: «Ricalcola il mese» rifà le altre settimane e lascia questa com'è. Puoi sempre cambiare i turni a mano.`
+      : `Settimana ${quando} sbloccata: al prossimo «Ricalcola il mese» il sistema può rifare i suoi turni proposti.`;
+  });
+
   const ricalcola = async (cosa: string[] | 'mese', base?: BaseMese, extra?: Partial<Riepilogo>): Promise<boolean> => {
     if (!pianoAperto || pianoAperto.simulazione) return false;
     if (chiuso) { toast({ type: 'warning', message: 'Il mese è chiuso: i turni non si ricalcolano.' }); return false; }
     const b = base ?? await caricaBase();
     if (!b) return false;
-    const [gv, vivi] = await Promise.all([
+    const [gv, vivi, ora] = await Promise.all([
       caricaGiorniConVoce(companyId, dateMese[0], dateMese[dateMese.length - 1]),
       supabase.from('shifts').select('id, employee_id, data, inizio, fine, pausa_minuti, stato, origine').eq('plan_id', pianoAperto.id).neq('stato', 'annullato'),
+      // le settimane bloccate si rileggono adesso: chi ha appena bloccato non deve vedersi rifare la settimana
+      supabase.from('shift_plans').select('riepilogo').eq('id', pianoAperto.id).maybeSingle(),
     ]);
     if (vivi.error) throw vivi.error;
+    if (ora.error) throw ora.error;
+    const bloccateOra = lunediBloccati((ora.data as { riepilogo: Riepilogo | null } | null)?.riepilogo?.settimaneBloccate);
+    const bloccati = giorniBloccati(bloccateOra);
     const turniVivi = ((vivi.data as unknown as TurnoDb[]) ?? []).map((x) => ({ ...x, inizio: t5(x.inizio), fine: t5(x.fine) }));
-    const fermi = turniVivi.filter((t) => t.origine === 'manuale' || t.stato === 'pubblicato');
+    // nelle settimane bloccate tutti i turni restano come sono, anche quelli proposti
+    const fermi = turniVivi.filter((t) => t.origine === 'manuale' || t.stato === 'pubblicato' || bloccati.has(t.data));
     const proposteVive: GiornoFerie[] = gv.giorni.filter((g) => eProposta(g) && g.plan_id === pianoAperto.id)
       .map((g) => ({ employee_id: g.employee_id, data: g.data, ore: g.ore, tipo: g.tipo, stato_richiesta: 'inviata', stato_giorno: 'richiesto' }));
     // le ferie approvate contano sempre, anche nei calendari «senza ferie» di prima (30/11/2026)
@@ -1105,7 +1148,7 @@ export default function PianiMensili({ companyId, outletId, nomeNegozio, dati, p
     // lo vuole il database (turni_proposti_riscrivi) e i giorni passati restano com'erano.
     const daOggi = oggiRoma();
     const date = new Set((cosa === 'mese' ? dateMese : cosa.flatMap(giorniDellaSettimana).filter((d) => dateMese.includes(d)))
-      .filter((d) => puoScrivere || d >= daOggi));
+      .filter((d) => (puoScrivere || d >= daOggi) && !bloccati.has(d)));
     if (!date.size) return true;
     const vecchi = turniVivi.filter((t) => t.origine === 'proposta' && t.stato === 'bozza' && date.has(t.data)).map((t) => t.id);
     const nuovi = esito.turni.filter((t) => date.has(t.data) && !t.employeeId.startsWith(ID_NUOVA));
@@ -1113,6 +1156,7 @@ export default function PianiMensili({ companyId, outletId, nomeNegozio, dati, p
     const oreFerme = (id: string) => fermi.filter((t) => t.employee_id === id && t.data.startsWith(mese)).reduce((a, t) => a + oreLavorate({ inizio: t.inizio, fine: t.fine, pausaMinuti: t.pausa_minuti ?? 0 }), 0);
     const riepilogo: Riepilogo = {
       ...pianoAperto.riepilogo,
+      settimaneBloccate: bloccateOra.length ? bloccateOra : undefined,
       // chi gestisce i turni riscrive i numeri: il segnale «da ricalcolare» lasciato dall'HR sparisce
       daRicalcolare: undefined,
       oreScoperte: esito.oreScoperte,
@@ -1210,6 +1254,9 @@ export default function PianiMensili({ companyId, outletId, nomeNegozio, dati, p
     if (!b) return null;
     // il giorno nuovo deve essere ammesso: mai un giorno caldo o un evento, e come dice la scheda 9 del negozio
     const giornoNuovo = b.giorni.find((x) => x.data === nuova);
+    const bloccatiOra = giorniBloccati(pianoAperto?.riepilogo.settimaneBloccate);
+    if (bloccatiOra.has(nuova)) throw new Error('Quella settimana è bloccata: sbloccala prima di spostarci una proposta.');
+    if (gg.some((x) => bloccatiOra.has(x.data))) throw new Error('La proposta è in una settimana bloccata: sbloccala prima di spostarla.');
     if (!giornoNuovo || giornoNuovo.chiuso || giornoNuovo.caldo || giornoNuovo.evento) throw new Error('In quel giorno non si propongono ferie né permessi: è chiuso, è un giorno caldo o c\'è un evento.');
     const esito = esitoRichiesta(nuova, gg.some((x) => x.tipo === 'giornata') ? 'ferie' : 'permessi', b.eventiFerie, b.regoleFerie);
     if (!esito.ammessa) throw new Error(esito.motivo);
@@ -1229,13 +1276,16 @@ export default function PianiMensili({ companyId, outletId, nomeNegozio, dati, p
       // un calendario «senza ferie» di prima diventa un piano normale: le ferie approvate contano e le proposte nascono
       let extra: Partial<Riepilogo> = { daRifare: undefined, senzaFerie: undefined };
       if (!pianoAperto.simulazione && !chiuso && decideFerie) {
-        const inLinea = await proponiInLinea(b, pianoAperto.regola_weekend).catch((e: unknown) => {
+        const bloccati = await giorniBloccatiOra();
+        const inLinea = await proponiInLinea(b, pianoAperto.regola_weekend, bloccati).catch((e: unknown) => {
           // le proposte di prima restano: si rifanno solo i turni, e si dice perché
           toast({ type: 'warning', duration: 15000, message: `Le proposte di ferie non sono state rifatte (${e instanceof Error ? e.message : 'errore'}): restano quelle di prima.` });
           return null;
         });
         if (inLinea) {
-          await togliProposteDelPiano(pianoAperto.id);
+          // settimane bloccate: le loro proposte restano, e lì non ne nascono di nuove
+          inLinea.proposte = inLinea.proposte.filter((x) => !bloccati.has(x.data));
+          await togliProposteDelPiano(pianoAperto.id, bloccati);
           if (inLinea.proposte.length) {
             const { data: u } = await supabase.auth.getUser();
             await salvaProposte({
@@ -1262,7 +1312,8 @@ export default function PianiMensili({ companyId, outletId, nomeNegozio, dati, p
     } catch (e) {
       throw new Error(`Il mese non è stato ricalcolato (${e instanceof Error ? e.message : 'errore'}): premi di nuovo «Ricalcola il mese».`);
     }
-    return fatto ? `Mese ricalcolato con le ferie approvate di adesso.${testoProposte} I turni messi a mano e quelli pubblicati non sono stati toccati.` : null;
+    const nBloccate = lunediBloccati(pianoAperto?.riepilogo.settimaneBloccate).length;
+    return fatto ? `Mese ricalcolato con le ferie approvate di adesso.${testoProposte} I turni messi a mano e quelli pubblicati non sono stati toccati${nBloccate ? `, e nemmeno ${nBloccate === 1 ? 'la settimana bloccata' : `le ${nBloccate} settimane bloccate`}` : ''}.` : null;
   });
 
   // Il piano si rimette in pari da solo (Patrizio, 30/11/2026), quando lo apre chi gestisce i turni:
@@ -1279,7 +1330,8 @@ export default function PianiMensili({ companyId, outletId, nomeNegozio, dati, p
       void ricalcolaMese();
       return;
     }
-    const inConflitto = turniPiano.filter((t) => t.origine === 'proposta' && t.stato === 'bozza' && t.data >= oggiRoma()
+    const bloccatiQui = giorniBloccati(pianoAperto.riepilogo.settimaneBloccate);
+    const inConflitto = turniPiano.filter((t) => t.origine === 'proposta' && t.stato === 'bozza' && t.data >= oggiRoma() && !bloccatiQui.has(t.data)
       && ferieRegistrate.some((f) => f.employee_id === t.employee_id && f.data === t.data && f.tipo === 'giornata'));
     if (!inConflitto.length) return;
     const settimane = [...new Set(inConflitto.map((t) => lunediDi(t.data)))].sort();
@@ -2060,6 +2112,7 @@ export default function PianiMensili({ companyId, outletId, nomeNegozio, dati, p
             };
             const giornoCorto = (d: string) => `${Number(d.slice(8))}/${Number(d.slice(5, 7))}`;
             const settimane = [...new Set(dateMese.map(lunediDi))];
+            const bloccateSett = new Set(lunediBloccati(pianoAperto.riepilogo.settimaneBloccate));
             // Copertura del giorno (Patrizio, 21/10/2026): comanda l'orario del
             // negozio, mai una mezz'ora senza nessuno; MODA dice dove manca personale.
             const hhmmCorto = (m: number) => `${Math.floor(m / 60)}${m % 60 ? `:${String(m % 60).padStart(2, '0')}` : ''}`;
@@ -2199,10 +2252,23 @@ export default function PianiMensili({ companyId, outletId, nomeNegozio, dati, p
                     const nelMese = giorniSett.filter((d) => dateMese.includes(d));
                     return (
                       <div key={lun}>
-                        <h4 className="text-sm font-semibold text-slate-700 mb-1.5">
-                          Settimana dal {giornoCorto(giorniSett[0])} al {giornoCorto(giorniSett[giorniSett.length - 1])}
-                          {nelMese.length < 7 && <span className="ml-2 text-xs font-normal text-slate-500">i giorni in grigio sono dell'altro mese: si vedono e contano nelle ore della settimana, si cambiano dal piano di quel mese</span>}
-                        </h4>
+                        <div className="flex flex-wrap items-start justify-between gap-2 mb-1.5">
+                          <h4 className="text-sm font-semibold text-slate-700">
+                            Settimana dal {giornoCorto(giorniSett[0])} al {giornoCorto(giorniSett[giorniSett.length - 1])}
+                            {bloccateSett.has(lun) && <span className="ml-2 inline-flex items-center gap-1 rounded-full bg-slate-800 px-2 py-0.5 text-[10px] font-semibold text-white align-middle"><Lock size={10} /> bloccata</span>}
+                            {nelMese.length < 7 && <span className="ml-2 text-xs font-normal text-slate-500">i giorni in grigio sono dell'altro mese: si vedono e contano nelle ore della settimana, si cambiano dal piano di quel mese</span>}
+                          </h4>
+                          {/* Blocca la settimana (Patrizio, 30/11/2026): il ricalcolo del mese la lascia com'è */}
+                          {puoModificare && !pianoAperto.simulazione && (
+                            <button type="button" disabled={!!lavoro} onClick={() => void bloccaSettimana(lun, !bloccateSett.has(lun))}
+                              title={bloccateSett.has(lun)
+                                ? 'Al prossimo «Ricalcola il mese» il sistema potrà rifare i turni proposti di questa settimana'
+                                : '«Ricalcola il mese» rifà le altre settimane e lascia questa com\'è, turni e proposte di ferie compresi. I turni si cambiano sempre a mano.'}
+                              className={`inline-flex items-center gap-1 rounded-md border px-2 py-1 text-xs font-medium disabled:opacity-50 ${bloccateSett.has(lun) ? 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50' : 'border-slate-800 bg-slate-800 text-white hover:bg-slate-700'}`}>
+                              <Lock size={12} /> {bloccateSett.has(lun) ? 'Sblocca la settimana' : 'Blocca la settimana'}
+                            </button>
+                          )}
+                        </div>
                         <div className="overflow-x-auto rounded-lg border border-slate-200">
                           <table className="w-full text-xs border-separate border-spacing-0">
                             <thead>
