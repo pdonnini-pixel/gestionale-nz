@@ -61,3 +61,34 @@ export function turniCheValgono<T extends TurnoConPiano>(righe: T[], piani: Pian
     return !(x.employee_id && giaContato.has(`${x.outlet_id}|${x.employee_id}|${x.data}`));
   });
 }
+
+/**
+ * Ore da contratto della parte di una settimana a cavallo che cade in questo mese, dal vivo
+ * (Patrizio, 30/11/2026: «non deve succedere» che il totale dica «in linea» nascondendo ore in più).
+ *
+ * La quota salvata nel piano e' una fotografia del momento in cui il piano e' stato creato: se poi
+ * l'altro mese mette o toglie turni in quella settimana (per esempio il lunedi' 30/11 pubblicato
+ * dopo la creazione di dicembre) la fotografia e' vecchia. Come fa il motore (`contrattoSett` in
+ * `pianoMensile.ts`): se l'altro mese ha gia' turni in quella settimana, a questo mese resta il
+ * contratto della settimana intera meno le ore gia' lavorate e le ferie dei giorni dell'altro mese;
+ * se non ne ha ancora, vale la quota salvata (il pezzo di settimana prende quello che ci ha messo).
+ */
+export function quotaSettimanaDelMese(args: {
+  /** ore settimanali del contratto */
+  oreSett: number;
+  /** quota salvata nel riepilogo del piano, se c'e' */
+  salvata: number | null | undefined;
+  /** giorni della settimana che cadono in questo mese */
+  giorniNelMese: number;
+  /** l'altro mese ha gia' turni in quella settimana (di chiunque, nel negozio) */
+  altroMeseHaTurni: boolean;
+  /** ore di questa persona nei turni dei giorni dell'altro mese della settimana */
+  oreTurniFuori: number;
+  /** ore di ferie e permessi approvati di questa persona nei giorni dell'altro mese della settimana */
+  oreFerieFuori: number;
+}): number {
+  const { oreSett, salvata, giorniNelMese } = args;
+  if (giorniNelMese >= 7) return salvata ?? oreSett;
+  if (args.altroMeseHaTurni) return Math.max(0, oreSett - args.oreTurniFuori - args.oreFerieFuori);
+  return salvata ?? oreSett * giorniNelMese / 7;
+}
