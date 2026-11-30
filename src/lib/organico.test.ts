@@ -41,6 +41,24 @@ describe('personaAllaData', () => {
     expect(personaAllaData(base, e, '2026-10-10').stato).toBe('in_servizio');
   });
 
+  it('cambio d’orario già scritto sulla scheda: prima della data valgono le ore di prima (497)', () => {
+    // La scheda dice già 30 (scritto subito), prima erano 40.
+    const s = { ...base, ore_settimanali: 30 };
+    const e = [ev({ tipo: 'cambio_orario', data_dal: '2026-11-30', ore_settimanali: 30, stato: 'confermato',
+      scheda_prima: { ore_settimanali: 40, outlet_id: 'frc', contratto_tipo: 'determinato', scadenza_td: '2026-12-15' } })];
+    expect(personaAllaData(s, e, '2026-11-29').ore).toBe(40);
+    expect(personaAllaData(s, e, '2026-11-30').ore).toBe(30);
+    expect(personaAllaData(s, e, '2026-12-10').ore).toBe(30);
+  });
+
+  it('cambio di negozio già scritto sulla scheda: prima della data la persona è nel negozio di prima (497)', () => {
+    const s = { ...base, outlet_id: 'brg' };
+    const e = [ev({ tipo: 'cambio_negozio', data_dal: '2026-12-01', outlet_id: 'brg', stato: 'confermato',
+      scheda_prima: { ore_settimanali: 30, outlet_id: 'frc', contratto_tipo: 'determinato', scadenza_td: '2026-12-15' } })];
+    expect(personaAllaData(s, e, '2026-11-30').outletId).toBe('frc');
+    expect(personaAllaData(s, e, '2026-12-01').outletId).toBe('brg');
+  });
+
   it('un cambiamento annullato non conta', () => {
     const e = [ev({ tipo: 'assenza_lunga', data_dal: '2026-10-02', stato: 'annullato' })];
     expect(personaAllaData(base, e, '2026-10-19').stato).toBe('in_servizio');
