@@ -16,7 +16,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 // scheda, quindi i loro turni e i loro liberi restano nel riepilogo del piano.
 
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { CalendarDays, CheckCircle2, ChevronLeft, ChevronRight, FlaskConical, Lock, Plus, Send, Trash2 } from 'lucide-react';
+import { CalendarDays, CheckCircle2, ChevronLeft, ChevronRight, FlaskConical, Lock, Plus, Send, Trash2, Undo2 } from 'lucide-react';
 import { caricaGiorniLiberi, salvaGiorniLiberiDiSistema, caricaCoppiePrima, caricaLunediPrima, guidaDelNegozio, caricaRiposi, caricaEventi, caricaAbilitazioni, chiaviDelNegozio, type GiornoLibero, type RiposiPersone, type Abilitazione } from '../lib/regoleNuoveDb';
 import { eventoDaRiga } from '../lib/eventiTurni';
 import { riallineaStraordinariForti } from '../lib/straordinariDb';
@@ -859,7 +859,7 @@ export default function PianiMensili({ companyId, outletId, nomeNegozio, dati, p
       const pub = await supabase.from('shifts').select('id', { count: 'exact', head: true }).eq('plan_id', p.id).eq('stato', 'pubblicato');
       if (pub.error) throw pub.error;
       if ((pub.count ?? 0) > 0) {
-        toast({ type: 'error', message: `«${p.nome}» ha ${pub.count} turni già pubblicati al negozio: non si toglie. Cambia i turni dal calendario.` });
+        toast({ type: 'error', message: `«${p.nome}» ha ${pub.count} turni già pubblicati al negozio: non si toglie. Cambia i turni dal calendario, oppure apri il piano e premi «Ritira la pubblicazione».` });
         return;
       }
       const cosa = p.simulazione ? 'la simulazione' : p.stato === 'scelto' ? 'il piano che vale per il mese' : 'la bozza';
@@ -895,6 +895,39 @@ export default function PianiMensili({ companyId, outletId, nomeNegozio, dati, p
     if (error) { toast({ type: 'error', message: error.message }); return; }
     toast({ type: 'success', message: `Turni di ${NOMI_MESE[Number(mese.slice(5))]} pubblicati per ${nomeNegozio}.` });
     setVersione((v) => v + 1);
+  };
+
+  // Ritira la pubblicazione (Patrizio, 30/11/2026): i turni pubblicati del piano tornano in bozza, cosi'
+  // il piano si puo' poi togliere o rifare. Solo da oggi in poi: i giorni passati restano pubblicati,
+  // perche' su quelli valgono le timbrature. Ogni turno ritirato resta nel registro dei turni pubblicati
+  // tolti (424) e chi lo aveva riceve l'avviso che il turno e' tolto (466). Mese chiuso: lo blocca il database.
+  const ritiraPubblicazione = async (p: Piano) => {
+    const oggi = oggiRoma();
+    setLavoro(p.id);
+    try {
+      const pub = await supabase.from('shifts').select('id', { count: 'exact', head: true })
+        .eq('plan_id', p.id).eq('stato', 'pubblicato').gte('data', oggi);
+      if (pub.error) throw pub.error;
+      const n = pub.count ?? 0;
+      if (n === 0) {
+        toast({ type: 'info', message: 'Non ci sono turni pubblicati da oggi in poi da ritirare: quelli dei giorni passati restano, ci sono le timbrature.' });
+        return;
+      }
+      if (!(await conferma({
+        titolo: `Ritirare la pubblicazione di ${n} turni?`,
+        testo: <>I turni di «{p.nome}» da oggi in poi tornano in bozza: spariscono dall'app delle persone del negozio, che ricevono l'avviso che il turno è tolto. I giorni già passati restano pubblicati. Dopo potrai cambiarli e ripubblicarli, oppure togliere il piano e rifarlo.</>,
+        ok: 'Ritira la pubblicazione', pericolo: true,
+      }))) return;
+      const { error, count } = await supabase.from('shifts').update({ stato: 'bozza' }, { count: 'exact' })
+        .eq('plan_id', p.id).eq('stato', 'pubblicato').gte('data', oggi);
+      if (error) throw error;
+      toast({ type: 'success', message: `${count ?? n} turni tornati in bozza: il negozio non li vede più finché non ripubblichi.` });
+      setVersione((v) => v + 1);
+    } catch (e) {
+      toast({ type: 'error', message: e instanceof Error ? e.message : 'Pubblicazione non ritirata.' });
+    } finally {
+      setLavoro(null);
+    }
   };
 
   const pianoAperto = piani.find((p) => p.id === aperto) ?? null;
@@ -1428,6 +1461,7 @@ export default function PianiMensili({ companyId, outletId, nomeNegozio, dati, p
   const creaVarianti = async () => { for (const r of regoleMancanti) await creaPiano(r); };
   const creaVariantiSenza = async () => { for (const r of regoleMancantiSenza) await creaPiano(r, undefined, true); };
   const bozzeAperto = turniPiano.filter((t) => t.stato === 'bozza').length;
+  const pubblicatiDaOggi = turniPiano.filter((t) => t.stato === 'pubblicato' && t.data >= oggiRoma()).length;
 
   return (
     <div className="space-y-5">
@@ -1919,6 +1953,11 @@ export default function PianiMensili({ companyId, outletId, nomeNegozio, dati, p
             {puoScrivere && pianoAperto.stato === 'scelto' && !pianoAperto.simulazione && bozzeAperto > 0 && !chiuso && (
               <button type="button" onClick={() => pubblica(pianoAperto)} disabled={!!lavoro}
                 className="inline-flex items-center gap-1.5 text-sm px-3 py-2 rounded-lg bg-blue-600 text-white font-semibold hover:bg-blue-700 disabled:opacity-50"><Send size={14} /> Pubblica il mese ({bozzeAperto})</button>
+            )}
+            {puoScrivere && !pianoAperto.simulazione && pubblicatiDaOggi > 0 && !chiuso && (
+              <button type="button" onClick={() => ritiraPubblicazione(pianoAperto)} disabled={!!lavoro}
+                title="I turni pubblicati da oggi in poi tornano in bozza: il negozio non li vede più finché non ripubblichi"
+                className="inline-flex items-center gap-1.5 text-sm px-3 py-2 rounded-lg border border-red-300 bg-white text-red-700 font-semibold hover:bg-red-50 disabled:opacity-50"><Undo2 size={14} /> Ritira la pubblicazione ({pubblicatiDaOggi})</button>
             )}
           </div>
           <div className="flex flex-wrap gap-x-4 gap-y-1 px-4 py-2 text-[11px] text-slate-600 border-b border-slate-100">
