@@ -4,6 +4,10 @@ import {
   chiChiude,
   cognomiPerStampa,
   creaPdfOrario,
+  creaPdfOrari,
+  impaginaOrario,
+  OrarioScoperto,
+  scopertureOrario,
   dettaglioTurno,
   etichettaPausa,
   formattaOre,
@@ -143,7 +147,7 @@ describe('totaliPersona', () => {
   it('stampa i giorni dell\'altro mese senza cambiare il numero di pagine', () => {
     const ridotti = giorni.map((g, i) => ({ ...g, nelMese: i !== 0 }));
     const dati = { marchio: 'testo' as const, azienda: 'Prova', negozio: 'Negozio', giorni: ridotti, persone: [p], oggi: '2026-11-27' };
-    expect(creaPdfOrario(dati).getNumberOfPages()).toBe(1);
+    expect(impaginaOrario(dati).getNumberOfPages()).toBe(1);
   });
 });
 
@@ -204,7 +208,7 @@ describe('testoPiede', () => {
 
 describe('creaPdfOrario', () => {
   function controlla(dati: OrarioStampa, pagine: number): void {
-    const doc = creaPdfOrario(dati);
+    const doc = impaginaOrario(dati);
     expect(doc.getNumberOfPages()).toBe(pagine);
     expect(pagineOrario(dati)).toBe(pagine);
     const pdf = doc.output();
@@ -237,5 +241,35 @@ describe('creaPdfOrario', () => {
       }, { ruolo: 'vice', oreSettimana: null, assenze: { '2026-11-25': 'ferie' } }),
     ];
     controlla(orario(persone, giorni), 1);
+  });
+});
+
+// Il foglio non si stampa con il negozio scoperto (Patrizio, 30/11/2026).
+describe('negozio scoperto: il foglio non si crea', () => {
+  const coperto = persona('Rossi Anna', Object.fromEntries(SETTIMANA.map((d) => [d, [turno('10:00', '15:00', 0)]])));
+  const sera = persona('Bianchi Sara', Object.fromEntries(SETTIMANA.map((d) => [d, [turno('15:00', '20:00', 0)]])));
+  it('una settimana coperta si stampa', () => {
+    expect(scopertureOrario(orario([coperto, sera]))).toEqual([]);
+    expect(creaPdfOrario(orario([coperto, sera])).getNumberOfPages()).toBe(1);
+  });
+  it('un giorno aperto senza turni blocca la stampa', () => {
+    const senzaMer = persona('Bianchi Sara', Object.fromEntries(SETTIMANA.filter((d) => d !== '2026-11-25').map((d) => [d, [turno('15:00', '20:00', 0)]])));
+    const soloMattina = persona('Rossi Anna', Object.fromEntries(SETTIMANA.filter((d) => d !== '2026-11-25').map((d) => [d, [turno('10:00', '15:00', 0)]])));
+    const dati = orario([soloMattina, senzaMer]);
+    expect(scopertureOrario(dati)).toEqual(['mer 25/11 nessuno in turno (il negozio è aperto 10:00-20:00)']);
+    expect(() => creaPdfOrario(dati)).toThrow(OrarioScoperto);
+  });
+  it('dice le ore scoperte e se nessuno chiude', () => {
+    const corta = persona('Bianchi Sara', { ...sera.turni, '2026-11-25': [turno('15:00', '18:00', 0)] });
+    expect(scopertureOrario(orario([coperto, corta]))).toEqual(['mer 25/11 dalle 18 alle 20 senza nessuno (nessuno chiude)']);
+  });
+  it('non guarda i giorni chiusi, quelli dell\'altro mese e la chiusura di metà giornata', () => {
+    const giorni = SETTIMANA.map((d, i) => giorno(d, i === 0 ? { chiuso: true, apre: null, chiude: null } : i === 1 ? { nelMese: false } : i === 2 ? { chiusura: { dalle: '15:00', alle: '16:00' } } : {}));
+    const buco = persona('Bianchi Sara', { ...sera.turni, '2026-11-25': [turno('16:00', '20:00', 0)] });
+    const nessunLun = persona('Rossi Anna', { ...coperto.turni, '2026-11-23': [], '2026-11-24': [] });
+    expect(scopertureOrario(orario([nessunLun, buco], giorni))).toEqual([]);
+  });
+  it('vale anche per il mese intero', () => {
+    expect(() => creaPdfOrari([orario([coperto, sera]), orario([coperto])])).toThrow(/il negozio resta scoperto/);
   });
 });

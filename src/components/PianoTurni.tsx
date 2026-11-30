@@ -16,6 +16,7 @@ import { AlertTriangle, CheckCircle2, ChevronLeft, ChevronRight, Copy, Info, Mai
 import { almenoDuePersone, attesoDelleDate, fabbisognoDaTraffico, tettoDelLunedi, type StoricoTraffico } from '../lib/pianoMensile';
 import EditorTurno from './EditorTurno';
 import TurniPubblicatiTolti from './TurniPubblicatiTolti';
+import RegistroTurni from './RegistroTurni';
 import { giornoDiPubblicazione, riallineaStraordinariForti } from '../lib/straordinariDb';
 import SpostaTurnoModal from './SpostaTurnoModal';
 import { applicaServizi, testoServizi } from '../lib/serviziNegozio';
@@ -36,7 +37,7 @@ import { caricaGiorniLiberi, salvaGiorniLiberiDiSistema, impostaGiornoLibero, ca
 import { cosaMancaAllaGuida, etichettaRuoloGuida, ruoloGuida } from '../lib/guidaNegozio';
 import { getCurrentTenant } from '../lib/tenants';
 import { fasceDelle, fasciaIl, type Accordo } from '../lib/accordiOrario';
-import { avvisiMossa as avvisiDellaMossa, esitoMossa, mossePossibili, type ContestoSpostamenti, type MossaTurno } from '../lib/spostaTurni';
+import { avvisiMossa as avvisiDellaMossa, bloccoMossa, esitoMossa, mossePossibili, type ContestoSpostamenti, type MossaTurno } from '../lib/spostaTurni';
 import { eseguiMossaSuShifts } from '../lib/spostaTurniDb';
 import { caricaTrasferte, copertureVerso, oreTrasferta, type Trasferta } from '../lib/trasferte';
 import {
@@ -451,7 +452,8 @@ export default function PianoTurni({ companyId, outletId, nomeNegozio, dati, puo
         negozio: nomeNegozio,
         giorni: settimana.map((d) => {
           const g = giorni.find((x) => x.data === d);
-          return { data: d, nelMese: date.includes(d), chiuso: g ? g.chiuso : false, apre: g && !g.chiuso ? orarioDi(g.apreVendita ?? g.apre) : null, primoIngresso: g && !g.chiuso && g.pulizie ? orarioDi(g.apre) : null, chiude: g && !g.chiuso ? orarioDi(g.chiude) : null, evento: g?.evento ?? null };
+          return { data: d, nelMese: date.includes(d), chiuso: g ? g.chiuso : false, apre: g && !g.chiuso ? orarioDi(g.apreVendita ?? g.apre) : null, primoIngresso: g && !g.chiuso && g.pulizie ? orarioDi(g.apre) : null, chiude: g && !g.chiuso ? orarioDi(g.chiude) : null, evento: g?.evento ?? null,
+            chiusura: g && !g.chiuso && g.chiusura ? { dalle: orarioDi(g.chiusura.dalle), alle: orarioDi(g.chiusura.alle) } : null };
         }),
         persone: visibili.map((p) => ({
           nome: nomePersona(p.scheda),
@@ -479,7 +481,7 @@ export default function PianoTurni({ companyId, outletId, nomeNegozio, dati, puo
       const dati0 = foglioSettimana();
       creaPdfOrario(dati0).save(nomeFileOrario(dati0));
     } catch (e) {
-      toast({ type: 'error', message: `PDF non creato: ${e instanceof Error ? e.message : 'errore'}` });
+      toast({ type: 'error', duration: 15000, message: `PDF non creato: ${e instanceof Error ? e.message : 'errore'}` });
     } finally {
       setLavoro(false);
     }
@@ -504,6 +506,21 @@ export default function PianoTurni({ companyId, outletId, nomeNegozio, dati, puo
       if (!delMese.length) { toast({ type: 'info', message: `Nessun turno salvato per ${NOMI_MESE_LUNGHI[Number(mese.slice(5, 7))]}: prepara prima il mese.` }); return null; }
       const orarioDi = (m: number) => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
       const tipo = new Map(giorni.map((g) => [g.giorno, g]));
+      // L'orario vero di ogni giorno del mese (30/11/2026): giorni chiusi e orari diversi del calendario,
+      // eventi e data di apertura. Prima valeva la settimana a video, e il 25/12 risultava aperto.
+      const dateDelMese: string[] = [];
+      for (let d = primo; d <= ultimoDelMese; d = aggiungiGiorni(d, 1)) dateDelMese.push(d);
+      const [oM, sM, evM] = await Promise.all([
+        supabase.from('outlet_opening_hours').select('*').eq('outlet_id', outletId),
+        supabase.from('outlet_special_days').select('*').eq('outlet_id', outletId).gte('data', primo).lte('data', ultimoDelMese),
+        caricaEventi(companyId, primo, ultimoDelMese),
+      ]);
+      if (oM.error || sM.error) throw new Error(`orari del negozio non letti (${(oM.error ?? sM.error)?.message ?? 'errore'})`);
+      const giorniMese = costruisciGiorni(dateDelMese,
+        (oM.data as Parameters<typeof costruisciGiorni>[1]) ?? [], [],
+        (sM.data as Parameters<typeof costruisciGiorni>[3]) ?? [],
+        eventiDelNegozio(evM.righe.map(eventoDaRiga) as EventoNegozio[], outletId),
+        dati.negozi.find((n) => n.id === outletId)?.opening_date ?? null, opzioniGiorni(regole));
       const visibili = persone.filter((p) => delMese.some((t) => t.employee_id === p.scheda.id) || p.perGiorno.some((pg) => pg.outletId === outletId && pg.stato === 'in_servizio'));
       // I giorni dell'altro mese della prima e dell'ultima settimana: i turni che valgono (turniCheValgono),
       // in qualunque negozio, come nel piano settimanale e nel conto delle ore.
@@ -527,8 +544,13 @@ export default function PianoTurni({ companyId, outletId, nomeNegozio, dati, puo
         fogli.push({
           ...base,
           giorni: sett.map((d, i) => {
+            // pulizie dalla settimana a video (o dallo stesso giorno della settimana); apertura e chiusura dal calendario del mese
             const g = giorni.find((x) => x.data === d) ?? tipo.get(i + 1);
-            return { data: d, nelMese: dentro.includes(d), chiuso: g ? g.chiuso : false, apre: g && !g.chiuso ? orarioDi(g.apreVendita ?? g.apre) : null, primoIngresso: g && !g.chiuso && g.pulizie ? orarioDi(g.apre) : null, chiude: g && !g.chiuso ? orarioDi(g.chiude) : null, evento: giorni.find((x) => x.data === d)?.evento ?? null };
+            const gm = giorniMese.find((x) => x.data === d);
+            if (!gm) return { data: d, nelMese: false, chiuso: g ? g.chiuso : false, apre: g && !g.chiuso ? orarioDi(g.apreVendita ?? g.apre) : null, chiude: g && !g.chiuso ? orarioDi(g.chiude) : null, evento: null };
+            const pul = g && !g.chiuso && g.pulizie && !gm.chiuso ? g.pulizie : null;
+            return { data: d, nelMese: dentro.includes(d), chiuso: gm.chiuso, apre: gm.chiuso ? null : orarioDi(gm.apre), primoIngresso: pul ? orarioDi(pul.dalle) : null, chiude: gm.chiuso ? null : orarioDi(gm.chiude), evento: gm.evento ?? null,
+              chiusura: !gm.chiuso && gm.chiusura ? { dalle: orarioDi(gm.chiusura.dalle), alle: orarioDi(gm.chiusura.alle) } : null };
           }),
           persone: visibili.map((p) => ({
             nome: nomePersona(p.scheda),
@@ -552,7 +574,7 @@ export default function PianoTurni({ companyId, outletId, nomeNegozio, dati, puo
       const pdf = await pdfDelMese();
       if (pdf) pdf.doc.save(pdf.nome);
     } catch (e) {
-      toast({ type: 'error', message: `PDF non creato: ${e instanceof Error ? e.message : 'errore'}` });
+      toast({ type: 'error', duration: 15000, message: `PDF non creato: ${e instanceof Error ? e.message : 'errore'}` });
     } finally {
       setLavoro(false);
     }
@@ -591,7 +613,7 @@ export default function PianoTurni({ companyId, outletId, nomeNegozio, dati, puo
       window.open(url, canale === 'mail' ? '_self' : '_blank', 'noopener');
       toast({ type: 'info', duration: 10000, message: `Ho scaricato «${nome}»: allegalo ${canale === 'mail' ? 'alla mail' : 'alla chat di WhatsApp'} che si è aperta.` });
     } catch (e) {
-      if ((e as { name?: string })?.name !== 'AbortError') toast({ type: 'error', message: `Condivisione non riuscita: ${e instanceof Error ? e.message : 'errore'}` });
+      if ((e as { name?: string })?.name !== 'AbortError') toast({ type: 'error', duration: 15000, message: `Condivisione non riuscita: ${e instanceof Error ? e.message : 'errore'}` });
     } finally {
       setLavoro(false);
     }
@@ -810,6 +832,9 @@ export default function PianoTurni({ companyId, outletId, nomeNegozio, dati, puo
     settimanaDi: () => date,
   };
   const eseguiMossa = async (m: MossaTurno, t: TurnoDb, versoId: string, versoData: string, ore?: { inizio: string; fine: string; pausa_minuti: number }): Promise<string | null> => {
+    // il negozio scoperto blocca (Patrizio, 30/11/2026)
+    const blocco = bloccoMossa(contestoMosse, m, t, versoId, versoData, ore);
+    if (blocco) { toast({ type: 'error', duration: 15000, message: blocco }); return null; }
     try {
       await eseguiMossaSuShifts({ companyId, outletId, planDi: (d) => pianiScelti.get(d.slice(0, 7)) ?? null, turni: attivi, mossa: m, turno: t, versoId, versoData, ore });
       return esitoMossa(contestoMosse, m, t, versoId, versoData);
@@ -925,6 +950,7 @@ export default function PianoTurni({ companyId, outletId, nomeNegozio, dati, puo
         </div>
       )}
       <TurniPubblicatiTolti companyId={companyId} outletId={outletId} dal={date[0]} al={ultimo} nomeDi={nomeDi} aggiorna={turni} />
+      <RegistroTurni companyId={companyId} outletId={outletId} dal={date[0]} al={ultimo} nomeDi={nomeDi} aggiorna={turni} titolo="Registro delle modifiche ai turni di questa settimana" />
       {passo === 3 && (
         <section aria-label="Pubblica e invia" className="rounded-xl border-2 border-blue-300 bg-blue-50 p-4 text-sm text-blue-950">
           <h3 className="font-semibold text-base">Pubblica e invia</h3>
@@ -1142,6 +1168,7 @@ export default function PianoTurni({ companyId, outletId, nomeNegozio, dati, puo
           nome={nomePersona(dati.schede.find((s) => s.id === editor.employeeId) ?? { nome: '', cognome: '' })}
           apre={giorni.find((g) => g.data === editor.data)!.apre} chiude={giorni.find((g) => g.data === editor.data)!.chiude}
           chiusura={giorni.find((g) => g.data === editor.data)!.chiusura}
+          turniGiorno={[...attivi.filter((x) => x.data === editor.data), ...contestoMosse.coperture.filter((x) => x.data === editor.data).map((x, i) => ({ ...x, id: `copertura-${i}` }))]}
           regole={regole} conMotivo={haMotivo} conAMano={ha408} giornoForte={!!regole.giorniPieni && giornoPieno(giorni.find((g) => g.data === editor.data)!)}
           passaggio={editor.turno ? (() => {
             const t = editor.turno!;

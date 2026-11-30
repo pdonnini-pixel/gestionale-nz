@@ -13,7 +13,7 @@ import { NOMI_GIORNO_BREVI, hhmm, minuti, oreLavorate, pausaDelTurno, pausaMinim
 import { MOTIVI_STRAORDINARIO } from '../lib/ottimizzaTurni';
 import { oreGiornata } from '../lib/pianoMensile';
 import { oreTrasferta, type Trasferta } from '../lib/trasferte';
-import { mossePossibili, type MossaTurno } from '../lib/spostaTurni';
+import { bloccoNegozioScoperto, mossePossibili, type MossaTurno, type TurnoSemplice } from '../lib/spostaTurni';
 
 export type TurnoModificabile = {
   id: string; inizio: string; fine: string; pausa_minuti: number;
@@ -69,8 +69,13 @@ export type PassaggioTurno = {
 };
 
 export default function EditorTurno({
-  companyId, outletId, employeeId, data, turno, planId, nome, apre, chiude, chiusura, regole, conto, ferie, trasferta, passaggio, riposo, conMotivo, conAMano, giornoForte, onClose, onSalvato,
+  companyId, outletId, employeeId, data, turno, planId, nome, apre, chiude, chiusura, regole, conto, ferie, trasferta, passaggio, riposo, conMotivo, conAMano, giornoForte, turniGiorno, onClose, onSalvato,
 }: {
+  /**
+   * I turni che valgono quel giorno nel negozio (questo compreso, con il suo id) e chi lo copre in
+   * trasferta: servono al blocco sul negozio scoperto (Patrizio, 30/11/2026). Senza, niente blocco.
+   */
+  turniGiorno?: (TurnoSemplice & { id: string })[];
   /** la colonna del motivo dello straordinario c'e' (migration 399) */
   conMotivo?: boolean;
   /** la colonna «straordinario scritto a mano» c'e' (migration 408): dove manca non si scrive e non si spiega */
@@ -88,6 +93,14 @@ export default function EditorTurno({
   onClose: () => void; onSalvato: (messaggio?: string, cosa?: { ferie?: boolean; senzaRicalcoloStraordinari?: boolean }) => void | Promise<void>;
 }) {
   const { toast } = useToast();
+  // Il negozio scoperto blocca (Patrizio, 30/11/2026): la frase resta nella finestra finche' non si cambia l'orario.
+  const [bloccato, setBloccato] = useState<string | null>(null);
+  const scoperto = (dopo: (TurnoSemplice & { id: string })[]) => {
+    if (!turniGiorno) return null;
+    const msg = bloccoNegozioScoperto(turniGiorno, dopo, [data], () => ({ apre, chiude, chiuso: false, ...(chiusura ? { chiusura } : {}) }));
+    if (msg) { setBloccato(msg); toast({ type: 'error', duration: 15000, message: msg }); }
+    return msg;
+  };
   const hh = (m: number) => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
   const [inizio, setInizio] = useState(turno?.inizio ?? hh(apre));
   const [fine, setFine] = useState(turno?.fine ?? hh(Math.min(chiude, apre + regole.turnoMaxOre * 60 + pausaPer(regole.turnoMaxOre * 60, regole))));
@@ -101,7 +114,7 @@ export default function EditorTurno({
   const pausaAMano = useRef(false);
   const scriviOrario = (i: string, f: string, allunga: boolean) => {
     if (allunga && `${i}|${f}` === ultimoOrario.current) return;
-    setInizio(i); setFine(f);
+    setInizio(i); setFine(f); setBloccato(null);
     if (!i || !f || f <= i) return;
     // Il turno attraversa la chiusura di meta' giornata (446): la pausa e' la chiusura, l'orario resta quello scritto.
     if (chiusura && sovrapposizioneChiusura({ chiusura }, minuti(i), minuti(f)) > 0) {
@@ -186,6 +199,8 @@ export default function EditorTurno({
       const g = presenzaGiusta(minuti(inizio), minuti(fine), regole, apre, chiude);
       [i, f, p] = [hhmm(g.inizio), hhmm(g.fine), Math.max(pausaAMano.current ? pausa : 0, g.pausa)];
     }
+    // accorciare un turno non deve lasciare il negozio vuoto; un turno nuovo aggiunge e basta
+    if (turno && turniGiorno && scoperto(turniGiorno.map((x) => (x.id === turno.id ? { ...x, inizio: i, fine: f } : x)))) { setSalvo(false); return; }
     const motivoScritto = scelta === 'sistema' ? 'giorno_forte' : motivoStraord;
     // «nessuno» diventa una decisione a mano solo se l'ha scelto chi apre la finestra
     const aManoNuovo = scelta === 'mano' ? oreStraord > 0 : scelta === 'nessuno' ? straordToccato : false;
@@ -214,6 +229,7 @@ export default function EditorTurno({
   };
   const togli = async () => {
     if (!turno) return;
+    if (turniGiorno && scoperto(turniGiorno.filter((x) => x.id !== turno.id))) return;
     setSalvo(true);
     const error = await togliTurno('Tolto a mano');
     if (error) { setSalvo(false); toast({ type: 'error', message: error.message }); return; }
@@ -227,6 +243,7 @@ export default function EditorTurno({
   // giorno, se c'e', si toglie e le sue ore tornano da assegnare.
   const segnaRiposo = async () => {
     if (!planId) return;
+    if (turno && turniGiorno && scoperto(turniGiorno.filter((x) => x.id !== turno.id))) return;
     setSalvo(true);
     // prima il riposo, poi il turno: se qualcosa si ferma la persona non resta senza turno e senza riposo
     const { error: e1 } = await supabase.from('shift_plan_weekend_off')
@@ -257,6 +274,8 @@ export default function EditorTurno({
     const oreF = tipo === 'giornata' ? giornata : tipo === 'mezza_giornata' ? Math.round(giornata / 2 * 100) / 100
       : Math.round(Number(orePermesso.replace(',', '.')) * 2) / 2;
     if (!(oreF > 0)) { toast({ type: 'error', message: 'Scrivi le ore del permesso.' }); return; }
+    // la giornata di ferie toglie il turno: si controlla prima di scrivere la richiesta
+    if (tipo === 'giornata' && turno && turniGiorno && scoperto(turniGiorno.filter((x) => x.id !== turno.id))) return;
     setSalvo(true);
     try {
       const { data: u } = await supabase.auth.getUser();
@@ -313,6 +332,8 @@ export default function EditorTurno({
     if (errore) return;
     const altro = destinazione === 'altro';
     if (!destinazione || (altro && !luogo.trim())) { toast({ type: 'error', message: 'Scegli dove va: un negozio oppure scrivi il luogo.' }); return; }
+    // la trasferta toglie il turno di questo negozio: si controlla prima di scriverla
+    if (turno && turniGiorno && scoperto(turniGiorno.filter((x) => x.id !== turno.id))) return;
     setSalvo(true);
     try {
       const { error } = await supabase.from('employee_trasferte').insert([{
@@ -441,6 +462,7 @@ export default function EditorTurno({
             <p className="mt-1 text-xs text-amber-800">La regola vuole almeno {pausaMinima} minuti per questo orario: conto quelli.</p>
           )}
           {allungato && !errore && <p className="mt-2 text-sm text-blue-800 bg-blue-50 border border-blue-200 rounded-lg px-3 py-2">{allungato}</p>}
+          {bloccato && <p role="alert" className="mt-2 text-sm font-semibold text-red-800 bg-red-50 border border-red-300 rounded-lg px-3 py-2">{bloccato}</p>}
         </div>
 
         {/* 2. Straordinario, con il conto della settimana */}

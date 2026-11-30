@@ -28,8 +28,9 @@ import { Modal } from './ui/Modal';
 import { personaAllaData, nomePersona, oggiRoma } from '../lib/organico';
 import { caricaDisponibilita, caricaGiorniFerie, caricaStoricoNegozio, puoLavorareIl, MESI_STORICO_PROPRIO, type DatiOrganico } from '../lib/organicoDati';
 import { fasceDelle, fasciaIl, testoAccordo, type Accordo } from '../lib/accordiOrario';
-import { avvisiMossa as avvisiDellaMossa, esitoMossa, giornoEsteso, mossePossibili, type ContestoSpostamenti, type MossaTurno } from '../lib/spostaTurni';
+import { avvisiMossa as avvisiDellaMossa, bloccoMossa, esitoMossa, giornoEsteso, mezzeVuote, mossePossibili, type ContestoSpostamenti, type MossaTurno } from '../lib/spostaTurni';
 import { eseguiMossaSuShifts } from '../lib/spostaTurniDb';
+import RegistroTurni from './RegistroTurni';
 import SpostaTurnoModal from './SpostaTurnoModal';
 import { caricaTrasferte, copertureVerso, doveTrasferta, orePerData, oreTrasferta, type Trasferta } from '../lib/trasferte';
 import {
@@ -903,9 +904,20 @@ export default function PianiMensili({ companyId, outletId, nomeNegozio, dati, p
     coperture: trasferte.filter((x) => x.copreDestinazione && x.destinazioneOutletId === outletId).map((x) => ({ employee_id: x.employeeId, data: x.data, inizio: x.inizio, fine: x.fine })),
     settimanaDi: (d) => giorniDellaSettimana(lunediDi(d)),
   };
+  // Le ore con il negozio vuoto del piano aperto si contano dai turni di adesso (30/11/2026): il riepilogo
+  // le scrive alla creazione e dopo una modifica a mano restava «0» anche con il negozio scoperto.
+  const vuoteAperto = aperto && turniPiano.length
+    ? dateMese.reduce((a, d) => {
+      const g = giorniApertura.get(d);
+      return !g || g.chiuso ? a : a + mezzeVuote([...turniPiano, ...contestoMosse.coperture], d, g).length / 2;
+    }, 0)
+    : null;
   const avvisiMossa = (m: MossaTurno, t: TurnoDb, versoId: string, versoData: string, ore?: { inizio: string; fine: string }) =>
     avvisiDellaMossa(contestoMosse, m, t, versoId, versoData, ore);
   const eseguiMossa = async (m: MossaTurno, t: TurnoDb, versoId: string, versoData: string, ore?: { inizio: string; fine: string; pausa_minuti: number }): Promise<string | null> => {
+    // il negozio scoperto blocca (Patrizio, 30/11/2026)
+    const blocco = bloccoMossa(contestoMosse, m, t, versoId, versoData, ore);
+    if (blocco) { toast({ type: 'error', duration: 15000, message: blocco }); return null; }
     try {
       await eseguiMossaSuShifts({ companyId, outletId, planDi: () => pianoAperto?.id ?? null, turni: turniPiano, mossa: m, turno: t, versoId, versoData, ore });
       return esitoMossa(contestoMosse, m, t, versoId, versoData);
@@ -1570,7 +1582,7 @@ export default function PianiMensili({ companyId, outletId, nomeNegozio, dati, p
               const scoperte = p.riepilogo.oreScoperte ?? 0;
               const delGruppo = gr.lista.filter((x) => !x.simulazione);
               const migliore = !p.simulazione && delGruppo.length > 1 && consigliataDi(delGruppo)?.id === p.id;
-              const vuote = p.riepilogo.oreVuote ?? 0;
+              const vuote = p.id === aperto && vuoteAperto != null ? vuoteAperto : (p.riepilogo.oreVuote ?? 0);
               const selezionato = aperto === p.id;
               return (
                 <div key={p.id} role="button" tabIndex={0} onClick={() => setAperto(p.id)} onKeyDown={(e) => { if (e.key === 'Enter') setAperto(p.id); }}
@@ -2220,6 +2232,12 @@ export default function PianiMensili({ companyId, outletId, nomeNegozio, dati, p
             );
           })()}
           <p className="px-4 py-2 text-xs text-slate-500">Il dettaglio della settimana, con la durata delle pause e la copertura ora per ora, è nel «Piano settimanale»: per i mesi con un piano scelto mostra i turni di quel piano.</p>
+          {!pianoAperto.simulazione && (
+            <div className="px-4 pb-3">
+              <RegistroTurni companyId={companyId} outletId={outletId} dal={dateMese[0]} al={dateMese[dateMese.length - 1]}
+                nomeDi={nomeDi} aggiorna={turniPiano} titolo="Registro delle modifiche ai turni del mese" />
+            </div>
+          )}
         </section>
       )}
       {dove && (
@@ -2318,7 +2336,9 @@ export default function PianiMensili({ companyId, outletId, nomeNegozio, dati, p
             companyId={companyId} outletId={outletId} employeeId={editorMese.employeeId} data={editorMese.data} turno={editorMese.turno}
             planId={pianoAperto.id}
             nome={nomePersona(dati.schede.find((x) => x.id === editorMese.employeeId) ?? { nome: '', cognome: '' })}
-            apre={g?.apre ?? 600} chiude={g?.chiude ?? 1200} chiusura={g?.chiusura} regole={regolePiano} conAMano={ha408} conMotivo={ha408} giornoForte={giorniForti.has(editorMese.data)}
+            apre={g?.apre ?? 600} chiude={g?.chiude ?? 1200} chiusura={g?.chiusura}
+            turniGiorno={g && !g.chiuso ? [...turniPiano.filter((x) => x.data === editorMese.data), ...contestoMosse.coperture.filter((x) => x.data === editorMese.data).map((x, i) => ({ ...x, id: `copertura-${i}` }))] : undefined}
+            regole={regolePiano} conAMano={ha408} conMotivo={ha408} giornoForte={giorniForti.has(editorMese.data)}
             conto={(() => {
               const lun = lunediDi(editorMese.data);
               const giorniSett = giorniDellaSettimana(lun).filter((d) => d.startsWith(mese));

@@ -39,7 +39,7 @@ export default function SpostaTurnoModal({ turno, versoId, versoData, arrivo, no
             </div>
           );
         })}
-        <p className="text-xs text-slate-500">I turni toccati diventano «messi a mano»: il ricalcolo non li cambia. Gli avvisi non bloccano: decidi tu.</p>
+        <p className="text-xs text-slate-500">I turni toccati diventano «messi a mano»: il ricalcolo non li cambia. Gli avvisi non bloccano: decidi tu. Solo il negozio scoperto blocca: se una mezz'ora di apertura resterebbe senza nessuno, il turno non si sposta.</p>
         <div className="flex justify-end"><button type="button" onClick={onClose} className="min-h-[38px] px-4 rounded-lg border border-slate-300 text-sm">Annulla</button></div>
       </div>
     </Modal>

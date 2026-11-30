@@ -1,7 +1,8 @@
 // Spostare, scambiare e affiancare i turni dal calendario (Patrizio, 29/10/2026).
 // Qui i controlli: cosa succede alla persona che riceve il turno e al giorno
-// da cui parte. Non bloccano (un turno messo a mano resta libero): si mostrano
-// prima di confermare.
+// da cui parte. Gli avvisi non bloccano (un turno messo a mano resta libero): si
+// mostrano prima di confermare. Il negozio scoperto invece blocca (Patrizio,
+// 30/11/2026): vedi `bloccoNegozioScoperto`.
 
 import { minuti } from './turni';
 
@@ -67,6 +68,57 @@ export function avvisiPerIlGiorno(turni: TurnoSemplice[], data: string, apre: nu
   return out;
 }
 
+/** L'orario di un giorno per i controlli di copertura, in minuti. */
+export type AperturaGiorno = { apre: number; chiude: number; chiuso: boolean; chiusura?: { dalle: number; alle: number } };
+
+/**
+ * Le mezz'ore di apertura senza nessuno in turno (minuto d'inizio di ognuna). La chiusura di meta'
+ * giornata (446) non chiede nessuno e si salta.
+ */
+export function mezzeVuote(turni: TurnoSemplice[], data: string, g: Pick<AperturaGiorno, 'apre' | 'chiude' | 'chiusura'>): number[] {
+  const delGiorno = turni.filter((t) => t.data === data);
+  const out: number[] = [];
+  for (let m = g.apre; m < g.chiude; m += 30) {
+    if (g.chiusura && m >= g.chiusura.dalle && m < g.chiusura.alle) continue;
+    if (!delGiorno.some((t) => minuti(t.inizio) <= m && minuti(t.fine) > m)) out.push(m);
+  }
+  return out;
+}
+
+const orarioCorto = (x: number) => `${Math.floor(x / 60)}${x % 60 ? `:${String(x % 60).padStart(2, '0')}` : ''}`;
+
+/**
+ * Il blocco sul negozio scoperto (Patrizio, 30/11/2026: «preferisco un blocco»). Nato da Roma Soratte,
+ * mercoledi' 9/12/2026: togliendo a mano il turno di chiusura il negozio restava vuoto dalle 18 alle 20
+ * e niente lo fermava. Una modifica a mano (togliere, accorciare, spostare, scambiare, sostituire un
+ * turno, segnare un riposo) non si salva se lascia senza nessuno una mezz'ora di apertura che prima era
+ * coperta. Le mezz'ore gia' scoperte prima non bloccano, cosi' un giorno gia' scoperto si puo' sistemare
+ * a passi. Restituisce la frase da mostrare, oppure null se la modifica va bene.
+ */
+export function bloccoNegozioScoperto(
+  prima: TurnoSemplice[], dopo: TurnoSemplice[], date: string[], apertura: (data: string) => AperturaGiorno | undefined,
+): string | null {
+  const parti: string[] = [];
+  for (const d of [...new Set(date)]) {
+    const g = apertura(d);
+    if (!g || g.chiuso || g.chiude <= g.apre) continue;
+    const gia = new Set(mezzeVuote(prima, d, g));
+    const nuove = mezzeVuote(dopo, d, g).filter((m) => !gia.has(m));
+    if (!nuove.length) continue;
+    const fasce: string[] = [];
+    for (let i = 0; i < nuove.length; i++) {
+      let j = i;
+      while (j + 1 < nuove.length && nuove[j + 1] === nuove[j] + 30) j++;
+      fasce.push(`dalle ${orarioCorto(nuove[i])} alle ${orarioCorto(nuove[j] + 30)}`);
+      i = j;
+    }
+    const chi = [nuove[0] === g.apre ? 'nessuno apre' : '', nuove[nuove.length - 1] + 30 >= g.chiude ? 'nessuno chiude' : ''].filter(Boolean);
+    parti.push(`${giornoEsteso(d)} ${fasce.join(' e ')} il negozio resterebbe senza nessuno${chi.length ? ` (${chi.join(', ')})` : ''}.`);
+  }
+  if (!parti.length) return null;
+  return `Modifica non salvata: ${parti.join(' ')} Prima metti o allunga il turno di una collega, poi togli o accorcia questo.`;
+}
+
 /** La lista dei turni dopo la mossa, per i controlli (non scrive niente). */
 export function dopoLaMossa<T extends TurnoSemplice & { id: string }>(
   turni: T[], mossa: MossaTurno, turno: T, versoId: string, versoData: string, ore?: { inizio: string; fine: string },
@@ -95,7 +147,7 @@ export interface ContestoSpostamenti {
   fascia: (id: string, data: string) => { dalle: number; alle: number } | null;
   giorniMax: number;
   /** apertura del giorno in minuti; undefined o chiuso = niente controllo di copertura */
-  apertura: (data: string) => { apre: number; chiude: number; chiuso: boolean } | undefined;
+  apertura: (data: string) => AperturaGiorno | undefined;
   /** chi copre il negozio senza essere nei turni (trasferte verso questo negozio) */
   coperture: TurnoSemplice[];
   /** lunedi' della settimana di una data e i suoi sette giorni */
@@ -127,6 +179,12 @@ export function avvisiMossa(c: ContestoSpostamenti, m: MossaTurno, t: TurnoRiga,
     if (g && !g.chiuso) out.push(...avvisiPerIlGiorno([...dopo, ...c.coperture], d, g.apre, g.chiude, giornoEsteso(d)));
   }
   return out;
+}
+
+/** Il blocco sul negozio scoperto per una mossa: i giorni di partenza e di arrivo (vedi `bloccoNegozioScoperto`). */
+export function bloccoMossa(c: Pick<ContestoSpostamenti, 'turni' | 'apertura' | 'coperture'>, m: MossaTurno, t: TurnoRiga, versoId: string, versoData: string, ore?: { inizio: string; fine: string }): string | null {
+  const dopo = dopoLaMossa(c.turni, m, t, versoId, versoData, ore);
+  return bloccoNegozioScoperto([...c.turni, ...c.coperture], [...dopo, ...c.coperture], [t.data, versoData], c.apertura);
 }
 
 /** Cosa scrivere su `shifts` per eseguire la mossa (i turni toccati diventano «a mano»). */
