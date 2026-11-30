@@ -83,6 +83,28 @@ describe('il lunedì fisso', () => {
     const domenica = derogheSettimana({ giorni: [dom], persone, regole: R, turni: [t('anna', dom.data, '10:00', '19:30'), t('bea', dom.data, '11:00', '20:00')] });
     expect(domenica.map((d) => d.regola)).not.toContain('turno_lungo');
   });
+
+  it('sabato e domenica fino a 9 ore e mezza lavorate + 30\' (Patrizio, 30/11/2026), oltre è deroga', () => {
+    const dom = giorno('2026-12-13', { giorno: 7, apre: 540, chiude: 1260, fabbisogno: new Array(24).fill(1) });
+    const persone = ['anna', 'bea'].map((id) => ({ ...persona(id, 40), nome: id }));
+    const t = (employeeId: string, inizio: string, fine: string): Turno => ({ employeeId, data: dom.data, inizio, fine, pausaMinuti: 30 });
+    const dieci = derogheSettimana({ giorni: [dom], persone, regole: R, turni: [t('anna', '10:00', '20:00'), t('bea', '11:00', '21:00')] });
+    expect(dieci.map((d) => d.regola)).not.toContain('turno_lungo');
+    const oltre = derogheSettimana({ giorni: [dom], persone, regole: R, turni: [t('anna', '09:30', '20:00'), t('bea', '11:00', '21:00')] });
+    expect(oltre.filter((d) => d.regola === 'turno_lungo').map((d) => d.employeeId)).toEqual(['anna']);
+  });
+
+  it('la proposta del sabato arriva fino a 10 ore di presenza, quella del feriale resta a 8 e mezza', () => {
+    const sab = giorno('2026-12-12', { giorno: 6, fabbisogno: new Array(20).fill(2) });
+    const mer = giorno('2026-12-09', { giorno: 3, fabbisogno: new Array(20).fill(2) });
+    const tt = (employeeId: string, data: string, inizio: string, fine: string): Turno => ({ employeeId, data, inizio, fine, pausaMinuti: 0 });
+    const esce = ottimizzaSettimana([mer, sab], [tt('anna', mer.data, '10:00', '14:00'), tt('bea', mer.data, '14:00', '20:00'), tt('anna', sab.data, '10:00', '14:00'), tt('bea', sab.data, '14:00', '20:00')],
+      [persona('anna', 40), persona('bea', 40)], R, { giri: 3000 });
+    const presenza = (x: Turno) => (Number(x.fine.slice(0, 2)) * 60 + Number(x.fine.slice(3)) - Number(x.inizio.slice(0, 2)) * 60 - Number(x.inizio.slice(3))) / 60;
+    expect(Math.max(...esce.filter((x) => x.data === sab.data).map(presenza))).toBeGreaterThan(8.5);
+    expect(esce.filter((x) => x.data === sab.data).every((x) => oreLavorate(x) <= 9.5 + 1e-9)).toBe(true);
+    expect(esce.filter((x) => x.data === mer.data).every((x) => oreLavorate(x) <= 8 + 1e-9)).toBe(true);
+  });
 });
 
 describe('niente 7 ore e mezza pagate nei feriali', () => {

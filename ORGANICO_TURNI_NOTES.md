@@ -1656,3 +1656,33 @@ negozio per lui sono coperte; la pagina invece confronta senza arrotondare.
 - Misura sui turni salvati di Barberino, settimana 14-20/12/2026, con il traffico vero: domenica 20/12
   da 0,46 a 0 ore sotto MODA, Elisa 13-17 → 12-17, Silvia 16-20 → 15-20; gli altri giorni invariati.
   I piani già salvati cambiano solo rifacendo il piano («Ricalcola il mese») o la proposta della settimana.
+
+## Sabato e domenica a 9 ore e mezza, quando lavora ognuno (30/11/2026)
+
+Patrizio, 30/11/2026: «riporta i turni il sabato e la domenica a massimo 10 ore di cui 9,5
+lavorate e conteggiate e 30 minuti di riposo».
+
+- **Turno massimo nei giorni speciali**: 9 ore e mezza lavorate e pagate + 30' di pausa, 10 ore di
+  presenza (`TURNO_MAX_SPECIALI_ORE = 9.5` in `lunediFisso.ts`; prima 10 ore lavorate). Oltre è la
+  deroga `turno_lungo`.
+- **La proposta del sabato e della domenica** arriva fino a lì (`TURNO_MAX_WEEKEND_ORE`,
+  `presenzaMassima(giornata, data)` in `ottimizzaTurni.ts`); feriali, festivi ed eventi
+  infrasettimanali restano entro il turno massimo del negozio (8 + 30'). Le mosse dell'ottimizzatore
+  allungano un turno fino alla presenza massima del giorno; i passi prima (proposta, ritocchi,
+  `allungaVersoModa`) restano a 8 ore. **Non rimisurato sui negozi veri prima del merge**: il primo
+  «Ricalcola il mese» di dicembre lo mostra.
+
+«Poter dire dipendente per dipendente quando lavora e se lavora anche festivi e giorni speciali»
+(esempio vero: Daria Pampaloni, Barberino, solo mercoledì, venerdì, sabato, domenica e festivi).
+
+- `employee_availability.festivi` e `.giorni_speciali` (migration 487, false di default): accese, la
+  persona lavora anche nei festivi o negli eventi e giorni speciali del negozio fuori dai suoi giorni.
+  `puoLavorareIl(accordi, id, data, speciale)`: `speciale` dice se la data è evento o giorno speciale
+  del calendario (`GiornoPiano.evento` o `.speciale`).
+- Si cambiano nella scheda dipendente (riquadro «Disponibilità per i turni») e in «Persone e riposi»,
+  colonna «Quando lavora» (`RiposiNegozio.tsx`); scrive solo chi è HR (RLS `organico_e_hr`). Fasce, nota
+  e date di validità restano quelle della scheda.
+- Il modulo dei riposi per persona era in «Regole e orari» (scheda 5) e in «Persone e riposi»: ora sta
+  solo nel secondo.
+- Il piano del mese mostra la settimana a cavallo intera: i giorni dell'altro mese in grigio con i
+  turni che valgono (`turniCheValgono`), in sola lettura.

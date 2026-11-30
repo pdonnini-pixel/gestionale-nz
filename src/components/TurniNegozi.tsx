@@ -228,7 +228,7 @@ export default function TurniNegozi({ companyId, soloNegozi }: Props) {
   const RESTO = [
     { k: 'orari' as const, t: 'Regole e orari', d: 'Orario, persone per fascia, giorni caldi, pause, riposi.' },
     { k: 'eventi' as const, t: 'Eventi e giorni speciali', d: 'Giorni singoli e periodi con regole proprie.' },
-    { k: 'persone' as const, t: 'Persone e riposi', d: 'Referente, vice referente e giorni di riposo di ognuno.' },
+    { k: 'persone' as const, t: 'Persone e riposi', d: 'Referente, vice referente, quando lavora e giorni di riposo di ognuno.' },
     { k: 'traffico' as const, t: 'Traffico MODA', d: 'Gli ingressi su cui si calcolano le persone. Si caricano in «Vendite e ingressi».' },
     { k: 'trasferte' as const, t: 'Trasferte', d: 'Chi va a lavorare in un altro negozio.' },
     { k: 'servizi' as const, t: 'Servizi negozi', d: 'Scarico merce e pulizie prima dell’apertura.' },
@@ -307,9 +307,9 @@ export default function TurniNegozi({ companyId, soloNegozi }: Props) {
             <p className="text-xs text-slate-500 mb-3">Le sole a fare il versamento. Il lunedì una delle due è in negozio.</p>
             {selettoriGuida}
           </section>
-          <section className="bg-white border border-slate-200 rounded-xl p-4">
-            <h2 className="text-base font-semibold text-slate-900">Giorni di riposo</h2>
-            <p className="text-xs text-slate-500 mb-3">Per legge c’è sempre almeno un giorno di riposo a settimana. Quanti riposi a testa si decide in «Regole e orari».</p>
+          <section className="bg-white border border-slate-200 rounded-xl p-4 xl:col-span-2">
+            <h2 className="text-base font-semibold text-slate-900">Quando lavora e giorni di riposo</h2>
+            <p className="text-xs text-slate-500 mb-3">Per ogni persona: in quali giorni lavora (anche festivi e giorni speciali) e come preferisce i riposi. Per legge c’è sempre almeno un giorno di riposo a settimana; quanti riposi a testa si decide in «Regole e orari».</p>
             <RiposiNegozio key={scelto.id} companyId={companyId} persone={personeDelNegozio} puoScrivere={puoScrivere} />
           </section>
         </div>

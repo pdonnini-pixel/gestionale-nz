@@ -21,8 +21,16 @@ export function eLunediFisso(g: Pick<GiornoPiano, 'data' | 'chiuso' | 'caldo' | 
   return giornoIso(g.data) === 1 && !g.chiuso && !g.chiusura && !g.caldo && !g.evento && !g.speciale && !eFestivo(g.data);
 }
 
-/** Nei giorni speciali (sabato, domenica, festivi, eventi) un turno può arrivare fino a 10 ore lavorate. */
-export const TURNO_MAX_SPECIALI_ORE = 10;
+/**
+ * Nei giorni speciali (sabato, domenica, festivi, eventi) un turno può arrivare fino a 9 ore e mezza
+ * lavorate e pagate, più 30 minuti di pausa: 10 ore di presenza (Patrizio, 30/11/2026: «riporta i
+ * turni il sabato e la domenica a massimo 10 ore, di cui 9,5 lavorate e conteggiate e 30 minuti di
+ * riposo»). Fino al 30/11/2026 erano 10 ore lavorate, e la proposta restava comunque entro le 8.
+ */
+export const TURNO_MAX_SPECIALI_ORE = 9.5;
+
+/** Sabato e domenica anche la proposta del sistema arriva fino a 9 ore e mezza lavorate (30/11/2026). */
+export const TURNO_MAX_WEEKEND_ORE = TURNO_MAX_SPECIALI_ORE;
 
 /**
  * Nei giorni feriali il turno pieno è 8 ore pagate + 30' di pausa (8 ore e mezza di presenza):

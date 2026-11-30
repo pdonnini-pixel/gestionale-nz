@@ -36,3 +36,28 @@ describe('accordi con il dipendente', () => {
     expect(orePossibiliSettimana(corta, aperto10)).toBe(0);
   });
 });
+
+describe('quando lavora: festivi e giorni speciali (Patrizio, 30/11/2026)', () => {
+  // «Daria Pampaloni lavora solo il mercoledì, venerdì, sabato, domenica e festivi»
+  const daria = accordo({ giorni: [3, 5, 6, 7], festivi: true });
+  const m = new Map([['d', daria]]);
+  it('nei suoi giorni lavora, negli altri no', () => {
+    expect(puoLavorareIl(m, 'd', '2026-12-02')).toBe(true); // mercoledi'
+    expect(puoLavorareIl(m, 'd', '2026-12-01')).toBe(false); // martedi'
+    expect(puoLavorareIl(m, 'd', '2026-12-10')).toBe(false); // giovedi'
+  });
+  it('un festivo fuori dai suoi giorni lo lavora solo con «festivi»', () => {
+    expect(puoLavorareIl(m, 'd', '2026-12-08')).toBe(true); // Immacolata, martedi'
+    expect(puoLavorareIl(new Map([['d', { ...daria, festivi: false }]]), 'd', '2026-12-08')).toBe(false);
+  });
+  it('un giorno speciale fuori dai suoi giorni lo lavora solo con «giorni speciali»', () => {
+    const speciale = (d: string) => d === '2026-12-14';
+    expect(puoLavorareIl(m, 'd', '2026-12-14', speciale)).toBe(false); // lunedi', senza la scelta
+    expect(puoLavorareIl(new Map([['d', { ...daria, speciali: true }]]), 'd', '2026-12-14', speciale)).toBe(true);
+    expect(puoLavorareIl(new Map([['d', { ...daria, speciali: true }]]), 'd', '2026-12-15', speciale)).toBe(false);
+  });
+  it('il riassunto lo dice', () => {
+    expect(testoAccordo(daria)).toBe('lun, mar, gio mai · anche festivi');
+    expect(testoAccordo(accordo({ festivi: true }))).toBe('sempre disponibile');
+  });
+});

@@ -320,6 +320,8 @@ export default function PianoTurni({ companyId, outletId, nomeNegozio, dati, puo
   const inFerie = useCallback((empId: string, data: string) => ferie.find((f) => f.employee_id === empId && f.data === data
     && STATI_FERIE_APPROVATE.includes(f.stato_richiesta) && GIORNI_FERIE_VALIDI.includes(f.stato_giorno)), [ferie]);
 
+  // eventi e giorni speciali del calendario: chi ha «anche i giorni speciali» lavora anche fuori dai suoi giorni (487)
+  const specialeIl = useCallback((d: string) => giorniBase.some((g) => g.data === d && (g.speciale || !!g.evento)), [giorniBase]);
   const motivoNonDisponibile = useCallback((pg: PersonaOggi, empId: string, data: string): string | null => {
     if (pg.stato === 'assente') return pg.assenza?.motivo ?? 'assente';
     if (pg.stato === 'cessato') return 'non più in forza';
@@ -331,9 +333,9 @@ export default function PianoTurni({ companyId, outletId, nomeNegozio, dati, puo
     // Trasferta: lavora fuori dal negozio, quel giorno niente turno qui.
     if (trasferte.some((x) => x.employeeId === empId && x.data === data)) return 'in trasferta';
     // Giorni in cui la persona puo' lavorare (es. solo sabato e domenica).
-    if (!puoLavorareIl(disponibilita, empId, data)) return 'non disponibile quel giorno';
+    if (!puoLavorareIl(disponibilita, empId, data, specialeIl)) return 'non disponibile quel giorno';
     return null;
-  }, [outletId, inFerie, disponibilita, trasferte]);
+  }, [outletId, inFerie, disponibilita, trasferte, specialeIl]);
 
   // Chi entra nella proposta, con le ore che puo' lavorare in settimana.
   const candidati = useMemo(() => persone
@@ -803,7 +805,7 @@ export default function PianoTurni({ companyId, outletId, nomeNegozio, dati, puo
     },
     inFerie: (id, d) => inFerie(id, d)?.tipo === 'giornata',
     inTrasferta: (id, d) => trasferte.some((x) => x.employeeId === id && x.data === d),
-    puoLavorare: (id, d) => puoLavorareIl(disponibilita, id, d),
+    puoLavorare: (id, d) => puoLavorareIl(disponibilita, id, d, specialeIl),
     fascia: (id, d) => fasciaIl(disponibilita, id, d),
     giorniMax: regole.giorniLavoroMax,
     apertura: (d) => giorni.find((g) => g.data === d),

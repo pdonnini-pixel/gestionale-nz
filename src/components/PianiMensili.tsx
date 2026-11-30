@@ -223,6 +223,9 @@ export default function PianiMensili({ companyId, outletId, nomeNegozio, dati, p
   const [disponibilita, setDisponibilita] = useState<Map<string, Accordo>>(new Map());
   // Trasferte delle settimane del mese (tutta l'azienda): lavoro fuori dal negozio.
   const [trasferte, setTrasferte] = useState<Trasferta[]>([]);
+  // I turni che valgono nei giorni dell'altro mese delle settimane a cavallo (Patrizio, 30/11/2026:
+  // «i giorni di novembre non li vedo»): in grigio, in sola lettura, come nel piano settimanale.
+  const [turniAltroMese, setTurniAltroMese] = useState<{ employee_id: string; data: string; inizio: string; fine: string; pausa_minuti: number }[]>([]);
   // Modifica a mano di un turno dal calendario del mese (solo HR).
   const [editorMese, setEditorMese] = useState<{ employeeId: string; data: string; turno: TurnoDb | null } | null>(null);
   // Spostare un turno trascinandolo su un'altra casella (Patrizio, 29/10/2026).
@@ -234,7 +237,9 @@ export default function PianiMensili({ companyId, outletId, nomeNegozio, dati, p
   // Dove mettere le ore che avanzano: le finestre migliori del mese (traffico MODA).
   const [dove, setDove] = useState<{ employeeId: string; nome: string; ore: number; finestre: FinestraSuggerita[] | null; residui?: Record<string, number> } | null>(null);
   const [proposta, setProposta] = useState<{ employeeId: string; nome: string; ore: number; giorni: FeriaProposta[] } | null>(null);
-  const [giorniApertura, setGiorniApertura] = useState<Map<string, { apre: number; chiude: number; chiuso: boolean; chiusura?: { dalle: number; alle: number } }>>(new Map());
+  const [giorniApertura, setGiorniApertura] = useState<Map<string, { apre: number; chiude: number; chiuso: boolean; chiusura?: { dalle: number; alle: number }; speciale?: boolean; evento?: string | null }>>(new Map());
+  // eventi e giorni speciali del calendario: chi ha «anche i giorni speciali» lavora anche fuori dai suoi giorni (487)
+  const specialeIl = (d: string) => { const g = giorniApertura.get(d); return !!g && (!!g.speciale || !!g.evento); };
 
   const dateMese = useMemo(() => dateDelMese(mese), [mese]);
 
@@ -252,6 +257,20 @@ export default function PianiMensili({ companyId, outletId, nomeNegozio, dati, p
     setDecideFerie(df);
     setDisponibilita(disp);
     setTrasferte(tr);
+    const fuoriDate = settimaneMese.filter((d) => !d.startsWith(mese));
+    if (fuoriDate.length) {
+      const [tf, pf] = await Promise.all([
+        supabase.from('shifts').select('employee_id, data, inizio, fine, pausa_minuti, plan_id, outlet_id, origine, stato')
+          .eq('company_id', companyId).eq('outlet_id', outletId).in('data', fuoriDate).neq('stato', 'annullato'),
+        supabase.from('shift_plans').select('id, outlet_id, mese, stato, simulazione, created_at').eq('company_id', companyId)
+          .in('mese', [...new Set(fuoriDate.map((d) => `${d.slice(0, 7)}-01`))]),
+      ]);
+      // se non si leggono resta vuoto: e' solo da vedere, il conto delle ore lo fa il calcolo del piano
+      setTurniAltroMese(tf.error || pf.error ? [] : turniCheValgono(
+        (tf.data as unknown as { employee_id: string; data: string; inizio: string; fine: string; pausa_minuti: number | null; plan_id: string | null; outlet_id: string; origine: string | null; stato: string | null }[]) ?? [],
+        (pf.data as PianoDelMese[] | null) ?? [],
+      ).map((x) => ({ employee_id: x.employee_id, data: x.data, inizio: x.inizio.slice(0, 5), fine: x.fine.slice(0, 5), pausa_minuti: x.pausa_minuti ?? 0 })));
+    } else setTurniAltroMese([]);
     if (p.error) toast({ type: 'error', message: `Piani non caricati: ${p.error.message}` });
     const lista = ((p.data as Piano[]) ?? []);
     setPiani(lista);
@@ -530,7 +549,7 @@ export default function PianiMensili({ companyId, outletId, nomeNegozio, dati, p
             ...fermi.filter((x) => x.employee_id === scheda.id).map((x) => x.data),
             ...(soloWeekend ? tutte.filter((d) => ![0, 6].includes(new Date(`${d}T00:00:00Z`).getUTCDay())) : []),
             // i giorni in cui non e' disponibile (es. Falchi: solo sabato e domenica)
-            ...tutte.filter((d) => !puoLavorareIl(disponibilita, scheda.id, d)),
+            ...tutte.filter((d) => !puoLavorareIl(disponibilita, scheda.id, d, (x) => b.giorni.some((g) => g.data === x && (g.speciale || !!g.evento)))),
             // i giorni in trasferta
             ...trasferte.filter((x) => x.employeeId === scheda.id).map((x) => x.data),
           ]),
@@ -896,7 +915,7 @@ export default function PianiMensili({ companyId, outletId, nomeNegozio, dati, p
     inServizio: inServizioIl,
     inFerie: (id, d) => ferieMese.some((x) => x.employee_id === id && x.data === d && x.tipo === 'giornata'),
     inTrasferta: (id, d) => trasferte.some((x) => x.employeeId === id && x.data === d),
-    puoLavorare: (id, d) => puoLavorareIl(disponibilita, id, d),
+    puoLavorare: (id, d) => puoLavorareIl(disponibilita, id, d, specialeIl),
     fascia: (id, d) => fasciaIl(disponibilita, id, d),
     giorniMax,
     apertura: (d) => giorniApertura.get(d),
@@ -1138,7 +1157,7 @@ export default function PianiMensili({ companyId, outletId, nomeNegozio, dati, p
         // dove si può spostare: dopo oggi, feriale non festivo, in servizio, negozio aperto, non un giorno forte,
         // senza altre ferie; per una giornata anche senza un turno messo a mano o pubblicato. Il resto lo controlla lo spostamento.
         giorniPossibili: dateMese.filter((d) => d > oggi && d !== gg[0].data && giornoIso(d) <= 5 && !festivitaItaliane(Number(d.slice(0, 4)))[d]
-          && inServizioIl(scheda.id, d) && !(giorniApertura.get(d)?.chiuso ?? false) && !giorniForti.has(d) && puoLavorareIl(disponibilita, scheda.id, d)
+          && inServizioIl(scheda.id, d) && !(giorniApertura.get(d)?.chiuso ?? false) && !giorniForti.has(d) && puoLavorareIl(disponibilita, scheda.id, d, specialeIl)
           && !ferieMese.some((x) => x.employee_id === scheda.id && x.data === d)
           && !(giornata && turniPiano.some((t) => t.employee_id === scheda.id && t.data === d && (t.origine === 'manuale' || t.stato === 'pubblicato')))
           // il lunedì una fra responsabile e vice è in negozio: a loro una giornata di lunedì non si propone
@@ -1154,7 +1173,7 @@ export default function PianiMensili({ companyId, outletId, nomeNegozio, dati, p
     const pers = persone.find((x) => x.scheda.id === employeeId);
     const k = dateMese.indexOf(d);
     return !!pers && k >= 0 && pers.perGiorno[k].outletId === outletId && pers.perGiorno[k].stato === 'in_servizio'
-      && puoLavorareIl(disponibilita, employeeId, d) && !(giorniApertura.get(d)?.chiuso ?? false)
+      && puoLavorareIl(disponibilita, employeeId, d, specialeIl) && !(giorniApertura.get(d)?.chiuso ?? false)
       && !turniPiano.some((x) => x.employee_id === employeeId && x.data === d)
       && !liberiPiano.some((x) => x.employee_id === employeeId && x.data === d)
       && !ferieMese.some((x) => x.employee_id === employeeId && x.data === d);
@@ -1919,7 +1938,7 @@ export default function PianiMensili({ companyId, outletId, nomeNegozio, dati, p
             // giorno disponibile e non in ferie per la giornata intera.
             const modificabile = (riga: (typeof righe)[number], d: string) => puoModificare && !riga.nuova && dateMese.includes(d)
               && riga.inServizio(d) && !(giorniApertura.get(d)?.chiuso ?? false)
-              && puoLavorareIl(disponibilita, riga.id, d);
+              && puoLavorareIl(disponibilita, riga.id, d, specialeIl);
               // anche il giorno di ferie si apre: da li' si tolgono (Patrizio, 28/10/2026)
             const apriEditor = (riga: (typeof righe)[number], d: string) => {
               const t = turniPiano.find((x) => x.employee_id === riga.id && x.data === d) ?? null;
@@ -1947,7 +1966,22 @@ export default function PianiMensili({ companyId, outletId, nomeNegozio, dati, p
               );
             };
             const casella = (riga: (typeof righe)[number], d: string): ReactNode => {
-              if (!dateMese.includes(d)) return <span className="block py-1.5 text-slate-200">·</span>;
+              if (!dateMese.includes(d)) {
+                // giorno dell'altro mese: il turno che vale, in grigio e in sola lettura (30/11/2026)
+                const fuori = turniAltroMese.filter((x) => x.employee_id === riga.id && x.data === d);
+                if (!fuori.length) return <span className="block py-1.5 text-slate-200">·</span>;
+                return (
+                  <>
+                    {fuori.map((x) => (
+                      <span key={`${x.inizio}-${x.fine}`} title={`Turno dell'altro mese (${x.inizio}-${x.fine}): conta nelle ore della settimana, si cambia dal piano di quel mese`}
+                        className="block rounded-md px-1 py-1 leading-tight bg-slate-100 text-slate-500">
+                        <span className="block font-semibold tabular-nums">{x.inizio.replace(/:00$/, '')}–{x.fine.replace(/:00$/, '')}</span>
+                        <span className="block text-[10px] opacity-80">{fmt(oreLavorate({ inizio: x.inizio, fine: x.fine, pausaMinuti: x.pausa_minuti }))} h</span>
+                      </span>
+                    ))}
+                  </>
+                );
+              }
               const t = riga.turni.find((x) => x.data === d);
               const f = ferieMese.find((x) => x.employee_id === riga.id && x.data === d);
               const fTesto = f ? (f.proposta ? (f.tipo === 'giornata' ? 'ferie proposte' : `permesso proposto ${fmt(f.ore)} h`)
@@ -1979,7 +2013,7 @@ export default function PianiMensili({ companyId, outletId, nomeNegozio, dati, p
               if (f) return <span className="block rounded-md px-1 py-1.5 bg-amber-100 text-amber-900 font-medium">{fTesto}</span>;
               if (riga.liberi.has(d)) return <span className="block rounded-md px-1 py-1.5 bg-emerald-100 text-emerald-900 font-medium">riposo</span>;
               if (!riga.inServizio(d)) return <span className="block rounded-md py-1.5 bg-slate-100 text-slate-400" title="Non in servizio in questo negozio">non in servizio</span>;
-              if (!riga.nuova && !puoLavorareIl(disponibilita, riga.id, d)) return <span className="block py-1.5 text-[10px] text-slate-400">non disponibile</span>;
+              if (!riga.nuova && !puoLavorareIl(disponibilita, riga.id, d, specialeIl)) return <span className="block py-1.5 text-[10px] text-slate-400">non disponibile</span>;
               return <span className="block py-1.5 text-slate-300">–</span>;
             };
             return (
@@ -1992,7 +2026,8 @@ export default function PianiMensili({ companyId, outletId, nomeNegozio, dati, p
                     return (
                       <div key={lun}>
                         <h4 className="text-sm font-semibold text-slate-700 mb-1.5">
-                          Settimana dal {giornoCorto(nelMese[0])} al {giornoCorto(nelMese[nelMese.length - 1])}
+                          Settimana dal {giornoCorto(giorniSett[0])} al {giornoCorto(giorniSett[giorniSett.length - 1])}
+                          {nelMese.length < 7 && <span className="ml-2 text-xs font-normal text-slate-500">i giorni in grigio sono dell'altro mese: si vedono e contano nelle ore della settimana, si cambiano dal piano di quel mese</span>}
                         </h4>
                         <div className="overflow-x-auto rounded-lg border border-slate-200">
                           <table className="w-full text-xs border-separate border-spacing-0">
