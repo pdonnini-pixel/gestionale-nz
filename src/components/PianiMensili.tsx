@@ -40,7 +40,7 @@ import {
 import { turniCheValgono, type PianoDelMese } from '../lib/turniFuoriMese';
 import { chiHaChiuso } from '../lib/lunediFisso';
 import {
-  quadroPersona, scegliGiorni, rifinisciProposte, misuraPiano, maturaIlMese, messaggioDopoModifica, quotaDelMese, inBassaStagione, type StagioneFerie, type GiornoFerieEsistente, type PropostaFerie, type RateoPersona, type RestoFerie,
+  quadroPersona, scegliGiorni, rifinisciProposte, misuraPiano, maturaIlMese, messaggioDopoModifica, quotaDelMese, inBassaStagione, inAltaStagione, type StagioneFerie, type GiornoFerieEsistente, type PropostaFerie, type RateoPersona, type RestoFerie,
 } from '../lib/ferieInLinea';
 import {
   caricaRatei, caricaGiorniConVoce, eProposta, salvaProposte, togliProposteDelPiano, togliProposta, spostaProposta, approvaProposta, puoDecidereFerie, riscriviTurniProposti, type GiornoFerieDb,
@@ -231,6 +231,8 @@ export default function PianiMensili({ companyId, outletId, nomeNegozio, dati, p
   const [disponibilita, setDisponibilita] = useState<Map<string, Accordo>>(new Map());
   // Trasferte delle settimane del mese (tutta l'azienda): lavoro fuori dal negozio.
   const [trasferte, setTrasferte] = useState<Trasferta[]>([]);
+  // alta e bassa stagione del negozio per le ferie proposte (495); vuote dove la tabella manca
+  const [stagioni, setStagioni] = useState<StagioneFerie[]>([]);
   // I turni che valgono nei giorni dell'altro mese delle settimane a cavallo (Patrizio, 30/11/2026:
   // «i giorni di novembre non li vedo»): in grigio, in sola lettura, come nel piano settimanale.
   const [turniAltroMese, setTurniAltroMese] = useState<{ employee_id: string; data: string; inizio: string; fine: string; pausa_minuti: number }[]>([]);
@@ -264,6 +266,7 @@ export default function PianiMensili({ companyId, outletId, nomeNegozio, dati, p
     ]);
     setDecideFerie(df);
     setDisponibilita(disp);
+    setStagioni(await caricaStagioni());
     setTrasferte(tr);
     const fuoriDate = settimaneMese.filter((d) => !d.startsWith(mese));
     if (fuoriDate.length) {
@@ -616,6 +619,10 @@ export default function PianiMensili({ companyId, outletId, nomeNegozio, dati, p
     const saldi = lista.map((r) => r.saldoAllaData).filter((x): x is string => !!x).sort();
     return saldi.length && saldi[0] < dateMese[0] ? saldi[0] : dateMese[0];
   };
+  const caricaStagioni = async (): Promise<StagioneFerie[]> => {
+    const st = await (supabase as unknown as SupabaseClient).from('outlet_ferie_stagioni').select('dal, al, tipo').eq('outlet_id', outletId);
+    return st.error ? [] : ((st.data as StagioneFerie[] | null) ?? []);
+  };
   const giorniInServizio = (perGiorno: ReturnType<typeof personaAllaData>[]) => perGiorno.filter((x) => x.stato === 'in_servizio').length;
   const esistentiDa = (giorni: GiornoFerieDb[], planId: string | null): GiornoFerieEsistente[] => giorni.flatMap((g) => {
     const stato: GiornoFerieEsistente['stato'] | null = eProposta(g) ? (planId && g.plan_id === planId ? 'proposta' : null)
@@ -646,10 +653,10 @@ export default function PianiMensili({ companyId, outletId, nomeNegozio, dati, p
     if (!gv.ha411) return null;
     const esistenti = esistentiDa(gv.giorni, null);
     // alta e bassa stagione del negozio (495): dove la tabella manca le proposte restano in linea con il mese
-    const st = await (supabase as unknown as SupabaseClient).from('outlet_ferie_stagioni').select('dal, al, tipo').eq('outlet_id', outletId);
-    const stagioni = st.error ? [] : ((st.data as StagioneFerie[] | null) ?? []);
+    const stagioni = await caricaStagioni();
     const quotaStagione = quotaDelMese(stagioni, mese);
-    const inStagione = (d: string) => quotaStagione == null || inBassaStagione(stagioni, d);
+    // in alta stagione niente proposte, anche dove il negozio non ha scritto periodi di bassa
+    const inStagione = (d: string) => (quotaStagione == null ? !inAltaStagione(stagioni, d) : inBassaStagione(stagioni, d));
     const base = calcolaPiano(b, regola);
     const pp = new Map(base.personePiano.map((x) => [x.id, x]));
     const senzaTabulato: string[] = [];
@@ -891,10 +898,9 @@ export default function PianiMensili({ companyId, outletId, nomeNegozio, dati, p
   };
 
   const pianoAperto = piani.find((p) => p.id === aperto) ?? null;
-  // Nel calendario senza ferie si vedono solo le ferie inserite dopo averlo
-  // creato (Patrizio, 28/10/2026): quelle di prima il calendario le ignora.
-  const ferieMese = useMemo(() => (pianoAperto?.riepilogo.senzaFerie
-    ? ferieTutte.filter((x) => x.creato_il > pianoAperto.created_at) : ferieTutte), [ferieTutte, pianoAperto]);
+  // Le ferie approvate contano sempre, anche nei calendari «senza ferie» creati prima del 30/11/2026
+  // (Patrizio: niente più piano con e senza ferie): si vedono tutte.
+  const ferieMese = ferieTutte;
   const varianti = piani.filter((p) => !p.simulazione);
   // Mettere e togliere turni a mano dal calendario: la responsabile HR, a mese aperto.
   const puoModificare = eHr && puoScrivere && !chiuso;
@@ -1023,10 +1029,8 @@ export default function PianiMensili({ companyId, outletId, nomeNegozio, dati, p
     const fermi = turniVivi.filter((t) => t.origine === 'manuale' || t.stato === 'pubblicato');
     const proposteVive: GiornoFerie[] = gv.giorni.filter((g) => eProposta(g) && g.plan_id === pianoAperto.id)
       .map((g) => ({ employee_id: g.employee_id, data: g.data, ore: g.ore, tipo: g.tipo, stato_richiesta: 'inviata', stato_giorno: 'richiesto' }));
-    // il calendario «senza ferie» ignora le ferie che c'erano quando è stato creato
-    const ignorate = pianoAperto.riepilogo.senzaFerie
-      ? new Set((b.ferie as (GiornoFerie & { creato_il?: string })[]).filter((x) => (x.creato_il ?? '') <= pianoAperto.created_at).map((x) => `${x.employee_id}|${x.data}`)) : undefined;
-    const { esito } = calcolaPiano(b, pianoAperto.regola_weekend, undefined, ignorate, { ferieInPiu: proposteVive, fermi });
+    // le ferie approvate contano sempre, anche nei calendari «senza ferie» di prima (30/11/2026)
+    const { esito } = calcolaPiano(b, pianoAperto.regola_weekend, undefined, undefined, { ferieInPiu: proposteVive, fermi });
     // Chi non gestisce i turni (HR con un profilo di sola lettura) li fa rifare solo da oggi in poi:
     // lo vuole il database (turni_proposti_riscrivi) e i giorni passati restano com'erano.
     const daOggi = oggiRoma();
@@ -1152,9 +1156,14 @@ export default function PianiMensili({ companyId, outletId, nomeNegozio, dati, p
     try {
       const b = await caricaBase();
       if (!b || !pianoAperto) return null;
-      let extra: Partial<Riepilogo> = { daRifare: undefined };
-      if (!pianoAperto.simulazione && !pianoAperto.riepilogo.senzaFerie && !chiuso && decideFerie) {
-        const inLinea = await proponiInLinea(b, pianoAperto.regola_weekend).catch(() => null);
+      // un calendario «senza ferie» di prima diventa un piano normale: le ferie approvate contano e le proposte nascono
+      let extra: Partial<Riepilogo> = { daRifare: undefined, senzaFerie: undefined };
+      if (!pianoAperto.simulazione && !chiuso && decideFerie) {
+        const inLinea = await proponiInLinea(b, pianoAperto.regola_weekend).catch((e: unknown) => {
+          // le proposte di prima restano: si rifanno solo i turni, e si dice perché
+          toast({ type: 'warning', duration: 15000, message: `Le proposte di ferie non sono state rifatte (${e instanceof Error ? e.message : 'errore'}): restano quelle di prima.` });
+          return null;
+        });
         if (inLinea) {
           await togliProposteDelPiano(pianoAperto.id);
           if (inLinea.proposte.length) {
@@ -1204,7 +1213,8 @@ export default function PianiMensili({ companyId, outletId, nomeNegozio, dati, p
       && ferieRegistrate.some((f) => f.employee_id === t.employee_id && f.data === t.data && f.tipo === 'giornata'));
     if (!inConflitto.length) return;
     const settimane = [...new Set(inConflitto.map((t) => lunediDi(t.data)))].sort();
-    const k = `ferie|${pianoAperto.id}|${inConflitto.map((t) => t.id).sort().join(',')}`;
+    // la chiave è persona e giorno, non l'id del turno (che cambia a ogni ricalcolo): lo stesso conflitto non riparte
+    const k = `ferie|${pianoAperto.id}|${inConflitto.map((t) => `${t.employee_id}|${t.data}`).sort().join(',')}`;
     if (giaRimesso.current.has(k)) return;
     giaRimesso.current.add(k);
     void conLavoro(async () => {
@@ -1214,7 +1224,7 @@ export default function PianiMensili({ companyId, outletId, nomeNegozio, dati, p
   });
 
   // Il riquadro «Ferie e permessi in linea con il mese»: dal vivo, con le ferie e le proposte di adesso.
-  const mostraInLinea = !!pianoAperto && !pianoAperto.simulazione && !pianoAperto.riepilogo.senzaFerie && ha411 && ratei.disponibile;
+  const mostraInLinea = !!pianoAperto && !pianoAperto.simulazione && ha411 && ratei.disponibile;
   const oggi = oggiRoma();
   const guidaNegozio = (() => { const n = dati.negozi.find((x) => x.id === outletId); return [n?.referente_employee_id, n?.vice_referente_employee_id].filter((x): x is string => !!x); })();
   const righeInLinea: RigaFerieInLinea[] = !mostraInLinea ? [] : persone.map(({ scheda, perGiorno }) => {
@@ -1223,7 +1233,7 @@ export default function PianiMensili({ companyId, outletId, nomeNegozio, dati, p
     const base = { id: scheda.id, nome: nomePersona(scheda) };
     if (!oreSett) return { ...base, senza: 'chiamata' as const, voci: [], proposte: [] };
     if (!suoi.length) return { ...base, senza: 'tabulato' as const, voci: [], proposte: [] };
-    const voci = quadroPersona({ ratei: suoi, giorni: esistentiDa(giorniVoce, aperto).filter((g) => g.employeeId === scheda.id), mese, maturaIlMese: maturaIlMese(giorniInServizio(perGiorno)) });
+    const voci = quadroPersona({ ratei: suoi, giorni: esistentiDa(giorniVoce, aperto).filter((g) => g.employeeId === scheda.id), mese, maturaIlMese: maturaIlMese(giorniInServizio(perGiorno)), quotaStagione: quotaDelMese(stagioni, mese) });
     const gruppi = new Map<string, GiornoFerieDb[]>();
     for (const g of giorniVoce) if (g.employee_id === scheda.id && eProposta(g) && g.plan_id === aperto) gruppi.set(g.request_id, [...(gruppi.get(g.request_id) ?? []), g]);
     const proposteRiga = [...gruppi.entries()].map(([requestId, gg]) => {

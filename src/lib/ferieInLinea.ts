@@ -112,6 +112,11 @@ export function inBassaStagione(stagioni: StagioneFerie[], d: string): boolean {
     && !stagioni.some((s) => s.tipo === 'alta' && s.dal <= d && d <= s.al);
 }
 
+/** Il giorno è di alta stagione: lì il sistema non propone ferie, anche senza periodi di bassa. */
+export function inAltaStagione(stagioni: StagioneFerie[], d: string): boolean {
+  return stagioni.some((s) => s.tipo === 'alta' && s.dal <= d && d <= s.al);
+}
+
 /** Quanti giorni di bassa stagione fra due date comprese. */
 export function giorniDiBassa(stagioni: StagioneFerie[], dal: string, al: string): number {
   let n = 0;
