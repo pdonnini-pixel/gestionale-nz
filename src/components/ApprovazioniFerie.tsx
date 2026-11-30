@@ -180,7 +180,13 @@ export default function ApprovazioniFerie({ companyId, userId }: Props) {
       }));
 
       setReferenti((appr.data as Referente[]) ?? []);
-      setUtenti(((prof.data as Record<string, unknown>[]) ?? []).map((p) => ({
+      // Nella scelta del referente solo chi può decidere le ferie: niente account
+      // del telefono di negozio (operatore_cassa), niente dipendenti dell'app,
+      // niente account di prova (indirizzi .local: dipendente demo, utente della CI).
+      setUtenti(((prof.data as Record<string, unknown>[]) ?? [])
+        .filter((p) => !['dipendente', 'operatore_cassa'].includes(String(p.role ?? ''))
+          && !String(p.email ?? '').toLowerCase().endsWith('.local'))
+        .map((p) => ({
         id: String(p.id),
         nome: `${(p.first_name as string) ?? ''} ${(p.last_name as string) ?? ''}`.trim() || String(p.email ?? ''),
         email: (p.email as string) ?? null,
