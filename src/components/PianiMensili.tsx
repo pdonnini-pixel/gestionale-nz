@@ -2165,7 +2165,7 @@ export default function PianiMensili({ companyId, outletId, nomeNegozio, dati, p
             <span className="inline-flex items-center gap-1"><span className="w-3 h-3 rounded bg-blue-600" /> turno pubblicato</span>
             <span className="inline-flex items-center gap-1"><span className="w-3 h-3 rounded bg-blue-100 border border-blue-300" /> turno in bozza</span>
             <span className="inline-flex items-center gap-1"><span className="w-3 h-3 rounded bg-emerald-100" /> riposo aziendale (scelto dal gestionale o a mano)</span>
-            <span className="inline-flex items-center gap-1"><span className="w-3 h-3 rounded bg-emerald-100 ring-2 ring-inset ring-emerald-500" /> riposo preferito (giorno preferito salvato in «Persone e riposi»)</span>
+            <span className="inline-flex items-center gap-1"><span className="w-3 h-3 rounded bg-emerald-100 ring-2 ring-inset ring-emerald-500" /> riposo preferito (giorno preferito salvato in «Persone»)</span>
             <span className="inline-flex items-center gap-1"><span className="w-3 h-3 rounded bg-amber-100" /> ferie o permesso</span>
             {mostraInLinea && <span className="inline-flex items-center gap-1"><span className="w-3 h-3 rounded border border-dashed border-violet-400 bg-violet-50" /> proposta del sistema</span>}
             <span className="inline-flex items-center gap-1"><span className="w-3 h-3 rounded bg-slate-200" /> non in servizio in questo negozio</span>
