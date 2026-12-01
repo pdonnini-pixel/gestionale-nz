@@ -11,7 +11,7 @@ import {
 } from 'lucide-react'
 import { PAGE_GUIDES, type PageGuide } from '../data/pageGuides'
 import { TUTORIAL_BY_ID, tutorialFile, tutorialAsText, type GuideTutorial } from '../data/guideTutorials'
-import { contestoPerAssistente, leggiAVideo, sottopaginaDa } from '../lib/contestoPagina'
+import { contestoPerAssistente, leggiAVideo, ricercaUtile, sottopaginaDa } from '../lib/contestoPagina'
 import { useAuth } from '../hooks/useAuth'
 import { useCompanyLabels } from '../hooks/useCompanyLabels'
 import { adattaGuida } from '../lib/terminiPdv'
@@ -810,7 +810,7 @@ export default function HelpPanel() {
   // Il nome della pagina esatta: la sottopagina quando l'indirizzo la dice (/dipendenti/turni/orari → «Turni: Orari e calendario»).
   const sotto = useMemo(() => sottopaginaDa(location.pathname, location.search, guide?.path ?? null), [location.pathname, location.search, guide])
   const pageTitle = sotto?.titolo || guide?.title || titleFromPath(location.pathname)
-  const canonicalPath = '/' + location.pathname.split('/').filter(Boolean).join('/') + (location.search && location.search !== '?' ? location.search : '')
+  const canonicalPath = '/' + location.pathname.split('/').filter(Boolean).join('/') + ricercaUtile(location.search)
   // L'assistente guarda la pagina ESATTA (Patrizio, 01/12/2026): indirizzo, quello che c'e' a video e la guida di quella sottopagina.
   const contesto = useCallback(() => contestoPerAssistente({
     guida: guide, percorso: location.pathname, ricerca: location.search,

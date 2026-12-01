@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { PAGE_GUIDES } from '../data/pageGuides';
-import { contestoPerAssistente, sottopaginaDa, parteDelMarcatore, righeAVideo } from './contestoPagina';
+import { ricercaUtile, contestoPerAssistente, sottopaginaDa, parteDelMarcatore, righeAVideo } from './contestoPagina';
 
 const guida = (p: string) => PAGE_GUIDES.find((g) => g.path === p)!;
 const dip = guida('/dipendenti');
@@ -65,5 +65,10 @@ describe("assistente: contesto della pagina esatta (01/12/2026)", () => {
     expect(c.testo).not.toContain('Mario Rossi');
     expect(c.testo).not.toContain('Alfa Srl');
     expect(c.testo).toContain('Documenti del rapporto');
+  });
+
+  it('nell\'indirizzo restano solo i parametri della scheda', () => {
+    expect(ricercaUtile('?view=costi&outlet=123e4567-e89b&periodo=2026-11')).toBe('?view=costi');
+    expect(ricercaUtile('?outlet=abc')).toBe('');
   });
 });

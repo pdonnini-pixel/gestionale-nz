@@ -140,6 +140,13 @@ export function righeAVideo(a: AVideo | null, ammessi?: string): string {
 /** Limite del contesto (il server taglia allo stesso valore). */
 export const LIMITE_CONTESTO = 20000;
 
+/** Della ricerca restano solo i parametri che dicono la scheda (view, tab, section, scheda): niente id o filtri. */
+export function ricercaUtile(ricerca: string): string {
+  const p = new URLSearchParams(ricerca);
+  const tenuti = ['view', 'tab', 'section', 'scheda'].filter((k) => p.get(k)).map((k) => `${k}=${encodeURIComponent(p.get(k)!.slice(0, 40))}`);
+  return tenuti.length ? `?${tenuti.join('&')}` : '';
+}
+
 /**
  * Il contesto per l'assistente: pagina esatta, sottopagina, cosa c'è a video, poi la guida di quella
  * sottopagina e, dopo, i soli titoli delle altre parti della sezione. Senza sottopagina: tutta la guida.
@@ -148,7 +155,7 @@ export function contestoPerAssistente(args: {
   guida: GuidaPagina | null; percorso: string; ricerca: string; aVideo: AVideo | null; extra?: string;
 }): { titolo: string; testo: string } {
   const { guida, percorso, ricerca } = args;
-  const indirizzo = percorso + (ricerca && ricerca !== '?' ? ricerca : '');
+  const indirizzo = percorso + ricercaUtile(ricerca);
   const sotto = sottopaginaDa(percorso, ricerca, guida?.path ?? null);
   const testoGuida = guida ? [guida.title, guida.description ?? '', ...guida.sections.flatMap((x) => [x.heading, x.body]), ...(guida.faq ?? []).flatMap((f) => [f.q, f.a])].join(' ') : '';
   const video = righeAVideo(args.aVideo, testoGuida);
