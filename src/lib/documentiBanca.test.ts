@@ -282,6 +282,37 @@ describe('cosa non si carica qui', () => {
     expect(motivoNonSupportato({ nome: 'f.pdf', righe: ['ANALISI SCADENZE ATTIVE', 'Da data scadenza: 31/08/2026 fino al 31/08/2026'], dalPdf: true })).toMatch(/prospetto del fornitore/)
     expect(motivoNonSupportato({ nome: 'ec.xls', righe: ['Data Valuta Dare Avere'], dalPdf: false })).toBeNull()
   })
+  // Il promemoria di una giornata somiglia a un estratto conto: senza questo
+  // controllo chiedeva a quale conto appartiene e leggeva i due saldi come se
+  // fossero movimenti (30/11/2026). Numeri inventati.
+  it('il promemoria del conto di una giornata', () => {
+    const righe = [
+      'PROMEMORIA DEL CONTO 0002/001/017334 - EUR',
+      'Intestato a AZIENDA DI PROVA S.R.L.',
+      'Filiale DI PROVA, 30/11/26 dalla data 30/11/26 alla data 30/11/26',
+      '30/11/26 Ripresa saldo 98.931,18',
+      '30/11/26 30/11/26 003144 ADDEBITO RIBA 07075/00000 0009256593 30/11/26 1.195,60',
+      '30/11/26 Saldo a Vostro credito 97.735,58',
+    ]
+    expect(motivoNonSupportato({ nome: 'stampa-155458872.pdf', righe, dalPdf: true })).toMatch(/promemoria di una giornata/)
+  })
+  // L'avviso di una singola Ri.Ba. spiccata da un fornitore. Numeri inventati.
+  it('l\'avviso di una singola Ri.Ba.', () => {
+    const righe = [
+      'Ricevuta Bancaria',
+      'ABI: 08457 CAB: 05463',
+      'Creditore FORNITORE DI PROVA',
+      'Debitore: AZIENDA DI PROVA S.R.L.',
+      'Riba num: ID. 07075 00000 00092 56593',
+      'Euro: 1.195,60',
+      'Scadenza: 30/11/2026',
+      'Causale: SALDO FT. 456.26 DEL 07.10.2026',
+    ]
+    expect(motivoNonSupportato({ nome: 'avviso_riba.pdf', righe, dalPdf: true })).toMatch(/singola Ri\.Ba\./)
+  })
+  it('una distinta RiBa vera resta leggibile', () => {
+    expect(motivoNonSupportato({ nome: 'distinta.pdf', righe: DISTINTA_EFFETTI, dalPdf: true })).toBeNull()
+  })
 })
 
 // La «Distinta Effetti Pagati» di MPS (NEW PasKey Base), come la stampa da ottobre

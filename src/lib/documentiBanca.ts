@@ -762,6 +762,9 @@ export function fraseEsitoDistinta(e: EsitoDistinta): string {
 
 // ── Cosa non si carica qui ─────────────────────────────────────────────────
 
+// «PROMEMORIA DEL CONTO 0002/001/017334 - EUR» (BCC Valdarno Fiorentino).
+const RE_PROMEMORIA = /PROMEMORIA\s+DEL\s+CONTO/i
+
 /**
  * Documenti che arrivano spesso ma che non sono della banca o non servono qui.
  * Torna il messaggio da mostrare, o null se il documento va letto.
@@ -782,8 +785,24 @@ export function motivoNonSupportato(p: { nome: string; righe: string[]; dalPdf: 
   if (/\bSupporto\b[\s\S]{0,80}\bRif\.?\s*Operazione\s*\/\s*Conto\s+di\s+Addebito/i.test(testo)) {
     return 'È l\'elenco delle distinte RiBa di MPS: dice quante distinte ci sono, ma non i singoli effetti. Carica i PDF delle distinte, uno per ogni riga dell\'elenco.'
   }
+  // Il «Promemoria del conto» della BCC: una o poche giornate, con la ripresa di
+  // saldo in cima e il saldo finale in fondo. Non e' un estratto conto, ma gli
+  // somiglia abbastanza da essere preso per tale: senza IBAN chiede a quale conto
+  // appartiene e, se qualcuno glielo dice, le due righe di saldo diventerebbero due
+  // movimenti finti (provato sul promemoria del 30/11/2026, dove l'addebito vero da
+  // 1.195,60 non veniva nemmeno letto).
+  if (RE_PROMEMORIA.test(testo)) {
+    return 'È il promemoria di una giornata, non l\'estratto conto: non serve caricarlo. I movimenti della banca arrivano da soli e l\'estratto conto del mese li conferma.'
+  }
+  // L'avviso di una singola Ri.Ba. che il fornitore ci ha spiccato: porta un solo
+  // effetto, nessun movimento e nessun IBAN del nostro conto. L'addebito arriva
+  // dalla banca il giorno della scadenza.
+  if (!RE_DISTINTA.test(testo) && /RICEVUTA\s+BANCARIA/i.test(testo) && /RIBA\s*NUM/i.test(testo)) {
+    return 'È l\'avviso di una singola Ri.Ba. che un fornitore ci ha spiccato, non un documento con i movimenti: non serve caricarlo. L\'addebito arriva dalla banca alla scadenza e si aggancia da solo alla fattura.'
+  }
   return null
 }
+
 
 /**
  * L'Excel dell'estratto conto che la BCC scarica difettoso: nella colonna «Data

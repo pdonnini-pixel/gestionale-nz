@@ -15,7 +15,7 @@ import { fmt } from '../pages/scadenzario/helpers'
 import { Upload, CheckCircle2, AlertTriangle, Loader2, ChevronDown, ChevronRight } from 'lucide-react'
 
 type SupplierLite = { id: string; name?: string | null; partita_iva?: string | null; vat_number?: string | null }
-type RibaPayable = { id: string; supplier_id: string | null; invoice_number: string | null; supplier: string | null; gross_amount: number; due_date: string | null }
+type RibaPayable = { id: string; supplier_id: string | null; invoice_number: string | null; supplier: string | null; gross_amount: number; due_date: string | null; installment_number: number | null; installment_total: number | null }
 type LineRow = {
   id: string
   raw_supplier: string | null
@@ -91,7 +91,7 @@ export default function RibaDistintaModal({
   const loadPayables = useCallback(async () => {
     const { data } = await supabase
       .from('payables')
-      .select('id, supplier_id, invoice_number, supplier_name, gross_amount, due_date, payment_method, default_payment_method, is_provisional_paid, status, bank_transaction_id, is_placeholder, closed_manually, suppliers(name, payment_method, default_payment_method)')
+      .select('id, supplier_id, invoice_number, supplier_name, gross_amount, due_date, installment_number, installment_total, payment_method, default_payment_method, is_provisional_paid, status, bank_transaction_id, is_placeholder, closed_manually, suppliers(name, payment_method, default_payment_method)')
       .eq('company_id', companyId)
     const rows = (data || []) as unknown as Array<Record<string, unknown>>
     const list: RibaPayable[] = rows
@@ -116,6 +116,8 @@ export default function RibaDistintaModal({
         supplier: ((r.suppliers as { name?: string } | null)?.name) || (r.supplier_name as string) || null,
         gross_amount: Number(r.gross_amount) || 0,
         due_date: (r.due_date as string) ?? null,
+        installment_number: (r.installment_number as number) ?? null,
+        installment_total: (r.installment_total as number) ?? null,
       }))
     setPayables(list)
   }, [companyId])
@@ -319,7 +321,7 @@ export default function RibaDistintaModal({
                         <div className="text-xs text-amber-700 inline-flex items-center gap-1 py-1"><AlertTriangle size={13} /> nessuna RiBa aperta per questo fornitore</div>
                       ) : (
                         <>
-                          <div className="text-[11px] text-slate-400 mb-1">Seleziona le fatture e le eventuali note di credito (che scalano) che compongono l'effetto — il netto deve fare l'importo:</div>
+                          <div className="text-[11px] text-slate-400 mb-1">Seleziona le fatture e le eventuali note di credito (che scalano) che compongono l'effetto — il netto deve fare l'importo. Di ogni riga è scritta la scadenza e, quando la fattura è a rate, quale rata è:</div>
                           <div className="max-h-52 overflow-auto divide-y divide-slate-50">
                             {cands.map(p => {
                               const checked = sel[l.id]?.has(p.id) || false
@@ -328,6 +330,15 @@ export default function RibaDistintaModal({
                                 <label key={p.id} className="flex items-center gap-2 py-1 text-xs cursor-pointer hover:bg-slate-50 rounded px-1">
                                   <input type="checkbox" checked={checked} onChange={() => toggle(l.id, p.id)} className="rounded border-slate-300" />
                                   <span className={`w-24 shrink-0 ${isNc ? 'text-rose-500' : 'text-slate-500'}`}>{isNc ? 'NC' : 'fatt.'} {p.invoice_number || '—'}</span>
+                                  {/* scadenza e numero di rata: due rate della stessa fattura hanno lo
+                                      stesso numero e spesso lo stesso importo, e senza questo non si
+                                      distinguono (S.B.A. 890FV2026, 01/12/2026) */}
+                                  <span className="shrink-0 text-slate-400 whitespace-nowrap">
+                                    {p.due_date ? p.due_date.slice(0, 10).split('-').reverse().join('/') : '—'}
+                                    {(p.installment_total ?? 1) > 1 && (
+                                      <span className="text-slate-500"> · rata {p.installment_number ?? '?'}/{p.installment_total}</span>
+                                    )}
+                                  </span>
                                   <span className="text-slate-400 flex-1 truncate">{p.supplier || ''}</span>
                                   <span className={`font-medium ${isNc ? 'text-rose-600' : 'text-slate-700'}`}>{isNc ? '−' : ''}{fmt(Math.abs(p.gross_amount))} €</span>
                                 </label>
