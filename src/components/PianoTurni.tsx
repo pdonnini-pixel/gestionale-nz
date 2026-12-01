@@ -11,6 +11,7 @@
 // come gli ingressi attesi. Quello di «Regole e orari» vale solo per un
 // negozio senza traffico (né suo né la forma media degli altri).
 
+import { testoRiposi } from '../lib/quandoLavora';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AlertTriangle, CheckCircle2, ChevronLeft, ChevronRight, Copy, Info, Mail, MessageCircle, Printer, RefreshCw, Send, Trash2 } from 'lucide-react';
 import { allungaVersoModa, almenoDuePersone, attesoDelleDate, fabbisognoDaTraffico, tettoDelLunedi, type StoricoTraffico } from '../lib/pianoMensile';
@@ -1035,11 +1036,7 @@ export default function PianoTurni({ companyId, outletId, nomeNegozio, dati, puo
                     <div className="text-xs text-slate-500">{p.ore != null ? `${p.ore} h` : 'a chiamata'}</div>
                     {/* Dove ci sono i riposi per persona (migration 405) si scelgono in «Persone e riposi»: qui si leggono. */}
                     {riposi.disponibile && ((riposi.preferiti.get(p.scheda.id)?.length ?? 0) > 0 || (riposi.mai.get(p.scheda.id)?.length ?? 0) > 0) && (
-                      <div className="mt-0.5 text-[11px] text-slate-500">
-                        {(riposi.preferiti.get(p.scheda.id)?.length ?? 0) > 0 && <>riposa di preferenza {riposi.preferiti.get(p.scheda.id)!.map((g) => NOMI_GIORNO_BREVI[g].toLowerCase()).join(', ')}</>}
-                        {(riposi.preferiti.get(p.scheda.id)?.length ?? 0) > 0 && (riposi.mai.get(p.scheda.id)?.length ?? 0) > 0 && ' · '}
-                        {(riposi.mai.get(p.scheda.id)?.length ?? 0) > 0 && <>mai {riposi.mai.get(p.scheda.id)!.map((g) => NOMI_GIORNO_BREVI[g].toLowerCase()).join(', ')}</>}
-                      </div>
+                      <div className="mt-0.5 text-[11px] text-slate-500">{testoRiposi(riposi.preferiti.get(p.scheda.id) ?? [], riposi.mai.get(p.scheda.id) ?? [])}</div>
                     )}
                     {haGiorniLiberi && !riposi.disponibile && p.ore != null && (puoScrivere || giorniLiberi.has(p.scheda.id)) && (
                       <label className="mt-0.5 flex items-center gap-1 text-[11px] text-slate-500" title="Il giorno libero che resta lo stesso ogni settimana. Lo sceglie il sistema alla prima proposta; se lo cambi qui resta quello che decidi tu.">

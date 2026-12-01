@@ -55,10 +55,11 @@ describe('QuandoLavoraRiposi', () => {
     const d = await monta();
     expect(bottone(d, 'Lunedì: lavora', 'Mai').getAttribute('aria-pressed')).toBe('true');
     expect(bottone(d, 'Mercoledì: lavora', 'Solo in certe ore').getAttribute('aria-pressed')).toBe('true');
-    expect(bottone(d, 'Mercoledì: riposo', 'Di preferenza').getAttribute('aria-pressed')).toBe('true');
-    expect(bottone(d, 'Venerdì: riposo', 'Mai').getAttribute('aria-pressed')).toBe('true');
+    expect(bottone(d, 'Mercoledì: giorno libero', 'Preferito').getAttribute('aria-pressed')).toBe('true');
+    expect(bottone(d, 'Venerdì: giorno libero', 'Mai libero').getAttribute('aria-pressed')).toBe('true');
     expect(d.textContent).toContain('non lavora');
-    expect(d.textContent).toContain('si lavora: il riposo si sceglie nei feriali');
+    expect(d.textContent).toContain('si lavora: il giorno libero si sceglie nei feriali');
+    expect(d.textContent).not.toContain('Giorno libero fisso');
     const salva = [...d.querySelectorAll('button')].find((b) => b.textContent === 'Salva') as HTMLButtonElement;
     expect(salva.disabled).toBe(true); // niente cambiato, anche con fasce in secondi e un riposo salvato sul martedì che non lavora
     expect(d.textContent).not.toContain('modifiche non salvate');
@@ -67,7 +68,7 @@ describe('QuandoLavoraRiposi', () => {
   it('un solo Salva scrive giorni di lavoro e riposi', async () => {
     const d = await monta();
     await act(async () => { bottone(d, 'Lunedì: lavora', 'Sempre').click(); });
-    await act(async () => { bottone(d, 'Lunedì: riposo', 'Di preferenza').click(); });
+    await act(async () => { bottone(d, 'Lunedì: giorno libero', 'Preferito').click(); });
     expect(d.textContent).toContain('modifiche non salvate');
     const salva = [...d.querySelectorAll('button')].find((b) => b.textContent === 'Salva') as HTMLButtonElement;
     await act(async () => { salva.click(); });

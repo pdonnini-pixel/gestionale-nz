@@ -46,8 +46,8 @@ describe('quando lavora e riposi', () => {
   });
 
   it('riassunto dei riposi', () => {
-    expect(testoRiposi([], [])).toBe('riposi decisi dal piano');
-    expect(testoRiposi([2], [5])).toBe('riposa di preferenza mar · mai di riposo ven');
+    expect(testoRiposi([], [])).toBe('giorno libero deciso dall’azienda');
+    expect(testoRiposi([2], [5])).toBe('libero preferito mar · mai libero ven');
   });
 
   it('un riposo salvato su un giorno che ora non lavora resta (revisore, 01/12/2026)', () => {
