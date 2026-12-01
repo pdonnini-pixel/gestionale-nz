@@ -1397,7 +1397,9 @@ function daiTurniNeiGiorniDiFerie(
         const orari = [
           ...suoi.map((t) => [minuti(t.inizio), minuti(t.fine)] as [number, number]),
           [l.apre, l.apre + durata] as [number, number], [l.chiude - durata, l.chiude] as [number, number],
-        ].filter(([a, b]) => a >= l.apre && b <= l.chiude && b - a >= durata);
+        ].filter(([a, b]) => a >= l.apre && b <= l.chiude && b - a >= durata
+          // niente turni che toccano la chiusura di meta' giornata: diventerebbero piu' corti del minimo
+          && !(l.chiusura && a < l.chiusura.alle && b > l.chiusura.dalle));
         const prove: Turno[][] = [];
         for (const [a, b] of orari) {
           const nuovo: Turno = { employeeId: p.id, data: g.data, inizio: hhmm(a), fine: hhmm(b), pausaMinuti: pausaDelTurno(g, a, b, regole) };
