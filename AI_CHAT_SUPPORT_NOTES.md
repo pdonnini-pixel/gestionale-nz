@@ -122,3 +122,11 @@ a chi deve imparare. I passi vanno anche nel contesto dell'assistente (`buildPag
   i file ci siano e che i riquadri siano numerati 1..N.
 - Prima guida: `fatture-moda-xml` (Fatturazione → Converti Excel → XML), nata dalla mail di Sabrina
   del 21/10/2026 che chiedeva a Lilian di convertire due fatture di Moda.
+- Seconda guida: `chiusura-cassa-negozio` (01/12/2026), la chiusura di cassa vista dall'account di
+  negozio (`operatore_cassa`, un solo negozio) sul telefono, dall'apertura del giorno alla conferma,
+  più l'accesso e la password dimenticata. Lo scenario usa tre opzioni dello script: `phone: true`
+  (schermo da telefono, PDF con schermata a sinistra e passi a destra), `db: true` (backend finto
+  con filtri PostgREST, scritture che restano in memoria, RPC, Edge Function e Storage dello
+  scenario) e `now` (data fissa nel browser, così «oggi» e il calendario non cambiano). Le foto degli
+  scontrini sono disegnate dallo script. In sandbox il browser è in
+  `/opt/pw-browsers/chromium-1243/chrome-linux64/chrome` (la cartella cambia con la versione).
