@@ -22,7 +22,8 @@ export function righeDa(accordo: Accordo | null, preferiti: number[], mai: numbe
   return Object.fromEntries(GIORNI_SETTIMANA.map((g) => {
     const f = accordo?.fasce[String(g)]?.[0];
     const lavora: Lavora = accordo && !accordo.giorni.includes(g) ? 'mai' : f ? 'fascia' : 'sempre';
-    const riposo: Riposo = !eFerialeRiposo(g) || lavora === 'mai' ? 'piano' : mai.includes(g) ? 'mai' : preferiti.includes(g) ? 'preferito' : 'piano';
+    // anche nei giorni che oggi non lavora si ricorda il riposo salvato: se il giorno torna lavorato ricompare
+    const riposo: Riposo = !eFerialeRiposo(g) ? 'piano' : mai.includes(g) ? 'mai' : preferiti.includes(g) ? 'preferito' : 'piano';
     return [g, { lavora, dalle: f?.dalle?.slice(0, 5) ?? '', alle: f?.alle?.slice(0, 5) ?? '', riposo }];
   })) as Righe;
 }

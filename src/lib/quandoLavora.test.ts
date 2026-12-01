@@ -24,7 +24,11 @@ describe('quando lavora e riposi', () => {
 
   it('un giorno che non lavora non porta riposi, e nemmeno sabato e domenica', () => {
     const r = righeDa({ giorni: [1, 2, 3, 4, 6, 7], fasce: {}, validoDal: null, validoAl: null, nota: null, festivi: false, speciali: false }, [5], []);
-    expect(r[5].riposo).toBe('piano');
+    expect(r[5].riposo).toBe('preferito'); // ricordato, ma non scritto finché il venerdì non è lavorato
+    expect(riposiDa(r)).toEqual({ preferiti: [], mai: [] });
+    r[5].lavora = 'sempre';
+    expect(riposiDa(r)).toEqual({ preferiti: [5], mai: [] });
+    r[5].lavora = 'mai';
     r[6].riposo = 'preferito';
     expect(riposiDa(r)).toEqual({ preferiti: [], mai: [] });
   });
