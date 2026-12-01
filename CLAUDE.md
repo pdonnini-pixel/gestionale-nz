@@ -300,6 +300,7 @@ Ogni documento che arriva dallo studio paghe (contratti, proroghe, trasformazion
 
 ## 📬 Corrispondenza — chi è chi (regola fissata da Patrizio il 15/09/2026)
 
+- **Veronica**: quando Patrizio parla di Veronica, si scrive SEMPRE a **`gruppolavorogs@gmail.com`** (regola granitica fissata da Patrizio il 01/12/2026). Non cercare altri indirizzi e non chiederlo.
 - **Sabrina** (amministrazione New Zago) si scrive SEMPRE alla casella aziendale **newzago** (dominio dell'azienda, cercare «newzago» in Gmail), **mai** a un indirizzo `studiopoli`: la Sabrina dello Studio Poli è un'altra persona. È lei che manda a Monica il file mensile della Prima Nota.
 - **Monica** (Studio Poli, contabilità) riceve il file della Prima Nota da Sabrina; Patrizio e Lilian in copia le danno supporto.
 - **Lilian** (operativa New Zago): Patrizio le scrive di solito sulla sua Gmail personale; esiste anche la casella owlystic.
