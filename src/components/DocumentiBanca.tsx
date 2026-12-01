@@ -424,6 +424,8 @@ export default function DocumentiBanca({ companyId, accounts, onRefresh }: Props
               <li><b>Prospetti dei fornitori</b> (per esempio «Analisi scadenze» di un fornitore): non sono documenti della banca e non comandano sui pagamenti.</li>
               <li><b>Estratti commissioni Nexi/Amex</b>: per ora si caricano in Banche → Commissioni.</li>
               <li><b>L&apos;elenco delle distinte</b> (l&apos;Excel MPS con una riga per distinta): non contiene gli effetti, carica i PDF delle singole distinte.</li>
+              <li><b>Il promemoria di una giornata</b> (il «Promemoria del conto» della BCC): non è l&apos;estratto conto, i movimenti di quel giorno arrivano da soli e l&apos;estratto del mese li conferma.</li>
+              <li><b>L&apos;avviso di una singola Ri.Ba.</b> spiccata da un fornitore: non ha movimenti; l&apos;addebito arriva dalla banca alla scadenza e si aggancia da solo alla fattura.</li>
               <li><b>Distinte RiBa di banche diverse da MPS</b> e carte di altri emittenti: per ora non si leggono; il file non viene toccato e te lo dico.</li>
             </ul>
           </div>
