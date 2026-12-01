@@ -1,3 +1,39 @@
+> ## Una nota di credito divisa si scala a pezzi, e il modale dice la scadenza (01/12/2026)
+>
+> Patrizio: «insegnalo». Migration `20261201_511` (NZ + Zago, impronta
+> `ef8ba1d75804295b6d2e1907adce3e6c`) e il modale della distinta. **Viene dopo la
+> `NZ_ONLY_20261201_509`**, che divide in due la nota di credito 142 di S.B.A. (PR a parte).
+>
+> **Il motore.** `riba_gruppo_proposto` raccoglieva **tutte** le rate delle note di credito
+> citate in causale, quindi dopo la divisione della nota 142 sommava le due metà e diceva
+> ancora «note di credito citate per 494,10 €, mancano 247,05 €». Ora, quando con tutte le
+> rate il conto non torna, cerca il **sottoinsieme** che lo fa tornare al centesimo. Esito
+> sulla riga di S.B.A. della distinta del 27/11: `quadra = true`, gruppo 872FV2026 r.2
+> (10.591,55) + 890FV2026 r.1 (6.334,85) + 142NC2026 r.2 (−247,05) = **16.679,35**, e il testo
+> lo dice: «2 rate che scadono il 30/11/2026 tornano esatte all'importo dell'effetto, con note
+> di credito scalate per 247,05 €». La menzione delle note nel ramo che quadra è stata
+> aggiunta per questo: senza, si leggeva «2 rate tornano esatte» mentre le righe erano tre.
+>
+> Non indovina al posto di una persona: rinuncia se le rate delle note sono più di 14 (i
+> sottoinsiemi crescono come 2^n) e se esistono **due composizioni diverse** per numero di
+> rate o somma. Due rate da 247,05 della stessa nota sono invece la stessa cosa, e vanno bene.
+>
+> **Un errore da ricordare**: la prima versione non funzionava perché aggregava gli id con
+> `array_agg(ids)` dove `ids` è già un array. In PostgreSQL `array_agg` su una colonna di
+> array produce un array **a due dimensioni**, e `[1]` su quello non restituisce il primo
+> sottoarray ma un elemento vuoto: il risultato era sempre NULL e il blocco non si applicava
+> mai, **senza dare errore**. Ora gli id si aggregano come **testo**
+> (`min(array_to_string(ids, ','))`) e si riconvertono con `string_to_array(...)::uuid[]`.
+>
+> **Il modale.** `RibaDistintaModal.tsx` mostrava di ogni candidato solo tipo, numero,
+> fornitore e importo. Due rate della stessa fattura hanno lo stesso numero e spesso lo stesso
+> importo (S.B.A. 890FV2026: due rate da 6.334,85), quindi chi compone l'effetto **non poteva
+> distinguerle**. Ora ogni riga porta la **scadenza** e, quando la fattura è a rate, «rata
+> N/M». Trovato preparando le istruzioni per Patrizio: se una cosa non si può fare guardando
+> la schermata, il difetto è della schermata.
+>
+---
+
 # Piano di pagamento fornitore + segnalazioni anomalie — Note di implementazione
 
 > ## 🧾 S.B.A. srl: LA DISTINTA DEL 30/11 DICE DUE RATE A META' — TORNATI INDIETRO (2026-11-30) - FATTO
