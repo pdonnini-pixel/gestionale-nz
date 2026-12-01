@@ -23,7 +23,7 @@
 //                    Manda all'utente il link per reimpostare la password.
 //                    Risponde sempre ok, anche se l'email non esiste, per non
 //                    rivelare chi ha un accesso; al massimo una mail al minuto
-//                    per utente.
+//                    per utente. Senza la copia dell'account (dal 01/12/2026).
 //   - "resend_access" → rimanda all'utente l'email per scegliere la password
 //                    (link di recupero: vale anche per chi non e' mai entrato e
 //                    ha l'invito scaduto). Al massimo una al minuto.
@@ -110,7 +110,11 @@ Deno.serve(async (req: Request) => {
         return jsonOk({ ok: true });
       }
       const companyName = await getCompanyName(admin, p.company_id ?? null);
-      const cc = await getCc(admin, p.id);
+      // Niente copia nella «password dimenticata» (Patrizio, 01/12/2026): la
+      // puo' chiedere chiunque dalla pagina di login, quindi il link andrebbe
+      // alla copia senza che nessuno l'abbia scelto. Per un account di negozio
+      // il link nuovo lo manda il Super Advisor dalla busta, scegliendo la copia.
+      const cc: string[] = [];
       const saluto = await nomeSaluto(admin, p.id, "");
       const sent = await sendAuthEmail("recovery", u.email, emailLink(redirectTo, link.properties, "recovery"), companyName, redirectTo, saluto, cc);
       if (!sent) console.error("[admin-manage-user] recover: invio Resend non riuscito");

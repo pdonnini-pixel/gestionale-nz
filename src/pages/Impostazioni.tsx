@@ -880,7 +880,7 @@ function UserSection({ showToast, companyId: COMPANY_ID }: SectionProps) {
               <input type="email" value={form.email_cc} onChange={e => setForm(p => ({ ...p, email_cc: e.target.value }))}
                 placeholder="es. l'amministrazione"
                 className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg focus:ring-2 focus:ring-blue-500" />
-              <p className="text-[11px] text-slate-400 mt-1">Riceve una copia di ogni email del gestionale a questo account (accesso, password, segnalazioni). Vuoto = nessuno.</p>
+              <p className="text-[11px] text-slate-400 mt-1">Riceve una copia delle email del gestionale a questo account (accesso, password, segnalazioni), tranne la «Password dimenticata» chiesta dal login. Vuoto = nessuno.</p>
             </div>
           </div>
           {isCashRole && (
@@ -1036,7 +1036,7 @@ function UserSection({ showToast, companyId: COMPANY_ID }: SectionProps) {
                 </div>
                 <div className="text-xs text-slate-400 truncate" title={u.email}>{u.email}</div>
                 {u.email_cc && (
-                  <div className="text-[11px] text-slate-400 truncate" title="Riceve una copia di ogni email del gestionale a questo account">in copia: {u.email_cc}</div>
+                  <div className="text-[11px] text-slate-400 truncate" title="Riceve una copia delle email del gestionale a questo account, tranne la «Password dimenticata»">in copia: {u.email_cc}</div>
                 )}
                 <div className="flex flex-wrap gap-1 mt-1">
                   {(u.outlet_ids as string[]).map((o: string) => (
