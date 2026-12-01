@@ -107,14 +107,142 @@
 >   * ARCO 504,10 (il ripiego ora trova una sola rata: V1/0075877);
 >   * S.B.A. 11.083,94 (i numeri 965 e 983 ora trovano le meta': 4.087,92 + 6.996,03 =
 >     11.083,95, un centesimo, dentro la tolleranza di 0,02 del ramo dei numeri).
-> Restano 5 effetti per 99.800,85, ognuno con una differenza vera da decidere:
->   * MIAN 48.375,23 → 232,20 (16 rate e le NC 151 e 171)
->   * GRUPPO F.B. 15.921,06 → 3.017,27 (acconto sulla 5828 meno 7 note di credito)
->   * SHINE 12.263,44 → 4.313,92 **in piu'** dell'effetto: al gestionale mancano fatture SHINE
->   * S.B.A. 16.679,35 → 247,05, cioe' **meta'** della nota di credito 142
->   * TANESINI 6.561,77 → 42,09
+> Restano 5 effetti per 99.800,85. Il 01/12/2026 su ognuno e' stata fatta una ricerca
+> **esaustiva** di tutte le combinazioni di rate e note di credito registrate (ricerca a
+> zaino sui centesimi e forza bruta dove gli elementi erano pochi; script in sessione, non
+> versionato). Esito:
+>
+> | effetto | esito |
+> |---|---|
+> | MIAN 48.375,23 | **nessuna combinazione**: con tutte e 16 le rate scadute si fa 48.664,58, cioe' 289,35 di troppo, e nessun sottoinsieme delle sue 7 note di credito vale 289,35 |
+> | S.B.A. 16.679,35 | composizione **nota**: 872 r2 (10.591,55) + 890 r1 (6.334,85) − **meta'** della NC 142 (247,05). Serve dividere in due la nota di credito, come le fatture |
+> | GRUPPO F.B. 15.921,06 | **nessuna combinazione**, provate tutte (11 rate per 1024 insiemi di note di credito) |
+> | SHINE 12.263,44 | le combinazioni **esistono, piu' di cinquanta** finche' le fatture restano divise in tre rate. Accorpate (vedi sotto), le rate vive al 30/11 sono quattro e fanno 7.949,52: **differenza 4.313,92, non spiegata** |
+> | TANESINI 6.561,77 | **nessuna combinazione**: con tutte e 21 le rate scadute si fa 6.603,86, 42,09 di troppo, e le sue note valgono 43,92, 21,96 e 18,30 |
+>
+> **Le fatture SHINE ci sono tutte** (controllato il 01/12 su `electronic_invoices`: ogni
+> fattura elettronica del fornitore ha la sua scadenza, nessuna e' rimasta senza). Resta
+> pero' la differenza di 4.313,92 fra l'effetto e le rate vive al 30/11, e nessun documento
+> registrato la spiega: vedi la sezione sull'accorpamento qui sotto.
+>
+> ### Le note delle righe di distinta invecchiano, e nessuno le aggiorna (01/12/2026)
+>
+> Patrizio: «fai il merge e riscrivi anche la nota». Migration `20261201_502` (NZ+Zago, la
+> concordanza del verbo) e `NZ_ONLY_20261201_503` (le 5 note, con ROLLBACK e backup in
+> `_bkp_note_distinta_20261201`).
+>
+> `fn_bank_doc_ask` non riscrive una domanda che esiste gia', e fa bene (e' il motivo della
+> 493). Ma la **nota sulla riga di distinta** resta quella del giorno del caricamento, e i
+> dati sotto cambiano: il 30/11 S.B.A. e' tornata a due rate, il 01/12 SHINE a una rata per
+> fattura. Risultato, misurato sulle 5 righe non abbinate della distinta del 27/11: **quattro
+> note su cinque citavano numeri che non esistevano piu'**.
+>
+> | riga | la nota diceva | oggi |
+> |---|---|---|
+> | S.B.A. | 4 rate per 27.516,25 €, differenza -10.836,90 € | 2 rate per 16.926,40 €, mancano 247,05 € |
+> | MIAN | 16 rate per 48.143,03 € | 16 rate per 48.664,58 €, mancano 232,20 € |
+> | GRUPPO F.B. | «1 rate» per 12.115,27 € | una rata per 17.904,11 €, mancano 3.805,79 € |
+> | SHINE | 6 rate per 7.949,52 € | 2 rate per 8.091,65 €, mancano 4.313,92 € |
+> | TANESINI | 21 rate per 6.603,86 € | uguale, testo piu' chiaro |
+>
+> La 503 non scrive un testo a mano: chiede a `riba_gruppo_proposto` quello che il motore
+> dice adesso, passandole le rate che le righe abbinate hanno gia' consumato, come fa il
+> caricamento vero. Se il testo torna vuoto la nota si lascia com'e': una nota sbagliata e'
+> meglio di una nota cancellata. Solo il campo `note`, nessun importo, nessun aggancio.
+>
+> **Quello che Sabrina legge e' la DOMANDA, non la nota della riga.** Il campo
+> `riba_distinta_lines.note` non compare in nessuna schermata (`RibaDistintaModal.tsx` non lo
+> legge): e' una traccia interna. Il testo che una persona vede sta in
+> `bank_document_questions.question`, dove la 493 l'aveva copiato il 30/11. Quindi la 503 da
+> sola non si vedeva, e serve la `NZ_ONLY_20261201_504`: per ogni domanda aperta la cui riga
+> e' ancora `unmatched` tiene il prefisso che descrive l'effetto (numero della distinta,
+> importo, fornitore, P.IVA, scadenza, causale: quello viene dal documento e non invecchia) e
+> sostituisce solo la coda generata dal motore, riconosciuta dal marcatore «»): » della 490.
+> Esito: **3 domande riscritte** (S.B.A. riga 3, GRUPPO F.B. riga 14, SHINE riga 17), 2 gia'
+> giuste (TANESINI e MIAN: il 30/11 la 493 aveva aggiornato la domanda ma non la nota, ed e'
+> per questo che le due erano disallineate). Backup in `_bkp_domande_distinta_20261201`.
+>
+> **Due domande restano aperte su righe gia' risolte**: riga 1 ARCO (`matched`, una rata
+> agganciata) e riga 4 S.B.A. 11.083,94 (`confirmed`, due rate). Non sono state toccate: una
+> domanda da chiudere e' una decisione di Patrizio, non di una migration. La riga 4 porta
+> ancora «ha 4 rate», che e' il quadro di prima del ritorno a due rate.
+>
+> **Due cose dette dai revisori e lasciate come debito**, entrambe senza effetto visibile:
+> la 503 scrive in `note` la frase intera, mentre il caricamento ci mette la forma breve
+> («N rate il …, differenza …»), quindi quelle 5 note hanno un formato diverso dalle future;
+> e `p_used` della 503 e della 504 contiene le rate di **tutte** le righe abbinate, mentre il
+> caricamento passa solo quelle consumate fino a quel punto della scansione (per queste
+> righe il risultato coincide, ma su una distinta diversa potrebbe non coincidere).
+>
+> **Da ricordare per il futuro**: un testo salvato che spiega dei numeri invecchia appena i
+> numeri cambiano, e nessuno se ne accorge perche' sembra ancora sensato. Dopo ogni migration
+> che sposta rate o scadenze vanno rilette **sia** le note delle righe di distinta ancora
+> aperte **sia** le domande aperte, che sono due testi diversi e si disallineano fra loro.
+>
+> La 502 sistema anche una concordanza che si leggeva male: «ha una rata che **scadono** il
+> 30/11» e «2 rate che **scade** il 30/11 torna esatta». Il verbo adesso entra nel ramo
+> singolare o plurale insieme al soggetto. Le tre funzioni `riba_*` della 489 e della 490
+> sono SECURITY INVOKER, quindi la guardia della 380 non le riguarda: la RLS delle tabelle
+> sotto si applica da se'.
+>
+> ### SHINE: le tre rate sulla stessa data accorpate in una (01/12/2026)
+>
+> Patrizio: «accorpa le tre rate in una come hai fatto per S.B.A.». Migration
+> `NZ_ONLY_20261201_500_shine_rata_unica` (solo NZ, con ROLLBACK), backup in
+> `_bkp_shine_rata_unica_20261201`.
+>
+> Il problema non era il piano, era la sua forma. **La scheda SHINE e' a UNA rata** dal
+> 05/11 (`numero_rate = 1`, 90 giorni fine mese, `riba_90`, su risposta di Sabrina:
+> controllato su NZ il 01/12), quindi le note del 03/09 e del 30/09 che parlano di tre rate
+> 60-90-120 concordate sono **superate**. Ma su 18 fatture le tre rate c'erano ancora, e
+> erano **tutte sulla stessa data**: tre righe per
+> una sola scadenza. Quella forma moltiplica le combinazioni possibili di un effetto
+> cumulativo senza aggiungere nessuna informazione, ed e' lo stesso difetto corretto su
+> S.B.A. il 30/11. La migration porta l'intero sulla rata 1 e annulla le altre due, solo
+> dove le tre rate hanno la stessa `due_date`, nessun movimento bancario e nessuna chiusura
+> a mano: dove le date sono diverse le rate restano come stanno, perche' quelle hanno un
+> movimento bancario o una chiusura a mano e non si toccano.
+>
+> Esito: **18 fatture accorpate, 36 rate annullate**, debito verso SHINE **178.367,46 prima
+> e dopo**, identico al centesimo (la guardia interna annulla tutto se cambia). Le 30 fatture
+> che restano a piu' rate sono 22 con movimento bancario e 8 chiuse a mano, **zero per altri
+> motivi**: esattamente quelle che le guardie escludono di proposito.
+>
+> **Quello che la guardia interna non guardava** (rilievo dei due revisori, verificato sui
+> dati il 01/12): la somma dei lordi e' invariata *per costruzione*, quindi quel controllo non
+> puo' fallire e non dimostra niente. Il controllo che conta e' il **pagato**: `amount_paid`
+> sulle 18 fatture fa 8.091,65 prima e 8.091,65 dopo, nessun pagamento parziale perso.
+> Gli unici valori diversi fra le tre rate erano i centesimi della divisione per tre. Chi
+> scrive una migration di questo tipo la prossima volta metta nella guardia anche
+> `sum(amount_paid)` e `sum(gross_amount - amount_paid)`, non solo il lordo.
+>
+> Il **ROLLBACK** e' stato riscritto per lo stesso motivo: quello di partenza riportava allo
+> stato del 01/12 *tutte* le righe SHINE, comprese le 30 che la 500 non aveva toccato, e
+> avrebbe cancellato in silenzio un pagamento o una nota arrivati dopo. Ora tocca solo le 54
+> righe accorpate, si ferma se una di loro ha preso un movimento, una chiusura a mano, un
+> aggancio a una distinta o una modifica successiva, e il momento di confronto lo legge dallo
+> storico in `payable_actions`, non da `updated_at` delle rate (che una modifica sposta,
+> nascondendo proprio quello che la guardia deve scoprire).
+>
+> **Sull'effetto da 12.263,44, una cosa da non ripetere.** Contando per fatture intere esiste
+> **una sola** combinazione esatta (1579 + 1587 + 1605 + 1704 + 1788 + 1804). Non e' una
+> prova: 16 fatture fanno 65.536 sottoinsiemi su una finestra di 48.000 euro, quindi una
+> coincidenza al centesimo e' **attesa**, e quella combinazione **esclude la 1574**, che la
+> causale nomina per prima, mescolando scadenze di novembre e dicembre. Una somma che torna
+> non vale niente se la composizione non ha senso: su un insieme grande, prima di proporre
+> una combinazione, chiedersi quante ne esistono per caso.
+>
+> Lettura solida: l'effetto del 30/11 copre 1574 + 1579 − NC 151 − NC 152 = 7.949,52, e le
+> 4.313,92 che restano non stanno in nessun documento registrato. Serve la composizione
+> dell'effetto dalla banca o dal fornitore.
+>
+> **Conseguenza.** Per tre effetti su cinque (MIAN, GRUPPO F.B., TANESINI) la differenza non
+> si spiega con nessun documento registrato: manca una nota di credito o c'e' un abbuono
+> concordato. Per SHINE serve il dettaglio di quali fatture sono nell'effetto. Per S.B.A.
+> serve la decisione sulle note di credito a meta'. Non e' lavoro che il motore possa fare:
+> serve il dettaglio dai fornitori o da chi tiene l'amministrazione.
 > Finche' queste cinque restano, i tre addebiti del 30/11 non si chiudono da soli: o si
-> compongono gli effetti a mano (e per SHINE serve capire che fatture mancano), oppure si
+> compongono gli effetti a mano (e per SHINE serve la composizione dalla banca), oppure si
 > decide di chiudere i tre movimenti contro la distinta nel suo insieme, che e' una scelta
 > di Patrizio.
 >

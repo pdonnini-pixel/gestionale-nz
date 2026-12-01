@@ -8,6 +8,7 @@ import { ToastProvider } from './components/Toast'
 import { ConfermaProvider } from './components/ui/Conferma'
 import ConfinePagina from './components/ConfinePagina'
 import AvvisoNuovaVersione from './components/AvvisoNuovaVersione'
+import ControlloVersione from './components/ControlloVersione'
 import Layout from './components/Layout'
 import Login from './pages/Login'
 import ResetPassword from './pages/ResetPassword'
@@ -262,6 +263,7 @@ export default function App() {
             <PeriodProvider>
               <AppRoutes />
               <AvvisoNuovaVersione />
+              <ControlloVersione />
             </PeriodProvider>
           </BrowserRouter>
         </CompanyProvider>

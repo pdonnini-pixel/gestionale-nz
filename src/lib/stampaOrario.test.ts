@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
-  pezziTurno,
+  pezziTurno, conStraordinarioDellaSettimana,
   chiApre,
   chiChiude,
   cognomiPerStampa,
@@ -259,5 +259,47 @@ describe('pezziTurno: straordinario distinto dall\'orario (01/12/2026)', () => {
   });
   it('mezz\'ora di straordinario', () => {
     expect(pezziTurno({ inizio: '10:00', fine: '19:30', pausaMinuti: 30, oreStraordinario: 0.5 }).straordinario).toEqual({ inizio: '19:00', fine: '19:30' });
+  });
+});
+
+describe('conStraordinarioDellaSettimana: le ore oltre il contratto (Brugnato, 01/12/2026)', () => {
+  const g = (data: string, nelMese = true) => ({ data, nelMese, chiuso: false, apre: '10:00', chiude: '20:00' });
+  const giorni = [g('2026-11-30', false), g('2026-12-01'), g('2026-12-02'), g('2026-12-03'), g('2026-12-04'), g('2026-12-05'), g('2026-12-06')];
+  // Rossini: 34,5 ore su 30, nessuno straordinario scritto sui turni.
+  const rossini = { nome: 'Rossini', oreSettimana: 30, turni: {
+    '2026-11-30': [{ inizio: '15:00', fine: '20:00', pausaMinuti: 0 }],
+    '2026-12-01': [{ inizio: '10:00', fine: '16:00', pausaMinuti: 0 }],
+    '2026-12-02': [{ inizio: '10:00', fine: '18:00', pausaMinuti: 30 }],
+    '2026-12-04': [{ inizio: '10:00', fine: '14:00', pausaMinuti: 0 }],
+    '2026-12-05': [{ inizio: '10:00', fine: '16:00', pausaMinuti: 0 }],
+    '2026-12-06': [{ inizio: '14:00', fine: '20:00', pausaMinuti: 0 }],
+  } };
+  it('4,5 ore di straordinario sull\'ultimo turno, in fondo', () => {
+    const p = conStraordinarioDellaSettimana(rossini, giorni);
+    expect(totaliPersona(p, giorni)).toEqual({ ore: 34.5, straordinario: 4.5, altroMese: 5 });
+    expect(pezziTurno(p.turni['2026-12-06'][0])).toEqual({ normale: { inizio: '14:00', fine: '15:30' }, straordinario: { inizio: '15:30', fine: '20:00' } });
+    expect(p.turni['2026-12-05'][0].oreStraordinario).toBeUndefined();
+  });
+  it('lo straordinario che non sta in un turno passa a quello prima', () => {
+    const p = conStraordinarioDellaSettimana({ ...rossini, oreSettimana: 25 }, giorni);
+    expect(p.turni['2026-12-06'][0].oreStraordinario).toBe(6);
+    expect(p.turni['2026-12-05'][0].oreStraordinario).toBe(3.5);
+  });
+  it('dentro il contratto niente straordinario', () => {
+    expect(conStraordinarioDellaSettimana({ ...rossini, oreSettimana: 40 }, giorni)).toEqual({ ...rossini, oreSettimana: 40 });
+  });
+  it('straordinario già scritto in parte: resta, e si aggiunge solo quanto manca', () => {
+    const scritto = { ...rossini, turni: { ...rossini.turni, '2026-12-05': [{ inizio: '10:00', fine: '16:00', pausaMinuti: 0, oreStraordinario: 2 }] } };
+    const p = conStraordinarioDellaSettimana(scritto, giorni);
+    expect(p.turni['2026-12-05'][0].oreStraordinario).toBe(2);
+    expect(p.turni['2026-12-06'][0].oreStraordinario).toBe(2.5);
+    expect(totaliPersona(p, giorni).straordinario).toBe(4.5);
+  });
+  it('straordinario già scritto tutto: niente da aggiungere', () => {
+    const scritto = { ...rossini, turni: { ...rossini.turni, '2026-12-05': [{ inizio: '10:00', fine: '16:00', pausaMinuti: 0, oreStraordinario: 4.5 }] } };
+    expect(conStraordinarioDellaSettimana(scritto, giorni)).toBe(scritto);
+  });
+  it('un quarto d\'ora esatto oltre il contratto non conta, come a video', () => {
+    expect(conStraordinarioDellaSettimana({ ...rossini, oreSettimana: 34.25 }, giorni)).toEqual({ ...rossini, oreSettimana: 34.25 });
   });
 });

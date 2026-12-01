@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { cambiaBlocco, giorniBloccati, lunediBloccati } from './settimaneBloccate';
+import { cambiaBlocco, ferieDellaFotografia, fotografaSettimana, giorniBloccati, lunediBloccati, turniDellaFotografia } from './settimaneBloccate';
 
 describe('settimane bloccate del piano del mese', () => {
   it('senza blocchi salvati: nessun giorno bloccato', () => {
@@ -23,5 +23,39 @@ describe('settimane bloccate del piano del mese', () => {
   it('valori sporchi nel riepilogo non rompono niente', () => {
     expect(lunediBloccati(['2026-11-30', 7, null, 'ciao', '2026-11-30'])).toEqual(['2026-11-30']);
     expect(lunediBloccati('2026-11-30')).toEqual([]);
+  });
+});
+
+describe('fotografia della settimana bloccata (01/12/2026)', () => {
+  const turni = [
+    { employee_id: 'a', data: '2026-11-30', inizio: '10:00:00', fine: '15:00:00', pausa_minuti: 0, origine: 'manuale', stato: 'pubblicato' },
+    { employee_id: 'b', data: '2026-12-02', inizio: '10:00:00', fine: '16:00:00', pausa_minuti: 0, origine: 'proposta', stato: 'bozza' },
+    { employee_id: 'a', data: '2026-12-01', inizio: '15:00', fine: '20:00', pausa_minuti: 0, origine: 'manuale', stato: 'bozza', straordinario: true, ore_straordinario: '1.50' },
+    { employee_id: 'c', data: '2026-12-03', inizio: '10:00', fine: '18:00', pausa_minuti: 30, origine: 'proposta', stato: 'annullato' },
+    { employee_id: 'c', data: '2026-12-07', inizio: '10:00', fine: '18:00', pausa_minuti: 30, origine: 'proposta', stato: 'bozza' },
+  ];
+  it('tiene solo i giorni del mese della settimana, senza annullati, in ordine e con gli orari a minuti', () => {
+    const f = fotografaSettimana(turni, '2026-12-02', '2026-12');
+    expect(f.map((t) => `${t.employee_id}|${t.data}|${t.inizio}-${t.fine}`)).toEqual(['a|2026-12-01|15:00-20:00', 'b|2026-12-02|10:00-16:00']);
+    expect(f[0]).toMatchObject({ origine: 'manuale', straordinario: true, ore_straordinario: 1.5 });
+  });
+  it('rilegge la fotografia dal database scartando le righe incomplete', () => {
+    const f = fotografaSettimana(turni, '2026-11-30', '2026-12');
+    expect(turniDellaFotografia([...f, { data: '2026-12-01' }, null], '2026-11-30', '2026-12')).toEqual(f);
+    expect(turniDellaFotografia('x', '2026-11-30', '2026-12')).toEqual([]);
+  });
+});
+
+describe('proposte di ferie nella fotografia (01/12/2026)', () => {
+  it('tiene solo le proposte complete nei giorni del mese della settimana', () => {
+    const v = [
+      { employeeId: 'a', data: '2026-12-02', voce: 'F01', tipo: 'giornata', ore: 5 },
+      { employeeId: 'a', data: '2026-11-30', voce: 'F01', tipo: 'giornata', ore: 5 },
+      { employeeId: 'b', data: '2026-12-03', voce: 'F01', tipo: 'mezza', ore: 5 },
+      { employeeId: 'b', data: '2026-12-04', voce: 'F01', tipo: 'ore', ore: 0 },
+      null,
+    ];
+    expect(ferieDellaFotografia(v, '2026-11-30', '2026-12')).toEqual([{ employeeId: 'a', data: '2026-12-02', voce: 'F01', tipo: 'giornata', ore: 5 }]);
+    expect(ferieDellaFotografia({}, '2026-11-30', '2026-12')).toEqual([]);
   });
 });
