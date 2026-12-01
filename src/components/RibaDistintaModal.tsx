@@ -333,8 +333,8 @@ export default function RibaDistintaModal({
                                   {/* scadenza e numero di rata: due rate della stessa fattura hanno lo
                                       stesso numero e spesso lo stesso importo, e senza questo non si
                                       distinguono (S.B.A. 890FV2026, 01/12/2026) */}
-                                  <span className="w-36 shrink-0 text-slate-400">
-                                    {p.due_date ? new Date(p.due_date).toLocaleDateString('it-IT') : '—'}
+                                  <span className="shrink-0 text-slate-400 whitespace-nowrap">
+                                    {p.due_date ? p.due_date.slice(0, 10).split('-').reverse().join('/') : '—'}
                                     {(p.installment_total ?? 1) > 1 && (
                                       <span className="text-slate-500"> · rata {p.installment_number ?? '?'}/{p.installment_total}</span>
                                     )}

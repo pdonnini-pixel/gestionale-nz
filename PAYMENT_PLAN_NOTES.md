@@ -25,6 +25,26 @@
 > mai, **senza dare errore**. Ora gli id si aggregano come **testo**
 > (`min(array_to_string(ids, ','))`) e si riconvertono con `string_to_array(...)::uuid[]`.
 >
+> **Il criterio di equivalenza, corretto dalla 512** (impronta `032cf39ebc2533e4dbd245fb434f28a4`
+> su NZ e Zago). Nella 511 due composizioni erano «la stessa cosa» quando avevano lo stesso
+> numero di rate e la stessa somma: troppo largo. Con la nota 142 divisa in 50+50 e la nota 150
+> in 60+40, entrambe fanno 100 con due rate, quindi la funzione credeva di avere una sola
+> composizione e proponeva quella con l'uuid più basso; dove il fornitore ha un solo effetto
+> con quella scadenza il chiamante **chiude da sé**, e avrebbe chiuso **la nota sbagliata** (la
+> cassa tornava, l'altra nota restava aperta). Rilievo del revisore del database. Ora
+> l'equivalenza si misura sulla **firma** della composizione, cioè l'elenco «numero della nota
+> : importo» delle rate scelte: due metà da 247,05 della nota 142 hanno la stessa firma e
+> restano interscambiabili, 50+50 di una nota e 60+40 di un'altra no, e la funzione rinuncia.
+> La 512 sistema anche il testo, che diceva «note di credito scalate» anche con una sola nota.
+>
+> **Resta vero, e va saputo**: la funzione guarda **una riga per volta**, e `p_used` contiene
+> solo le rate delle righe già abbinate. Due righe dello stesso fornitore con la stessa
+> scadenza, entrambe da comporre, possono ricevere la stessa proposta. Non si chiude niente da
+> solo in quel caso (`unico_effetto` è false quando gli effetti sono due) e nel modale la
+> scadenza e il numero di rata si vedono. Sulla distinta del 27/11 il caso non si presenta: la
+> seconda riga di S.B.A. è già confermata con altre fatture (983 e 965), quindi le sue rate
+> stanno in `p_used` e la proposta per la prima riga è corretta. Verificato sui dati.
+>
 > **Il modale.** `RibaDistintaModal.tsx` mostrava di ogni candidato solo tipo, numero,
 > fornitore e importo. Due rate della stessa fattura hanno lo stesso numero e spesso lo stesso
 > importo (S.B.A. 890FV2026: due rate da 6.334,85), quindi chi compone l'effetto **non poteva

@@ -3,6 +3,12 @@
 -- =============================================================================
 -- Rimette il comportamento per cui una nota divisa in rate viene sommata per
 -- intero, quindi su S.B.A. torna il «mancano 247,05 €».
+--
+-- ORDINE: se e' applicata anche la 512, va eseguito PRIMA il suo rollback, perche'
+-- questo cerca i blocchi nella forma che avevano con la 511.
+-- Toglie tutti e tre gli innesti, compreso il suffisso sul testo del ramo che
+-- quadra: lasciarlo avrebbe reso la 511 non riapplicabile, perche' la sua ancora
+-- («END);») non esisteva piu'. Rilievo dei revisori, 01/12/2026.
 -- =============================================================================
 
 BEGIN;
@@ -66,8 +72,15 @@ BEGIN
   v_nc_somma_p numeric;
   v_nc_q     int;
 $c$, '');
+  -- il terzo innesto: il testo del ramo che quadra torna come prima
+  v_def := replace(v_def, $c$                      END)
+               || CASE WHEN COALESCE(v_nc_somma, 0) <> 0
+                       THEN format(', con note di credito scalate per %s',
+                                   public.fn_eur_it(abs(v_nc_somma)))
+                       ELSE '' END;$c$, $c$                      END);$c$);
 
-  IF position('v_nc_ids_p' in v_def) <> 0 THEN
+  IF position('v_nc_ids_p' in v_def) <> 0
+     OR position('note di credito scalate per' in v_def) <> 0 THEN
     RAISE EXCEPTION 'Rollback 511: la correzione e'' ancora nel corpo, mi fermo';
   END IF;
 
