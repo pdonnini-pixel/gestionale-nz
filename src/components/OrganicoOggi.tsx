@@ -44,6 +44,9 @@ type Props = {
   /** la richiesta (nuova o modifica) e' stata aperta: la pagina la azzera,
    *  cosi' tornando sulla scheda non si riapre da sola */
   onRichiestaGestita?: () => void;
+  /** sotto-scheda decisa dall'indirizzo della pagina; senza, la tiene il riquadro */
+  sotto?: 'organico' | 'confronto';
+  onSotto?: (s: 'organico' | 'confronto') => void;
 };
 
 const COLORE_STATO: Record<string, string> = {
@@ -80,12 +83,15 @@ function prossimaData(p: PersonaOggi): string {
   return '';
 }
 
-export default function OrganicoOggi({ companyId, versione = 0, richiestaNuova = 0, onScheda, onImportElenco, onRichiestaGestita }: Props) {
+export default function OrganicoOggi({ companyId, versione = 0, richiestaNuova = 0, onScheda, onImportElenco, onRichiestaGestita, sotto: sottoEsterno, onSotto }: Props) {
   const { profile } = useAuth();
   const { toast } = useToast();
   const puoScrivere = puoTenereOrganico(profile?.role);
 
-  const [sotto, setSotto] = useState<'organico' | 'confronto'>('organico');
+  // la sotto-scheda puo' stare nell'indirizzo (/dipendenti/organico/confronto): allora la decide la pagina
+  const [sottoLocale, setSottoLocale] = useState<'organico' | 'confronto'>('organico');
+  const sotto = sottoEsterno ?? sottoLocale;
+  const setSotto = (s: 'organico' | 'confronto') => { if (onSotto) onSotto(s); else setSottoLocale(s); };
   const [dati, setDati] = useState<DatiOrganico | null>(null);
   const [caricamento, setCaricamento] = useState(true);
   const [data, setData] = useState(oggiRoma());

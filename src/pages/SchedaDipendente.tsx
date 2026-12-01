@@ -174,7 +174,7 @@ export default function SchedaDipendente() {
 
   const tornaIndietro = () => {
     if (window.history.length > 1 && (location.state as { daElenco?: boolean } | null)?.daElenco) navigate(-1);
-    else navigate('/dipendenti?view=oggi');
+    else navigate('/dipendenti/organico');
   };
   const vaiSezione = (k: SezioneScheda) => { if (segmentoGiusto) navigate(percorsoDipendente(segmentoGiusto, k)); };
   const ricarica = async () => { await caricaTutto(); await caricaOrganicoPersona(); if (emp) await caricaPersona(emp.id); };
@@ -205,7 +205,7 @@ export default function SchedaDipendente() {
       <div className="max-w-xl mx-auto mt-16 bg-white border border-slate-200 rounded-xl p-6 text-center">
         <p className="font-semibold text-slate-900">{errore ? 'Non riesco a leggere i dipendenti' : 'Persona non trovata'}</p>
         <p className="text-sm text-slate-500 mt-1">{errore ?? 'L\'indirizzo non corrisponde a nessuna persona di questa azienda: aprila dall\'elenco.'}</p>
-        <button type="button" onClick={() => navigate('/dipendenti?view=oggi')} className="mt-4 px-4 py-2 rounded-lg bg-blue-600 text-white text-sm font-medium">Vai all'elenco dei dipendenti</button>
+        <button type="button" onClick={() => navigate('/dipendenti/organico')} className="mt-4 px-4 py-2 rounded-lg bg-blue-600 text-white text-sm font-medium">Vai all'elenco dei dipendenti</button>
       </div>
     );
   }
@@ -320,7 +320,7 @@ export default function SchedaDipendente() {
       )}
 
       {sezione === 'ferie' && (
-        <FeriePersona saldi={saldi} richieste={richieste} onVai={() => navigate('/dipendenti?view=ferie')} />
+        <FeriePersona saldi={saldi} richieste={richieste} onVai={() => navigate('/dipendenti/ferie')} />
       )}
 
       {sezione === 'documenti' && (
