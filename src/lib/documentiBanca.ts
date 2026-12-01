@@ -762,6 +762,9 @@ export function fraseEsitoDistinta(e: EsitoDistinta): string {
 
 // ── Cosa non si carica qui ─────────────────────────────────────────────────
 
+// «PROMEMORIA DEL CONTO 0002/001/017334 - EUR» (BCC Valdarno Fiorentino).
+const RE_PROMEMORIA = /PROMEMORIA\s+DEL\s+CONTO/i
+
 /**
  * Documenti che arrivano spesso ma che non sono della banca o non servono qui.
  * Torna il messaggio da mostrare, o null se il documento va letto.
@@ -800,8 +803,6 @@ export function motivoNonSupportato(p: { nome: string; righe: string[]; dalPdf: 
   return null
 }
 
-// «PROMEMORIA DEL CONTO 0002/001/017334 - EUR» (BCC Valdarno Fiorentino).
-const RE_PROMEMORIA = /PROMEMORIA\s+DEL\s+CONTO/i
 
 /**
  * L'Excel dell'estratto conto che la BCC scarica difettoso: nella colonna «Data
