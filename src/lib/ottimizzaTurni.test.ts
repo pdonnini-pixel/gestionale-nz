@@ -643,3 +643,47 @@ describe('la proposta usa il MODA arrotondato sopra le fasce (25/11/2026)', () =
     expect(oreScoperte(giorni, dopo)).toBe(0);
   });
 });
+
+// Patrizio, 01/12/2026: «se vengono definiti dei giorni dove c'è una preferenza, se possibile si
+// accoglie la preferenza, se no vale la regola del giorno libero scelto dal sistema».
+describe('giorno libero: prima la preferenza, poi il giorno scelto dal sistema', () => {
+  const giorni = settimana('2026-11-16');
+  const prima = proposta(giorni);
+  // carla: il sistema le ha dato il lunedì, lei chiede il giovedì
+  const riposi = { preferiti: new Map([['carla', [4]]]) };
+  const dopo = ottimizzaSettimana(giorni, prima, persone(), regole, { giornoLibero, riposi, guida: ['anna', 'carla'], responsabile: 'anna' });
+  const lavora = (id: string, iso: number) => dopo.some((t) => t.employeeId === id && giornoIso(t.data) === iso);
+
+  it('la preferenza si accoglie: carla è libera il giovedì', () => {
+    expect(lavora('carla', 4)).toBe(false);
+  });
+
+  it('con la preferenza accolta il lunedì del sistema non pesa e non è una deroga', () => {
+    const d = derogheSettimana({ giorni, turni: dopo, persone: persone().map((p) => ({ ...p, nome: p.id })), regole, giornoLibero, riposi });
+    expect(d.filter((x) => x.regola === 'giorno_libero' && x.employeeId === 'carla')).toEqual([]);
+  });
+
+  it('se la preferenza non si accoglie, il giorno del sistema torna a contare', () => {
+    // giovedì messo a mano a carla: la preferenza salta, quindi il lunedì torna a essere il suo giorno libero
+    const conGiovedi = dopo.filter((t) => !(t.employeeId === 'carla' && giornoIso(t.data) === 4))
+      .concat([{ employeeId: 'carla', data: giorni[3].data, inizio: '10:00', fine: '16:00' } as Turno]);
+    const lunedi = conGiovedi.concat(lavora('carla', 1) ? [] : [{ employeeId: 'carla', data: giorni[0].data, inizio: '10:00', fine: '16:00' } as Turno]);
+    const d = derogheSettimana({ giorni, turni: lunedi, persone: persone().map((p) => ({ ...p, nome: p.id })), regole, giornoLibero, riposi });
+    const suoi = d.filter((x) => x.regola === 'giorno_libero' && x.employeeId === 'carla').map((x) => giornoIso(x.data)).sort();
+    expect(suoi).toEqual([1, 4]);
+  });
+
+  it('nel motore: se il giovedì preferito non si può dare, carla resta libera il lunedì del sistema', () => {
+    // giovedì le altre tre non ci sono: il negozio non resta mai vuoto, quindi carla deve lavorarlo
+    const gio = giorni[3].data;
+    const pers = persone().map((p) => (p.id === 'carla' ? p : { ...p, nonDisponibile: new Set([gio]) }));
+    const out = ottimizzaSettimana(giorni, proposta(giorni).filter((t) => t.data !== gio || t.employeeId === 'carla'), pers, regole, { giornoLibero, riposi, guida: ['anna', 'carla'], responsabile: 'anna' });
+    expect(out.some((t) => t.employeeId === 'carla' && t.data === gio)).toBe(true);
+    expect(out.some((t) => t.employeeId === 'carla' && giornoIso(t.data) === 1)).toBe(false);
+  });
+
+  it('senza preferenze resta tutto come prima: nessuno lavora nel giorno del sistema', () => {
+    const base = ottimizzaSettimana(giorni, prima, persone(), regole, { giornoLibero, guida: ['anna', 'carla'], responsabile: 'anna' });
+    for (const t of base) expect(giornoLibero.get(t.employeeId)).not.toBe(giornoIso(t.data));
+  });
+});
