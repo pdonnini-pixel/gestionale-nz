@@ -64,7 +64,7 @@ function funzioni380() {
  */
 const AGGIUNTE = [
   { nome: 'riba_distinta_addebiti', origine: 'migration 491' },
-  { nome: 'try_match_riba_effetti_da_distinta', origine: 'migration 505' },
+  { nome: 'try_match_riba_effetti_da_distinta', origine: 'migration 507' },
 ]
 
 /** Funzione -> chiamata che il suo corpo deve contenere. */

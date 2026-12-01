@@ -1,5 +1,5 @@
 -- =============================================================================
--- ROLLBACK 505 — il motore torna a cercare fra tutte le rate scadute
+-- ROLLBACK 507 (applicata come 505) — il motore torna a cercare fra tutte le rate scadute
 -- =============================================================================
 -- Toglie l'innesto dalla funzione vecchia e lascia la funzione nuova in piedi ma
 -- non chiamata da nessuno (non si droppa: puo' essere stata usata a mano, e i
@@ -27,10 +27,10 @@ BEGIN
     FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
    WHERE n.nspname = 'public' AND p.proname = 'try_match_riba_effetti_bank_transaction';
   IF v_def IS NULL THEN
-    RAISE EXCEPTION 'Rollback 505: la funzione non esiste';
+    RAISE EXCEPTION 'Rollback 507: la funzione non esiste';
   END IF;
   IF position('try_match_riba_effetti_da_distinta' in v_def) = 0 THEN
-    RAISE EXCEPTION 'Rollback 505: la 505 non risulta applicata';
+    RAISE EXCEPTION 'Rollback 507: la 505 non risulta applicata';
   END IF;
 
   v_def := replace(v_def, v_new, '');
@@ -38,7 +38,7 @@ BEGIN
 $c$, '');
 
   IF position('try_match_riba_effetti_da_distinta' in v_def) <> 0 THEN
-    RAISE EXCEPTION 'Rollback 505: l''innesto e'' ancora nel corpo, mi fermo';
+    RAISE EXCEPTION 'Rollback 507: l''innesto e'' ancora nel corpo, mi fermo';
   END IF;
 
   EXECUTE v_def;

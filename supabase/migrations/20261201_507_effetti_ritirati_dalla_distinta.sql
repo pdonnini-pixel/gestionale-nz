@@ -1,8 +1,17 @@
 -- =============================================================================
--- 505 — «EFFETTI RITIRATI»: i candidati sono gli EFFETTI della distinta,
+-- 507 — «EFFETTI RITIRATI»: i candidati sono gli EFFETTI della distinta,
 --        non tutte le rate scadute negli ultimi cinque giorni
 -- NZ + Zago. Nessun dato cambiato dalla migration: cambia come il motore cerca.
 -- =============================================================================
+--
+-- SUL NUMERO: dentro la funzione, nelle note che scrive sulle rate e in
+-- `reconciliation_log` si legge «migration 505», perche' con quel numero e' stata
+-- applicata su NZ e Zago il 01/12/2026. Nel frattempo il 505 e' stato preso su
+-- main da `20261201_505_settimane_bloccate_riposi`, quindi nel repo questa diventa
+-- la 507. I testi dentro il corpo NON si cambiano: cambiarli vorrebbe dire
+-- riscrivere la funzione viva e perdere l'allineamento al byte fra repo e
+-- database, e le note gia' scritte sulle dieci rate chiuse direbbero comunque 505.
+-- Rilievo del revisore del database, 01/12/2026.
 --
 -- IL CASO, misurato il 01/12/2026 sulla distinta 139611727 (file di Sabrina
 -- «RI.BA 30112026.pdf», 32 effetti per 140.159,64 €). La banca ha addebitato i 30

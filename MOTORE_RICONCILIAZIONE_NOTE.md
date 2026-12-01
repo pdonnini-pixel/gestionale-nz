@@ -1,7 +1,10 @@
 ## «EFFETTI RITIRATI»: i candidati sono gli effetti della distinta (01/12/2026)
 
-Migration `20261201_505` (NZ + Zago, impronta del corpo identica al byte fra repo e
-vivo: `d68670263a1dba66b7b17ede6d6fa385`).
+Migration `20261201_507` (NZ + Zago, impronta del corpo identica al byte fra repo e
+vivo: `d68670263a1dba66b7b17ede6d6fa385`). **Applicata come 505**: i testi dentro la
+funzione e le note scritte sulle rate dicono «migration 505», perche' nel frattempo il
+505 e' stato preso su main da `settimane_bloccate_riposi` e nel repo questa e' la 507.
+I corpi non si toccano, per non perdere l'allineamento al byte.
 
 **Il caso.** La banca ha addebitato i 30 effetti della distinta 139611727 con scadenza
 30/11 in **tre movimenti**, e ognuno dice quanti effetti contiene:
@@ -40,6 +43,44 @@ risultato.
 valida: i due addebiti grossi danno «due soluzioni» e la funzione non tocca niente,
 giustamente, perché l'unicità della partizione si vede solo risolvendo i tre insieme.
 Si chiuderanno dalla scorciatoia, appena i cinque effetti cumulativi saranno composti.
+
+**I rilievi dei revisori, recepiti con la 508** (NZ + Zago, impronta
+`610c20f10137d6cc4a64966d4bcc0e83`), e tutti e cinque validi:
+
+1. **le rate devono essere in regola** (sicurezza): prendevo le rate da
+   `matched_payable_ids` senza nessun filtro, mentre il motore vecchio scartava
+   segnaposto, stati fuori dal giro e rate con una nota di credito ancora da
+   applicare. Il quadrare della somma non dice niente sullo stato: una rata
+   annullata passava. Controllato sui dati che le dieci già chiuse erano tutte in
+   regola, poi aggiunto il filtro (stati ammessi: da_pagare, in_scadenza, scaduto,
+   pagato, parziale, nota_credito);
+2. **la data di pagamento non si sovrascrive** (database): le rate su cui lavora
+   la funzione sono spesso già chiuse dalla conferma della distinta, che scrive
+   `payment_date`; l'UPDATE la buttava via. Contro la regola «si riempiono solo i
+   campi vuoti»;
+3. **tetto alle combinazioni** (database): i due tagli valgono solo con importi
+   diversi fra loro. Con molti effetti dello stesso importo (canoni fissi) ogni
+   sottoinsieme li passa, e Postgres tiene in memoria un livello intero della
+   ricorsione: con 40 candidati e N=12 oltre 10^8 stati. Siccome la
+   riconciliazione notturna gira su tutti i movimenti, un caso del genere
+   fermerebbe anche gli altri. Ora le combinazioni si contano prima e sopra due
+   milioni si rinuncia. Un `statement_timeout` dentro la funzione non servirebbe:
+   non riavvia il timer dello statement in corso;
+4. **i candidati escludono gli effetti già legati a un movimento** (database): la
+   scorciatoia li escludeva, la ricerca no. Questo ha avuto un effetto che non mi
+   aspettavo e che vale più della correzione stessa: **i due addebiti grossi non
+   sono più ambigui**. Ora la prova a vuoto risponde «2 effetti su 10 da comporre»
+   per gli 84.612,17 (S.B.A. e MIAN) e «3 su 10» per i 49.330,83 (TANESINI,
+   GRUPPO F.B., SHINE), cioè esattamente la partizione che la ricerca in Python
+   aveva trovato: il motore adesso la trova da sé;
+5. **blocco di riga** sul movimento (`FOR UPDATE`), perché cron e persona non
+   scrivano due volte.
+
+**Il numero.** Applicata su NZ e Zago come 505, poi rinumerata 507 nel repo perché
+nel frattempo il 505 è stato preso su main da `settimane_bloccate_riposi`. I testi
+dentro il corpo e le note scritte sulle rate dicono «505»: non si toccano, per non
+perdere l'allineamento al byte. Lezione: **il numero va riletto da `origin/main`
+subito prima del commit**, non quando si comincia a scrivere.
 
 **Tre errori trovati scrivendola**, tutti dalla prova a vuoto prima di toccare un dato:
 `min()` non esiste sugli uuid; in una CTE ricorsiva il primo ramo deve avere lo stesso
