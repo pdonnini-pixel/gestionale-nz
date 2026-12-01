@@ -125,6 +125,66 @@
 > pero' la differenza di 4.313,92 fra l'effetto e le rate vive al 30/11, e nessun documento
 > registrato la spiega: vedi la sezione sull'accorpamento qui sotto.
 >
+> ### Le note delle righe di distinta invecchiano, e nessuno le aggiorna (01/12/2026)
+>
+> Patrizio: «fai il merge e riscrivi anche la nota». Migration `20261201_502` (NZ+Zago, la
+> concordanza del verbo) e `NZ_ONLY_20261201_503` (le 5 note, con ROLLBACK e backup in
+> `_bkp_note_distinta_20261201`).
+>
+> `fn_bank_doc_ask` non riscrive una domanda che esiste gia', e fa bene (e' il motivo della
+> 493). Ma la **nota sulla riga di distinta** resta quella del giorno del caricamento, e i
+> dati sotto cambiano: il 30/11 S.B.A. e' tornata a due rate, il 01/12 SHINE a una rata per
+> fattura. Risultato, misurato sulle 5 righe non abbinate della distinta del 27/11: **quattro
+> note su cinque citavano numeri che non esistevano piu'**.
+>
+> | riga | la nota diceva | oggi |
+> |---|---|---|
+> | S.B.A. | 4 rate per 27.516,25 €, differenza -10.836,90 € | 2 rate per 16.926,40 €, mancano 247,05 € |
+> | MIAN | 16 rate per 48.143,03 € | 16 rate per 48.664,58 €, mancano 232,20 € |
+> | GRUPPO F.B. | «1 rate» per 12.115,27 € | una rata per 17.904,11 €, mancano 3.805,79 € |
+> | SHINE | 6 rate per 7.949,52 € | 2 rate per 8.091,65 €, mancano 4.313,92 € |
+> | TANESINI | 21 rate per 6.603,86 € | uguale, testo piu' chiaro |
+>
+> La 503 non scrive un testo a mano: chiede a `riba_gruppo_proposto` quello che il motore
+> dice adesso, passandole le rate che le righe abbinate hanno gia' consumato, come fa il
+> caricamento vero. Se il testo torna vuoto la nota si lascia com'e': una nota sbagliata e'
+> meglio di una nota cancellata. Solo il campo `note`, nessun importo, nessun aggancio.
+>
+> **Quello che Sabrina legge e' la DOMANDA, non la nota della riga.** Il campo
+> `riba_distinta_lines.note` non compare in nessuna schermata (`RibaDistintaModal.tsx` non lo
+> legge): e' una traccia interna. Il testo che una persona vede sta in
+> `bank_document_questions.question`, dove la 493 l'aveva copiato il 30/11. Quindi la 503 da
+> sola non si vedeva, e serve la `NZ_ONLY_20261201_504`: per ogni domanda aperta la cui riga
+> e' ancora `unmatched` tiene il prefisso che descrive l'effetto (numero della distinta,
+> importo, fornitore, P.IVA, scadenza, causale: quello viene dal documento e non invecchia) e
+> sostituisce solo la coda generata dal motore, riconosciuta dal marcatore «»): » della 490.
+> Esito: **3 domande riscritte** (S.B.A. riga 3, GRUPPO F.B. riga 14, SHINE riga 17), 2 gia'
+> giuste (TANESINI e MIAN: il 30/11 la 493 aveva aggiornato la domanda ma non la nota, ed e'
+> per questo che le due erano disallineate). Backup in `_bkp_domande_distinta_20261201`.
+>
+> **Due domande restano aperte su righe gia' risolte**: riga 1 ARCO (`matched`, una rata
+> agganciata) e riga 4 S.B.A. 11.083,94 (`confirmed`, due rate). Non sono state toccate: una
+> domanda da chiudere e' una decisione di Patrizio, non di una migration. La riga 4 porta
+> ancora «ha 4 rate», che e' il quadro di prima del ritorno a due rate.
+>
+> **Due cose dette dai revisori e lasciate come debito**, entrambe senza effetto visibile:
+> la 503 scrive in `note` la frase intera, mentre il caricamento ci mette la forma breve
+> («N rate il …, differenza …»), quindi quelle 5 note hanno un formato diverso dalle future;
+> e `p_used` della 503 e della 504 contiene le rate di **tutte** le righe abbinate, mentre il
+> caricamento passa solo quelle consumate fino a quel punto della scansione (per queste
+> righe il risultato coincide, ma su una distinta diversa potrebbe non coincidere).
+>
+> **Da ricordare per il futuro**: un testo salvato che spiega dei numeri invecchia appena i
+> numeri cambiano, e nessuno se ne accorge perche' sembra ancora sensato. Dopo ogni migration
+> che sposta rate o scadenze vanno rilette **sia** le note delle righe di distinta ancora
+> aperte **sia** le domande aperte, che sono due testi diversi e si disallineano fra loro.
+>
+> La 502 sistema anche una concordanza che si leggeva male: «ha una rata che **scadono** il
+> 30/11» e «2 rate che **scade** il 30/11 torna esatta». Il verbo adesso entra nel ramo
+> singolare o plurale insieme al soggetto. Le tre funzioni `riba_*` della 489 e della 490
+> sono SECURITY INVOKER, quindi la guardia della 380 non le riguarda: la RLS delle tabelle
+> sotto si applica da se'.
+>
 > ### SHINE: le tre rate sulla stessa data accorpate in una (01/12/2026)
 >
 > Patrizio: «accorpa le tre rate in una come hai fatto per S.B.A.». Migration
