@@ -82,6 +82,8 @@ const emptyForm = (closedBy: string): FormState => ({
 const LS_CLOSED_BY = 'nz_cassa_closed_by'
 const BUCKET = 'cash-closings'
 const NO_PHOTO_HINT = 'senza foto potrà essere chiesto un chiarimento'
+/** Immagine d'esempio della foto unica, la stessa della guida passo passo. */
+const ESEMPIO_FOTO = '/guide/chiusura-cassa-negozio/esempio_chiusura.jpg'
 
 function errMsg(e: unknown): string {
   if (e && typeof e === 'object' && 'message' in e) return String((e as { message: unknown }).message)
@@ -153,6 +155,8 @@ export default function ChiusuraCassa() {
   const [deleteOpen, setDeleteOpen] = useState(false)
   const [deleteReason, setDeleteReason] = useState('')
   const [deleting, setDeleting] = useState(false)
+  // Esempio della foto giusta (stessa immagine della guida passo passo).
+  const [esempioOpen, setEsempioOpen] = useState(false)
   /** Foto in lettura automatica (edge function closing-photo-extract), per id allegato. */
   const [readingIds, setReadingIds] = useState<Set<string>>(new Set())
   const fileRef = useRef<HTMLInputElement>(null)
@@ -1037,7 +1041,7 @@ export default function ChiusuraCassa() {
               {/* 1. Totale + canali */}
               <section className="bg-white border border-slate-200 rounded-xl p-4 mb-4 space-y-4">
                 <h2 className="font-semibold text-slate-900">1. Incassi del giorno</h2>
-                <p className="text-xs text-slate-500 -mt-2">Una sola foto: lo scontrino di chiusura del registratore con accanto le chiusure dei POS, come negli esempi. È obbligatoria. Il gestionale legge totale, contanti e chiusure POS e li propone nei campi vuoti: controllali sempre con lo scontrino in mano.</p>
+                <p className="text-xs text-slate-500 -mt-2">Una sola foto: lo scontrino di chiusura del registratore con accanto le chiusure dei POS, come negli esempi (<button type="button" onClick={() => setEsempioOpen(true)} className="text-blue-700 underline font-medium">Guarda un esempio</button>). È obbligatoria. Il gestionale legge totale, contanti e chiusure POS e li propone nei campi vuoti: controllali sempre con lo scontrino in mano.</p>
                 <div>
                   <label className={labelCls}>Totale corrispettivi (dallo scontrino di chiusura)</label>
                   <input inputMode="decimal" value={form.total} disabled={!editable} onChange={(e) => update({ total: e.target.value })} placeholder="0,00" className={(totalHint != null || totalDiff != null) && !readOnly ? `${inputCls} border-red-400 ring-2 ring-red-100` : `${inputCls} border-blue-300 bg-blue-50/40`} />
@@ -1533,6 +1537,12 @@ export default function ChiusuraCassa() {
             <ChevronRight size={16} />Portami al {(blockers ?? [])[0]?.field === 'da_versare' ? 'punto 5' : 'punto 4'}
           </button>
         </div>
+      </Modal>
+
+      {/* Esempio della foto unica: il file è quello della guida passo passo (public/guide/chiusura-cassa-negozio/) */}
+      <Modal open={esempioOpen} onClose={() => setEsempioOpen(false)} title="Esempio di foto giusta">
+        <img src={ESEMPIO_FOTO} alt="Scontrino di chiusura del registratore con accanto le chiusure dei POS" className="w-full rounded-lg border border-slate-200" />
+        <p className="text-sm text-slate-600 mt-3">Scontrino di chiusura e chiusure di tutti i POS insieme, dritti e ben illuminati: si devono leggere i totali.</p>
       </Modal>
 
       {/* Avviso foto facoltative mancanti */}

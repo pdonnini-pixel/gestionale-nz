@@ -40,6 +40,11 @@ CREATE POLICY access_mail_log_select ON public.access_mail_log FOR SELECT TO aut
 
 GRANT SELECT ON public.access_mail_log TO authenticated;
 GRANT SELECT, INSERT, UPDATE, DELETE ON public.access_mail_log TO service_role;
+-- I permessi predefiniti del database danno ad anon e authenticated anche la
+-- scrittura sulle tabelle nuove: si tolgono (applicato su NZ e Zago come
+-- 20261201_499b il 01/12/2026). Resta solo la lettura, filtrata dalla policy.
+REVOKE ALL ON public.access_mail_log FROM anon;
+REVOKE INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER ON public.access_mail_log FROM authenticated;
 
 -- Riserva l'invio: un lock per account (finisce con la transazione), poi se
 -- c'e' gia' un invio nell'ultimo minuto restituisce NULL, altrimenti scrive la

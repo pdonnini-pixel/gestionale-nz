@@ -82,6 +82,78 @@ export const GUIDE_TUTORIALS: GuideTutorial[] = [
       },
     ],
   },
+  {
+    id: 'chiusura-cassa-negozio',
+    title: 'Chiusura cassa del negozio, dal telefono',
+    intro: 'Ogni sera, dal telefono del negozio: una foto, pochi numeri, conferma. Segui i numeri nei cerchi rossi.',
+    pdf: 'guida.pdf',
+    shots: [
+      {
+        image: '1_password.png',
+        title: 'La prima volta: scegli la password',
+        steps: [
+          { n: 1, text: 'Nella mail «Il tuo accesso al gestionale» tocca «Scegli la password», poi «Continua». Scrivi due volte la password (almeno 8 caratteri) e tocca «Salva la password».' },
+        ],
+      },
+      {
+        image: '2_salvata.png',
+        title: 'Password salvata',
+        steps: [
+          { n: 2, text: 'Salva tra i preferiti l’indirizzo che vedi: è quello del gestionale. Poi tocca «Entra nel gestionale».' },
+        ],
+      },
+      {
+        image: '3_accesso.png',
+        title: 'Le volte dopo',
+        steps: [
+          { n: 3, text: 'Apri l’indirizzo salvato, scrivi email e password e tocca «Accedi»: si apre la chiusura cassa.' },
+          { n: 4, text: 'Password dimenticata? Tocca qui: ti arriva una mail per sceglierne una nuova.' },
+        ],
+      },
+      {
+        image: '4_foto.png',
+        title: 'Come fare la foto',
+        steps: [
+          { n: 5, text: 'Tocca «Foto» sotto il totale e inquadra lo scontrino di chiusura del registratore: si devono leggere il totale e i contanti.' },
+          { n: 6, text: 'Accanto, lo scontrino di chiusura di ogni POS.' },
+          { n: 7, text: 'Tutto nella stessa foto, dritto e ben illuminato, senza riflessi: si devono leggere i totali. Questo esempio lo ritrovi nella pagina con «Guarda un esempio».' },
+        ],
+      },
+      {
+        image: '5_dalla_foto.png',
+        title: 'Cosa fa da solo il gestionale',
+        steps: [
+          { n: 8, text: 'Dalla foto legge totale, contanti e ogni POS e li scrive nei campi vuoti («dalla foto»). Controllali con gli scontrini in mano.' },
+          { n: 9, text: 'Fa i conti: totale incassato e contanti che devono esserci in cassa. Legge anche l’importo dalle foto di spese e versamento e ricorda il tuo nome per la volta dopo.' },
+        ],
+      },
+      {
+        image: '6_scrivi.png',
+        title: 'Cosa scrivi tu',
+        steps: [
+          { n: 10, text: 'Vendite con fattura: scrivile in «+ Fatture». Spese, rimborsi o fatture pagate con i contanti: tocca il tipo, scrivi importo e descrizione, fai la foto (per il rimborso basta il motivo).' },
+          { n: 11, text: 'Hai versato in banca? Fai la foto della ricevuta. Se i cedolini sono due, tocca «Ho un altro cedolino di versamento».' },
+        ],
+      },
+      {
+        image: '7_controlli.png',
+        title: 'Conta i contanti: i controlli',
+        steps: [
+          { n: 12, text: 'Conta e scrivi il fondo che resta per domani e, nel punto 5, i contanti da versare. Se non c’è altro oltre al fondo, spunta la casella.' },
+          { n: 13, text: 'Il gestionale confronta i contanti contati con quelli attesi: verde «quadra», rosso «ammanco» o «eccedenza». Se è rosso riconta; se non torna, scrivi il perché nelle note (diventano obbligatorie). Lo stesso vale per «Somma mezzi di pagamento» nel punto 1. I riquadri gialli sotto i campi (fondo diverso dal solito, POS non chiuso) vanno letti.' },
+        ],
+      },
+      {
+        image: '8_conferma.png',
+        title: 'Conferma',
+        steps: [
+          { n: 14, text: 'Tocca «Conferma chiusura». Se manca qualcosa di obbligatorio (foto dello scontrino, fondo, contanti da versare, nota quando non quadra) il gestionale te lo dice e ti porta lì. Se vede qualcosa di strano te lo spiega: a volte puoi confermare lo stesso, a volte ti propone la correzione con un pulsante.' },
+          { n: 15, text: 'Non hai finito? «Salva bozza» e riprendi dopo.' },
+          { n: 16, text: 'Calendario: verde confermata, arancione bozza, rosso manca, grigio negozio chiuso. Negozio chiuso tutto il giorno? Spunta «Negozio chiuso» in alto e conferma, senza numeri né foto. Dopo la conferma non si cambia più niente: se hai sbagliato tocca «Chiedi riapertura» e scrivi il motivo.' },
+        ],
+      },
+    ],
+  },
 ]
 
 export const TUTORIAL_BY_ID = new Map(GUIDE_TUTORIALS.map((t) => [t.id, t]))
