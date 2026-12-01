@@ -15,10 +15,10 @@
 // poi «Salva regole» restavano fuori, e cambiando negozio sparivano senza
 // avviso. Chi esce con modifiche aperte viene fermato e sceglie.
 
+import { bloccaIndietro } from '../lib/guardiaIndietro';
 import { useCallback, useEffect, useMemo, useRef, useState, type MutableRefObject, type ReactNode } from 'react';
 import { Copy, Lock, Plus, Save, Sparkles, Trash2 } from 'lucide-react';
 import FasceEditor, { type FasciaSemplice } from './FasceEditor';
-import EventiDelNegozio from './EventiDelNegozio';
 import StagioniFerie from './StagioniFerie';
 import FeriePermessiNegozio from './FeriePermessiNegozio';
 import { useToast } from './Toast';
@@ -50,10 +50,6 @@ type Props = {
   guardia?: MutableRefObject<(() => Promise<boolean>) | null>;
   /** le persone in servizio nel negozio, per i giorni di riposo */
   persone?: { id: string; nome: string }[];
-  /** scheda «Responsabile e vice»: i selettori li porta la pagina Turni */
-  guida?: ReactNode;
-  /** apre la pagina Eventi di prima (eventi per piu' negozi insieme) */
-  onVaiEventi?: () => void;
 };
 
 /** `cDalle`/`cAlle`: chiusura di meta' giornata (migration 446), vuote = orario continuato */
@@ -74,7 +70,7 @@ const righeSpeciali = (dati: unknown): RigaSpeciale[] => ((dati as SpecialeDb[] 
   .map((x) => ({ id: x.id, data: x.data, chiuso: x.chiuso, apre: t5(x.apre), chiude: t5(x.chiude), persone_extra: x.persone_extra, nota: x.nota ?? '' }));
 const improntaFasce = (f: RigaFascia[]) => JSON.stringify(f.map((x) => [x.id ?? '', x.giorno, x.dalle, x.alle, x.persone]));
 
-export default function OrariNegozio({ companyId, outletId, nomeNegozio, puoScrivere, puoFabbisogno, oreContratto, personeInServizio, altriNegozi = [], onSalvato, guardia, persone = [], guida, onVaiEventi }: Props) {
+export default function OrariNegozio({ companyId, outletId, nomeNegozio, puoScrivere, puoFabbisogno, oreContratto, personeInServizio, altriNegozi = [], onSalvato, guardia, persone = [] }: Props) {
   const { toast } = useToast();
   const [orari, setOrari] = useState<RigaOrario[]>(settimanaVuota());
   // chiusura di meta' giornata (446): se la tabella la conosce, e in quali giorni e' aperta la riga per scriverla
@@ -341,6 +337,25 @@ export default function OrariNegozio({ companyId, outletId, nomeNegozio, puoScri
     const avvisa = (e: BeforeUnloadEvent) => { e.preventDefault(); };
     window.addEventListener('beforeunload', avvisa);
     return () => window.removeEventListener('beforeunload', avvisa);
+  }, [aperte.length]);
+  // Ogni pulsante dei Turni ha il suo indirizzo (01/12/2026): il tasto «indietro» del browser
+  // cambierebbe pulsante senza passare dalla guardia. Con modifiche aperte si resta qui e si
+  // chiede salva / lascia perdere / resta; se si esce, si rifà l'«indietro» (guardiaIndietro.ts).
+  useEffect(() => {
+    if (!aperte.length) return;
+    let togli = () => {};
+    let chiedo = false;
+    togli = bloccaIndietro(() => {
+      // uscita gia' decisa (salvato o lasciato perdere): l'«indietro» va dove doveva
+      if (uscitaDecisa.current) { togli(); window.history.back(); return; }
+      if (chiedo) return; // la domanda e' gia' aperta
+      chiedo = true;
+      new Promise<boolean>((fine) => setChiedeUscita(() => fine)).then((esce) => {
+        chiedo = false;
+        if (esce) { togli(); window.history.back(); }
+      });
+    });
+    return () => togli();
   }, [aperte.length]);
   const rispondiUscita = async (scelta: 'salva' | 'scarta' | 'resta') => {
     const fine = chiedeUscita;
@@ -713,24 +728,15 @@ export default function OrariNegozio({ companyId, outletId, nomeNegozio, puoScri
           </ul>
         </Scheda>
 
-        {guida && (
-          <Scheda n={7} titolo="Referente e vice referente" sotto="Le sole a fare il versamento. Il lunedì una delle due è in negozio.">{guida}</Scheda>
-        )}
+        {/* Referente e vice stanno solo in «Persone e riposi», eventi e giorni speciali solo nel loro pulsante (Patrizio, 01/12/2026: niente doppioni fra i pulsanti dei Turni). */}
 
         <div className="xl:col-span-2 min-w-0">
-          <Scheda n={8} titolo="Eventi e giorni speciali" sotto="">
-            <EventiDelNegozio companyId={companyId} outletId={outletId} nomeNegozio={nomeNegozio} negozi={[{ id: outletId, nome: nomeNegozio }, ...altriNegozi]}
-              puoScrivere={puoScrivere} puoFabbisogno={puoFabbisogno} onSalvato={onSalvato} onVaiEventi={onVaiEventi} />
-          </Scheda>
-        </div>
-
-        <div className="xl:col-span-2 min-w-0">
-          <Scheda n={9} titolo="Ferie e permessi" sotto="La richiesta parte dall’app. Qui decidi chi la approva e quando si può chiedere. Questa scheda ha il suo pulsante «Salva ferie e permessi».">
+          <Scheda n={7} titolo="Ferie e permessi" sotto="La richiesta parte dall’app. Qui decidi chi la approva e quando si può chiedere. Questa scheda ha il suo pulsante «Salva ferie e permessi».">
             <FeriePermessiNegozio companyId={companyId} outletId={outletId} nomeNegozio={nomeNegozio} puoScrivere={puoScrivere} superAdvisor={puoFabbisogno}
               giorniCaldiTutti={!!regole.giorniPieni && (regole.caldiTutti ?? true)} />
           </Scheda>
           {/* stagioni per le ferie proposte (Patrizio, 30/11/2026, migration 495): si salvano riga per riga */}
-          <Scheda n={10} titolo="Stagioni per le ferie" sotto="Bassa e alta stagione del negozio: le ferie che le persone non hanno chiesto il sistema le propone solo in bassa stagione. Ogni periodo si salva subito.">
+          <Scheda n={8} titolo="Stagioni per le ferie" sotto="Bassa e alta stagione del negozio: le ferie che le persone non hanno chiesto il sistema le propone solo in bassa stagione. Ogni periodo si salva subito.">
             <StagioniFerie companyId={companyId} outletId={outletId} puoScrivere={puoScrivere} />
           </Scheda>
         </div>

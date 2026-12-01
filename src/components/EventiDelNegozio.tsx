@@ -231,7 +231,7 @@ export default function EventiDelNegozio({ companyId, outletId, nomeNegozio, neg
               <span className="text-slate-500"> · {date(e)}</span>
               <div className="text-xs text-slate-500">
                 {e.tipo === 'giorno' ? 'come un sabato' : e.tipo === 'periodo' ? `regole ${e.regole_origine === 'domenica' ? 'come la domenica' : e.regole_origine === 'evento' ? 'copiate da un altro evento' : e.regole_origine === 'manuale' ? 'scritte a mano' : 'come un sabato'}` : `evento per ${nomeDi(e.outlet_ids)}`}
-                {con407 && e.tipo === 'giorno' && typeof e.regole?.ferie !== 'boolean' ? ' · ferie e permessi come nei festivi, se la scheda 9 è salvata; altrimenti bloccati' : e.blocca_ferie ? ' · richieste di ferie e permessi bloccate' : e.regole?.ferie === false ? ' · richieste di ferie bloccate' : e.regole?.permessi === false ? ' · richieste di permessi bloccate' : ''}{e.straordinari ? ' · straordinari ammessi' : ''}
+                {con407 && e.tipo === 'giorno' && typeof e.regole?.ferie !== 'boolean' ? ' · ferie e permessi come nei festivi, se la scheda 7 è salvata; altrimenti bloccati' : e.blocca_ferie ? ' · richieste di ferie e permessi bloccate' : e.regole?.ferie === false ? ' · richieste di ferie bloccate' : e.regole?.permessi === false ? ' · richieste di permessi bloccate' : ''}{e.straordinari ? ' · straordinari ammessi' : ''}
               </div>
             </div>
             {puoScrivere && (
@@ -375,7 +375,7 @@ export default function EventiDelNegozio({ companyId, outletId, nomeNegozio, neg
                     </div>
                   </div>
                   <p className="text-xs text-slate-500 mt-1">Per legge c’è sempre almeno un giorno di riposo a settimana: sotto 1 non si scende.</p>
-                  <p className="text-xs text-amber-900 bg-amber-50 border border-amber-200 rounded-lg px-2 py-1.5 mt-2">{con407 ? 'Ferie e permessi si decidono separati: in questi giorni dall’app si chiede solo quello che lasci acceso. Quello che spegni passa solo come eccezione, se nella scheda 9 «Ferie e permessi» il negozio ha scritto chi approva le eccezioni; altrimenti la richiesta è rifiutata.' : 'Ferie e permessi: oggi il blocco delle richieste dall’app vale per tutte e due insieme. Se una delle due è spenta, in questi giorni dall’app non si chiedono né ferie né permessi. La distinzione fra le due arriva con il prossimo aggiornamento.'}</p>
+                  <p className="text-xs text-amber-900 bg-amber-50 border border-amber-200 rounded-lg px-2 py-1.5 mt-2">{con407 ? 'Ferie e permessi si decidono separati: in questi giorni dall’app si chiede solo quello che lasci acceso. Quello che spegni passa solo come eccezione, se nella scheda 7 «Ferie e permessi» il negozio ha scritto chi approva le eccezioni; altrimenti la richiesta è rifiutata.' : 'Ferie e permessi: oggi il blocco delle richieste dall’app vale per tutte e due insieme. Se una delle due è spenta, in questi giorni dall’app non si chiedono né ferie né permessi. La distinzione fra le due arriva con il prossimo aggiornamento.'}</p>
                 </div>
                 <div>
                   <h4 className="font-semibold flex items-center gap-1.5">Persone per fascia {!puoFabbisogno && <Lock size={13} className="text-slate-400" />}</h4>
@@ -397,7 +397,7 @@ export default function EventiDelNegozio({ companyId, outletId, nomeNegozio, neg
                 <h4 className="font-semibold">Riepilogo</h4>
                 <ul className="list-disc pl-5 space-y-1">
                   <li><strong>{bozza.nome}</strong>, {bozza.tipo === 'giorno' ? `giorno speciale del ${formattaDataBreve(bozza.dal)}` : `periodo dal ${formattaDataBreve(bozza.dal)} al ${formattaDataBreve(bozza.al)}`}, per {nomeNegozio}.</li>
-                  {bozza.tipo === 'giorno' && <li>Vale come un sabato: persone per fascia del sabato con gli ingressi MODA sopra, regole dei giorni caldi. {con407 ? 'Ferie e permessi seguono la riga «Festivi e giorni speciali» della scheda 9; se il negozio non ha salvato la scheda restano bloccati.' : 'Richieste di ferie e permessi bloccate.'}</li>}
+                  {bozza.tipo === 'giorno' && <li>Vale come un sabato: persone per fascia del sabato con gli ingressi MODA sopra, regole dei giorni caldi. {con407 ? 'Ferie e permessi seguono la riga «Festivi e giorni speciali» della scheda 7; se il negozio non ha salvato la scheda restano bloccati.' : 'Richieste di ferie e permessi bloccate.'}</li>}
                   {bozza.tipo === 'periodo' && (
                     <>
                       <li>Ingressi dell’anno prima: {v.testo.toLowerCase()}.</li>

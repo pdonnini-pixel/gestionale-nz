@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useMemo, useCallback, useRef, lazy, Suspense } from 'react';
-import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
+import { BASE_TURNI, eIndirizzoTurni } from '../lib/indirizziTurni';
 import type { Row } from '../types/business';
 import { usePeriod } from '../hooks/usePeriod';
 import PageHeader from '../components/PageHeader';
@@ -423,13 +424,23 @@ export default function Dipendenti() {
   const viewParam = searchParams.get('view') === 'organico' ? 'oggi' : searchParams.get('view');
   // Senza ?view= si rientra nell'ultima scheda usata (quindi nell'ultima area); la prima volta, Panoramica.
   const [ricordata] = useState<PersonaleView | null>(() => schedaRicordata());
-  const view: PersonaleView = VALID_VIEWS.includes(viewParam as PersonaleView) ? (viewParam as PersonaleView) : (ricordata ?? 'panoramica');
+  // I Turni hanno indirizzi loro (/dipendenti/turni/<pulsante>, Patrizio 01/12/2026): il percorso vince su ?view=.
+  const { pathname } = useLocation();
+  const inTurni = eIndirizzoTurni(pathname);
+  const navigaVista = useNavigate();
+  const view: PersonaleView = inTurni ? 'turni' : VALID_VIEWS.includes(viewParam as PersonaleView) ? (viewParam as PersonaleView) : (ricordata ?? 'panoramica');
   const area = areaDellaScheda(view);
   const setView = (next: PersonaleView) => {
+    if (next === 'turni') { if (!inTurni) navigaVista(BASE_TURNI); return; }
+    if (inTurni) { navigaVista({ pathname: '/dipendenti', search: `?view=${next}` }); return; }
     const p = new URLSearchParams(searchParams);
     p.set('view', next);
     setSearchParams(p);
   };
+  // /dipendenti?view=turni (link vecchi) e il rientro sull'ultima scheda usata portano all'indirizzo dei Turni.
+  useEffect(() => {
+    if (!inTurni && view === 'turni') navigaVista(BASE_TURNI, { replace: true });
+  }, [inTurni, view, navigaVista]);
   useEffect(() => {
     try {
       window.localStorage.setItem(RICORDO_SCHEDA, view);
@@ -1030,7 +1041,9 @@ export default function Dipendenti() {
             const p = new URLSearchParams(searchParams);
             p.set('view', v);
             if (v === 'ferie') p.set('ferie', 'ratei');
-            setSearchParams(p);
+            // dai Turni (indirizzo loro) si torna su /dipendenti, altrimenti ?view= non conterebbe
+            if (inTurni) navigaVista({ pathname: '/dipendenti', search: `?${p.toString()}` });
+            else setSearchParams(p);
             // «Vai alla conferma»: l'anteprima che aspetta sta più in basso nella scheda
             if (v !== 'ferie') window.setTimeout(() => document.querySelector(`[data-conferma-paghe="${v}"]`)?.scrollIntoView?.({ behavior: 'smooth', block: 'start' }), 200);
           }}

@@ -156,7 +156,7 @@ type BaseMese = {
   lunediPrima: string[];
   /** chi puo' aprire e chi puo' chiudere (migration 418); null dove le colonne mancano */
   abilitazioni: Map<string, Abilitazione> | null;
-  /** eventi e regole del negozio per sapere in quali giorni si possono proporre ferie e permessi (scheda 9) */
+  /** eventi e regole del negozio per sapere in quali giorni si possono proporre ferie e permessi (scheda 7) */
   eventiFerie: EventoFerie[];
   regoleFerie: RegoleFerie | null;
   /**
@@ -492,7 +492,7 @@ export default function PianiMensili({ companyId, outletId, nomeNegozio, dati, p
       caricaRegoleFerie(outletId).catch(() => ({ riga: null, disponibile: false })),
       // chi puo' aprire e chiudere (16/11/2026): null dove le colonne mancano, e la regola resta spenta
       caricaAbilitazioni(companyId).catch((): Map<string, Abilitazione> | null => null)]);
-    // eventi del negozio come li legge la scheda 9: la voce scritta sull'evento comanda
+    // eventi del negozio come li legge la scheda 7: la voce scritta sull'evento comanda
     const eventiFerie: EventoFerie[] = ev.righe.filter((x) => { const ids = x.outlet_ids as string[] | null; return !Array.isArray(ids) || !ids.length || ids.includes(outletId); })
       .map((x) => {
         const reg = (x.regole && typeof x.regole === 'object' ? x.regole : {}) as { ferie?: unknown; permessi?: unknown };
@@ -652,7 +652,7 @@ export default function PianiMensili({ companyId, outletId, nomeNegozio, dati, p
     return stato ? [{ employeeId: g.employee_id, data: g.data, voce: g.voce, ore: g.ore, stato }] : [];
   });
   // I giorni in cui a una persona si può proporre una giornata di ferie o un permesso: dopo oggi,
-  // feriali non festivi, mai nei giorni caldi né negli eventi, e dove la scheda 9 del negozio li ammette.
+  // feriali non festivi, mai nei giorni caldi né negli eventi, e dove la scheda 7 del negozio li ammette.
   const giornoPerProposta = (b: BaseMese, pp: PersonaPiano, d: string, cosa: 'ferie' | 'permessi') => {
     const g = b.giorni.find((x) => x.data === d);
     return !!g && d > oggiRoma() && d.startsWith(mese) && giornoIso(d) <= 5 && !g.chiuso && !g.caldo && !g.evento && !g.speciale
@@ -1336,7 +1336,7 @@ export default function PianiMensili({ companyId, outletId, nomeNegozio, dati, p
     if (!gg.length) return null;
     const b = await caricaBase();
     if (!b) return null;
-    // il giorno nuovo deve essere ammesso: mai un giorno caldo o un evento, e come dice la scheda 9 del negozio
+    // il giorno nuovo deve essere ammesso: mai un giorno caldo o un evento, e come dice la scheda 7 del negozio
     const giornoNuovo = b.giorni.find((x) => x.data === nuova);
     const bloccatiOra = giorniBloccati(pianoAperto?.riepilogo.settimaneBloccate);
     if (bloccatiOra.has(nuova)) throw new Error('Quella settimana è bloccata: sbloccala prima di spostarci una proposta.');

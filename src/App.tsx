@@ -205,6 +205,8 @@ function AppRoutes() {
           <Route path="storico-distinte" element={<StoricoDistinte />} />
           <Route path="banche" element={<Banche />} />
           <Route path="dipendenti" element={<Dipendenti />} />
+          {/* ogni pulsante dei Turni ha il suo indirizzo: vince su dipendenti/:persona perche' il segmento e' fisso */}
+          <Route path="dipendenti/turni/:sottoTurni?" element={<Dipendenti />} />
           <Route path="dipendenti/:persona" element={<SchedaDipendente />} />
           <Route path="dipendenti/:persona/:sezione" element={<SchedaDipendente />} />
           <Route path="conto-economico" element={<ContoEconomico />} />
