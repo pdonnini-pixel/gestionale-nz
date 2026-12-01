@@ -266,6 +266,10 @@ export const PESI = {
   // (Patrizio, 11/11/2026), ma mai lasciando un giorno vuoto o con una persona sola.
   weekendLibero: 4_000_000, // persona che puo' lavorare e non ha turno il sabato o la domenica
   domenicaApertura: 4_000_000, // la referente che il sabato o la domenica non fa il suo orario (apertura + 9 ore)
+  // Giorno di ferie di una collega (Patrizio, 01/12/2026): chi puo' lavorare e non ha turno. Sotto il minimo
+  // delle fasce, che non si perde per questa regola (misura del 01/12 su Brugnato 7-13/12: con il peso del
+  // weekend restavano 4 ore sotto le fasce nei feriali), sopra MODA, straordinario e riposi.
+  riposoGiornoFerie: 50_000,
   sottoMinimo: 100_000,     // persona che manca al minimo delle fasce, per mezz'ora
   scoperta: 10_000,         // persona che manca al traffico MODA, per mezz'ora
   scopertaEsatta: 1_000,    // lo stesso senza arrotondare, per mezz'ora di persona
@@ -285,7 +289,10 @@ export const PESI = {
   // 2026 a Roma Soratte: sotto i 15.000 vinceva la parita' degli straordinari e la responsabile
   // restava con un riposo solo). ──
   riposoVietato: 30_000,    // persona a riposo in un giorno in cui non riposa mai
-  riposoMancante: 25_000,   // riposo che manca per arrivare al minimo del negozio, a persona
+  // Dal 01/12/2026 sotto lo straordinario (Patrizio: «2 riposi se possibile, ma non a fronte degli
+  // straordinari»): un'ora di straordinario (3.000) pesa piu' di un riposo che manca al minimo. Il riposo
+  // di legge resta un vincolo duro (RIPOSO_LEGALE). Fino al 01/12/2026 valeva 25.000.
+  riposoMancante: 2_900,    // riposo che manca per arrivare al minimo del negozio, a persona
   riposoInPiu: 400,         // riposi oltre il minimo, al quadrato: si distribuiscono fra tutte
   // ── Lunedi' a due persone (Patrizio, 12/11/2026): il tetto vince sulle fasce e su MODA (che sul
   // giorno sono gia' tagliate a due), non sul negozio vuoto, sulla persona sola o sulla guida del lunedi'.
@@ -536,7 +543,7 @@ function costo(q: Quadro, st: Stato): number {
     }
     // chi non riposa mai in questo giorno della settimana e non ha un turno
     if (iso <= 5) for (let p = 0; p < P; p++) if ((q.mai[p] >> iso) & 1 && !st[p][riga] && q.puo[p][d]) c += PESI.riposoVietato;
-    if (q.tutti[d]) for (let p = 0; p < P; p++) if (!st[p][riga] && q.weekendDovuto[p][d]) c += PESI.weekendLibero;
+    if (q.tutti[d]) for (let p = 0; p < P; p++) if (!st[p][riga] && q.weekendDovuto[p][d]) c += q.pieno[d] ? PESI.weekendLibero : PESI.riposoGiornoFerie;
     if (!q.pieno[d]) {
       for (let i = 0; i < quanti; i++) for (let j = i + 1; j < quanti; j++) {
         const a = st[inTurno[i]][riga]!; const b = st[inTurno[j]][riga]!;

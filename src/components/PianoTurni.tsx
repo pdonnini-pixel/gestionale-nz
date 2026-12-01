@@ -29,10 +29,10 @@ import {
 } from '../lib/organico';
 import { caricaGiorniConVoce, eProposta } from '../lib/ferieInLineaDb';
 import { caricaDisponibilita, caricaGiorniFerie, caricaStoricoNegozio, nomeNegozio as nomeDelNegozio, puoLavorareIl, MESI_STORICO_PROPRIO, type DatiOrganico } from '../lib/organicoDati';
-import { ottimizzaSettimana, riequilibraRiposi, scegliGiorniLiberi, derogheSettimana, ripartisciStraordinari, sceltePerLaSettimana } from '../lib/ottimizzaTurni';
+import { ottimizzaSettimana, riequilibraRiposi, derogheSettimana, ripartisciStraordinari, sceltePerLaSettimana } from '../lib/ottimizzaTurni';
 import { eventoDaRiga } from '../lib/eventiTurni';
 import { guidaConRipiego } from '../lib/guidaNegozio';
-import { caricaGiorniLiberi, salvaGiorniLiberiDiSistema, impostaGiornoLibero, caricaCoppiePrima, caricaLunediPrima, guidaDelNegozio, caricaRiposi, caricaEventi, caricaAbilitazioni, chiaviDelNegozio, type GiornoLibero, type RiposiPersone, type Abilitazione } from '../lib/regoleNuoveDb';
+import { caricaGiorniLiberi, impostaGiornoLibero, caricaCoppiePrima, caricaLunediPrima, guidaDelNegozio, caricaRiposi, caricaEventi, caricaAbilitazioni, chiaviDelNegozio, type GiornoLibero, type RiposiPersone, type Abilitazione } from '../lib/regoleNuoveDb';
 import { cosaMancaAllaGuida, etichettaRuoloGuida, ruoloGuida } from '../lib/guidaNegozio';
 import { getCurrentTenant } from '../lib/tenants';
 import { fasceDelle, fasciaIl, type Accordo } from '../lib/accordiOrario';
@@ -391,7 +391,8 @@ export default function PianoTurni({ companyId, outletId, nomeNegozio, dati, puo
   [candidati, abilitazioni, guidaTurni.responsabile, guidaTurni.vice]);
   // Dove il negozio ha scritto i riposi minimi il sistema non fissa piu' un giorno: valgono solo quelli decisi a mano.
   const riposoATurnazione = regole.riposiMinSettimana != null;
-  const liberiValidi = new Map([...giorniLiberi].filter(([, g]) => !riposoATurnazione || g.origine === 'manuale').map(([id, g]) => [id, g.giorno]));
+  // Dal 01/12/2026 in tutti i negozi valgono solo i giorni liberi decisi a mano: quello scelto dal sistema non e' fisso.
+  const liberiValidi = new Map([...giorniLiberi].filter(([, g]) => g.origine === 'manuale').map(([id, g]) => [id, g.giorno]));
   // I riposi per il motore: i giorni preferiti e vietati della tabella nuova, piu' il giorno libero
   // deciso a mano con il selettore di questa pagina (finche' resta), che vale come un preferito.
   const riposiMotore = useMemo(() => {
@@ -618,7 +619,7 @@ export default function PianoTurni({ companyId, outletId, nomeNegozio, dati, puo
         .map((t) => ({ employeeId: t.employee_id, data: t.data, inizio: t.inizio, fine: t.fine, pausaMinuti: t.pausa_minuti }));
       // chi viene qui in trasferta e copre il negozio conta come presenza
       const fissiEsterni = [...fissi, ...copertureVerso(trasferte, outletId)];
-      const liberi = riposoATurnazione ? liberiValidi : scegliGiorniLiberi(candidati.map((c) => c.id), new Map([...giorniLiberi].map(([id, g]) => [id, g.giorno])), guida);
+      const liberi = liberiValidi;
       const coppiePrima = await caricaCoppiePrima(companyId, outletId, date[0]);
       // le coppie dei lunedì prima servono a non ripetere la stessa coppia del lunedì fisso (27/11/2026)
       const lunediVisti = await caricaLunediPrima(companyId, outletId, date[0]);
@@ -657,6 +658,8 @@ export default function PianoTurni({ companyId, outletId, nomeNegozio, dati, puo
         // con la tabella dei riposi i giorni preferiti arrivano da li' (anche piu' di uno a testa)
         giornoLibero: riposoATurnazione ? undefined : liberi, guida, coppiePrima, lunediPrima: lunediVisti,
         riempiContratto: !!regole.riempiContratto, giorniGia: giorniFuori, chiavi,
+        // giorni in cui una collega e' in ferie a giornata: le altre lavorano tutte (Patrizio, 01/12/2026)
+        giorniFerie: new Set(date.filter((d) => candidati.some((c) => { const f = inFerie(c.id, d); return !!f && f.tipo === 'giornata'; }))),
         // giorni caldi, apertura e chiusura fra responsabile e vice, riposi, straordinari pari: vuoto dove il negozio non li ha
         ...sceltePerLaSettimana({ giorni, regole, responsabile: guidaTurni.responsabile, vice: guidaTurni.vice, riposi: riposiMotore, giorniFuori: 7 - date.length }),
       };
@@ -666,7 +669,6 @@ export default function PianoTurni({ companyId, outletId, nomeNegozio, dati, puo
       const ottimizzati = applicaChiusure(giorni, allungaVersoModa(giorni, equilibrati, candidatiOtt, regole, fissiTutti), regole);
       // i due turni del lunedì fisso sono turni della proposta come gli altri
       const sistemati = [...ottimizzati, ...lunFissi];
-      if (haGiorniLiberi && !riposoATurnazione) await salvaGiorniLiberiDiSistema(companyId, liberi, giorniLiberi).catch(() => undefined);
       const esito = { ...proposta, turni: sistemati, scoperture: giorni.flatMap((g) => scopertureDelGiorno(g, [...sistemati, ...fissiEsterni])) };
       if (esito.turni.length) {
         // nei negozi con i giorni a massima intensita' lo straordinario della settimana si scrive sui turni dei giorni forti
@@ -1076,8 +1078,10 @@ export default function PianoTurni({ companyId, outletId, nomeNegozio, dati, puo
                           onDragEnd={() => setTrascinato(null)}
                           className={`w-full min-h-[40px] rounded-md px-1.5 py-1 text-xs text-center font-mono ${vivo && puoScrivere ? 'cursor-grab active:cursor-grabbing ' : ''}${vivo
                             ? vivo.stato === 'pubblicato' ? 'bg-blue-100 text-blue-900' : vivo.origine === 'manuale' ? 'bg-violet-100 text-violet-900' : 'bg-blue-50 text-blue-800 border border-dashed border-blue-300'
-                            : nd ? 'bg-slate-100 text-slate-500 font-sans' : g.chiuso ? 'text-slate-300' : 'bg-white text-slate-400 border border-slate-200 hover:bg-slate-50 font-sans'}`}>
-                          {vivo ? `${vivo.inizio}-${vivo.fine}` : nd ? nd : g.chiuso ? '' : 'riposo'}
+                            : nd ? 'bg-slate-100 text-slate-500 font-sans' : g.chiuso ? 'text-slate-300'
+                              // giorno senza turno = riposo, verde con la scritta nera (Patrizio, 01/12/2026)
+                              : `bg-emerald-100 text-black font-sans font-medium hover:bg-emerald-200${riposi.preferiti.get(p.scheda.id)?.includes(giornoIso(g.data)) ? ' ring-2 ring-inset ring-emerald-500' : ''}`}`}>
+                          {vivo ? `${vivo.inizio}-${vivo.fine}` : nd ? nd : g.chiuso ? '' : riposi.preferiti.get(p.scheda.id)?.includes(giornoIso(g.data)) ? 'riposo preferito' : 'riposo aziendale'}
                           {/* Nelle caselle solo l'orario: la pausa non si scrive (Patrizio, 12/11/2026), si vede aprendo il turno */}
                           {vivo && fe && <span className="block font-sans text-emerald-700">permesso {fe.ore} h</span>}
                         </button>

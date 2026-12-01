@@ -26,7 +26,7 @@ import {
   azzeraChiusura, finestraLavoro, pausaDelTurno, applicaChiusure,
   type GiornoPiano, type PersonaTurni, type RegoleTurni, type Turno, type Scopertura, type Fascia,
 } from './turni';
-import { weekendOFestivo, ottimizzaSettimana, riequilibraRiposi, senzaRiposoDiLegge, scegliGiorniLiberi, coppieFeriali, coppiaDelGiorno, sceltePerLaSettimana, ripartisciStraordinari, type RegoleNuove, type ContoChiavi } from './ottimizzaTurni';
+import { weekendOFestivo, ottimizzaSettimana, riequilibraRiposi, senzaRiposoDiLegge, coppieFeriali, coppiaDelGiorno, sceltePerLaSettimana, ripartisciStraordinari, type RegoleNuove, type ContoChiavi } from './ottimizzaTurni';
 import { applicaServizi } from './serviziNegozio';
 
 export { giornoPieno };
@@ -1463,9 +1463,9 @@ function pianificaMeseConRegola(args: {
   const guida = (args.nuove?.guida ?? []).filter((id) => contrattuali.some((p) => p.id === id));
   // Dove il negozio ha scritto i riposi minimi (12/11/2026) il sistema non fissa piu' da solo un
   // giorno: restano quelli decisi a mano, e il riposo lo decide la turnazione settimana per settimana.
-  const giorniLiberi = regole.riposiMinSettimana != null
-    ? new Map(args.nuove?.giornoLibero ?? [])
-    : scegliGiorniLiberi(contrattuali.map((p) => p.id), args.nuove?.giornoLibero, guida);
+  // Dal 01/12/2026 in tutti i negozi (Patrizio: «se non c'è un giorno preferito non devi renderlo fisso, se ti
+  // serve muoverlo muovilo»): valgono solo i giorni decisi a mano, il resto lo decide la turnazione.
+  const giorniLiberi = new Map(args.nuove?.giornoLibero ?? []);
   const coppieViste = new Map(args.nuove?.coppiePrima ?? []);
   // le coppie dei lunedi' gia' fatti, dalla piu' recente: il lunedi' dopo non devono essere le stesse (12/11/2026)
   const lunediVisti = [...(args.nuove?.lunediPrima ?? [])];
@@ -1624,6 +1624,8 @@ function pianificaMeseConRegola(args: {
           // i giorni gia' lavorati nei giorni dell'altro mese della stessa settimana contano nel massimo
           giorniGia: new Map(candidati.map((c) => [c.id, giorniDellaSettimana(lun).filter((d) => !nelMese(d) && (args.oreFuoriMese?.get(c.id)?.get(d) ?? 0) > 0).length])),
           ...(args.nuove?.chiavi ? { chiavi: { ...args.nuove.chiavi, prima: chiaviViste } } : {}),
+          // giorni in cui una collega e' in ferie a giornata: le altre lavorano tutte (Patrizio, 01/12/2026)
+          giorniFerie: new Set(gg.map((g) => g.data).filter((d) => contrattuali.some((p) => p.nonDisponibile.has(d) && (p.oreFerie.get(d) ?? 0) > 0))),
       };
       esito = [...ottimizzaSettimana(gg, esito.filter((t) => !fissiRefSett.has(t)), candidatiOtt, regole, nuoveSett, fissiSett), ...fissiSett];
       // riposi equilibrati (30/11/2026): chi ha meno del minimo passa un turno a chi ne ha di piu', se il conto scende

@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="it"><head><meta charset="utf-8"><title>Mappa delle regole dei turni</title>
+<style>
+body{font-family:-apple-system,Segoe UI,Roboto,sans-serif;background:#f8fafc;color:#0f172a;margin:0;padding:28px;max-width:1100px}
+h1{font-size:22px;margin:0 0 4px}.sotto{color:#475569;font-size:14px;margin:0 0 22px}
+.liv{display:flex;gap:14px;align-items:stretch;margin-bottom:8px}
+.num{flex:0 0 38px;border-radius:10px;display:flex;align-items:center;justify-content:center;font-weight:800;color:#fff;font-size:16px}
+.box{flex:1;border-radius:10px;padding:10px 14px;border:1px solid}
+.box b{font-size:15px}.box p{margin:3px 0 0;font-size:13px;color:#334155}.peso{float:right;font-size:12px;color:#64748b;font-weight:600}
+.l0 .num{background:#0f172a}.l0 .box{background:#e2e8f0;border-color:#94a3b8}
+.l1 .num{background:#b91c1c}.l1 .box{background:#fee2e2;border-color:#fca5a5}
+.l2 .num{background:#c2410c}.l2 .box{background:#ffedd5;border-color:#fdba74}
+.l3 .num{background:#a16207}.l3 .box{background:#fef9c3;border-color:#fde047}
+.l4 .num{background:#15803d}.l4 .box{background:#dcfce7;border-color:#86efac}
+.l5 .num{background:#1d4ed8}.l5 .box{background:#dbeafe;border-color:#93c5fd}
+.l6 .num{background:#64748b}.l6 .box{background:#f1f5f9;border-color:#cbd5e1}
+.freccia{margin:2px 0 8px 52px;color:#64748b;font-size:12px}
+h2{font-size:17px;margin:26px 0 8px}
+.intrecci{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.int{background:#fff;border:1px solid #e2e8f0;border-radius:10px;padding:10px 14px;font-size:13px;line-height:1.5}
+.int b{display:block;font-size:14px;margin-bottom:2px}
+.nota{font-size:12px;color:#64748b;margin-top:18px;line-height:1.5}
+</style></head><body>
+<h1>Mappa delle regole dei turni</h1>
+<p class="sotto">Dall'alto verso il basso: chi sta sopra vale di più. Aggiornata al 01/12/2026. I numeri a destra sono i pesi che il motore usa davvero (<code>PESI</code> in <code>src/lib/ottimizzaTurni.ts</code>): l'ordine lo decide solo Patrizio.</p>
+
+<div class="liv l0"><div class="num">0</div><div class="box"><span class="peso">vincoli: mai</span><b>Non si superano mai</b>
+<p>Riposo di legge (almeno 1 giorno a settimana, al massimo 6 giorni) · turno minimo 4 ore · turno massimo 8 ore pagate nei feriali, 9,5 il sabato, la domenica e nei festivi · nei feriali niente turno da 7,5 · ferie approvate e accordi della persona · nei feriali nessuna oltre il contratto · non si toccano i turni messi a mano, pubblicati, del lunedì fisso, delle settimane bloccate</p></div></div>
+<div class="freccia">↓ dentro questi confini il motore cerca la settimana migliore, pesando le regole qui sotto</div>
+
+<div class="liv l1"><div class="num">1</div><div class="box"><span class="peso">10.000.000.000</span><b>Negozio mai vuoto</b><p>Ogni mezz'ora di apertura ha almeno una persona.</p></div></div>
+<div class="liv l1"><div class="num">2</div><div class="box"><span class="peso">200.000.000</span><b>Mai una persona sola nel giorno · il lunedì c'è la responsabile o la vice</b><p>Se una si ammala la mattina, il negozio apre lo stesso.</p></div></div>
+<div class="liv l1"><div class="num">3</div><div class="box"><span class="peso">100.000.000</span><b>Chi apre e chi chiude ha le chiavi</b><p>Solo dove il negozio ha segnato le abilitazioni.</p></div></div>
+
+<div class="liv l2"><div class="num">4</div><div class="box"><span class="peso">4.000.000 a persona</span><b>Sabato, domenica e festivi lavorano tutte</b><p>Il riposo lì lo mette solo chi fa i turni, a mano. Vale anche l'Immacolata.</p></div></div>
+
+<div class="liv l3"><div class="num">5</div><div class="box"><span class="peso">100.000 a mezz'ora</span><b>Minimo delle fasce</b><p>Le persone che «Orari e fabbisogno» chiede ora per ora.</p></div></div>
+<div class="liv l3"><div class="num">6</div><div class="box"><span class="peso">50.000 a persona</span><b>Giorno di ferie di una collega: le altre lavorano tutte</b><p>Nuova del 01/12/2026. Cede al minimo delle fasce, vince su MODA, straordinario e riposi.</p></div></div>
+<div class="liv l3"><div class="num">7</div><div class="box"><span class="peso">30.000</span><b>Nessun riposo nel giorno «non riposa mai» della persona</b></div></div>
+
+<div class="liv l4"><div class="num">8</div><div class="box"><span class="peso">10.000 a mezz'ora</span><b>Traffico MODA</b><p>Ingressi attesi diviso la soglia del negozio. Le ore che il traffico non chiede restano «da assegnare».</p></div></div>
+<div class="liv l4"><div class="num">9</div><div class="box"><span class="peso">3.000 l'ora</span><b>Straordinario</b><p>Solo sabato, domenica, festivi ed eventi. Dal 01/12/2026 vale più del secondo riposo. Allo stesso peso: lavorare nel giorno libero deciso a mano.</p></div></div>
+<div class="liv l4"><div class="num">10</div><div class="box"><span class="peso">2.900 a persona</span><b>Secondo riposo a testa («se possibile»)</b><p>Il gestionale lo sceglie e lo sposta; «riposo preferito» solo se la persona ha un giorno preferito salvato, altrimenti «riposo aziendale».</p></div></div>
+
+<div class="liv l6"><div class="num">11</div><div class="box"><span class="peso">400 · 300 · 200 · 150 · 60</span><b>Rifiniture</b><p>Riposi in più divisi fra tutte · straordinari pari · niente persone oltre il traffico · pochi turni lunghi invece di tanti corti · coppie diverse da una settimana all'altra · aperture e chiusure divise.</p></div></div>
+
+<h2>Come si intrecciano</h2>
+<div class="intrecci">
+<div class="int"><b>Sopra vince, ma le mezz'ore si sommano</b>Una regola sotto non batte mai una sopra nello stesso punto. Però MODA conta a mezz'ora: 5 mezz'ore scoperte (50.000) pesano quanto una persona a riposo in un giorno di ferie.</div>
+<div class="int"><b>Weekend contro feriali</b>Per far lavorare tutte il sabato e la domenica il motore accetta meno persone in un feriale (sotto il minimo delle fasce), ma mai negozio vuoto o persona sola.</div>
+<div class="int"><b>Ferie di una collega</b>Le altre lavorano tutte, ma non a costo del minimo delle fasce negli altri giorni: misura su Brugnato 7-13/12, col peso del weekend restavano 4 ore sotto le fasce.</div>
+<div class="int"><b>Straordinario contro riposi</b>Prima si evita lo straordinario, poi si cerca il secondo riposo. Il riposo di legge resta sempre. Lo straordinario perde contro MODA: se il traffico chiede una persona in più nel weekend, si fa.</div>
+<div class="int"><b>Ore da assegnare</b>Se il traffico non le chiede, le ore di contratto restano libere: ferie, permessi o turni decide l'HR. Solo con «ore fino al contratto» acceso vanno in turno.</div>
+<div class="int"><b>Cosa scrive la griglia</b>Ogni giorno senza turno né ferie, con il negozio aperto, è un riposo verde con la scritta nera: «riposo preferito» o «riposo aziendale».</div>
+</div>
+<p class="nota">Le regole complete, con date e motivi, sono in CLAUDE.md (regola granitica dei turni) e in ORGANICO_TURNI_NOTES.md. Esistono anche regole che valgono solo dove il negozio le accende: lunedì a due persone, giorni caldi e apertura e chiusura fra responsabile e vice (oggi Roma Soratte), tetto di persone nella giornata.</p>
+</body></html>
