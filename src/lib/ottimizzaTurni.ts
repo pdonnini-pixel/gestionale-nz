@@ -49,6 +49,12 @@ export function weekendOFestivo(data: string): boolean {
 }
 
 export interface RegoleNuove {
+  /**
+   * Giorni in cui qualcuno del negozio e' in ferie (Patrizio, 01/12/2026, «regola fissa e storica»: chi va
+   * in ferie non puo' avere una collega che prende libero): quel giorno le altre lavorano tutte, come il
+   * sabato e la domenica. Il riposo lo puo' mettere solo chi fa i turni, a mano.
+   */
+  giorniFerie?: Set<string>;
   /** giorno libero fisso di ognuno (1 = lunedi' ... 7 = domenica) */
   giornoLibero?: Map<string, number>;
   /** quante volte due persone hanno gia' lavorato insieme nei feriali delle settimane prima: chiave `coppia(a, b)` */
@@ -260,6 +266,10 @@ export const PESI = {
   // (Patrizio, 11/11/2026), ma mai lasciando un giorno vuoto o con una persona sola.
   weekendLibero: 4_000_000, // persona che puo' lavorare e non ha turno il sabato o la domenica
   domenicaApertura: 4_000_000, // la referente che il sabato o la domenica non fa il suo orario (apertura + 9 ore)
+  // Giorno di ferie di una collega (Patrizio, 01/12/2026): chi puo' lavorare e non ha turno. Sotto il minimo
+  // delle fasce, che non si perde per questa regola (misura del 01/12 su Brugnato 7-13/12: con il peso del
+  // weekend restavano 4 ore sotto le fasce nei feriali), sopra MODA, straordinario e riposi.
+  riposoGiornoFerie: 50_000,
   sottoMinimo: 100_000,     // persona che manca al minimo delle fasce, per mezz'ora
   scoperta: 10_000,         // persona che manca al traffico MODA, per mezz'ora
   scopertaEsatta: 1_000,    // lo stesso senza arrotondare, per mezz'ora di persona
@@ -279,7 +289,10 @@ export const PESI = {
   // 2026 a Roma Soratte: sotto i 15.000 vinceva la parita' degli straordinari e la responsabile
   // restava con un riposo solo). ──
   riposoVietato: 30_000,    // persona a riposo in un giorno in cui non riposa mai
-  riposoMancante: 25_000,   // riposo che manca per arrivare al minimo del negozio, a persona
+  // Dal 01/12/2026 sotto lo straordinario (Patrizio: «2 riposi se possibile, ma non a fronte degli
+  // straordinari»): un'ora di straordinario (3.000) pesa piu' di un riposo che manca al minimo. Il riposo
+  // di legge resta un vincolo duro (RIPOSO_LEGALE). Fino al 01/12/2026 valeva 25.000.
+  riposoMancante: 2_900,    // riposo che manca per arrivare al minimo del negozio, a persona
   riposoInPiu: 400,         // riposi oltre il minimo, al quadrato: si distribuiscono fra tutte
   // ── Lunedi' a due persone (Patrizio, 12/11/2026): il tetto vince sulle fasce e su MODA (che sul
   // giorno sono gia' tagliate a due), non sul negozio vuoto, sulla persona sola o sulla guida del lunedi'.
@@ -334,6 +347,8 @@ interface Quadro {
   aprePresenza: number[];
   straordWeekend: boolean;
   pieno: boolean[];
+  /** giorni in cui lavorano tutte: sabato, domenica, festivi (pieno) e giorni di ferie di una collega */
+  tutti: boolean[];
   /** giorni in cui le ore possono andare oltre il contratto perche' caldi */
   straordCaldo: boolean[];
   /** riposi: minimo del negozio (0 = regola spenta), giorni della settimana, preferiti e vietati per persona (bit per giorno 1-7) */
@@ -534,9 +549,8 @@ function costo(q: Quadro, st: Stato): number {
     }
     // chi non riposa mai in questo giorno della settimana e non ha un turno
     if (iso <= 5) for (let p = 0; p < P; p++) if ((q.mai[p] >> iso) & 1 && !st[p][riga] && q.puo[p][d]) c += PESI.riposoVietato;
-    if (q.pieno[d]) {
-      for (let p = 0; p < P; p++) if (!st[p][riga] && q.weekendDovuto[p][d]) c += PESI.weekendLibero;
-    } else {
+    if (q.tutti[d]) for (let p = 0; p < P; p++) if (!st[p][riga] && q.weekendDovuto[p][d]) c += q.pieno[d] ? PESI.weekendLibero : PESI.riposoGiornoFerie;
+    if (!q.pieno[d]) {
       for (let i = 0; i < quanti; i++) for (let j = i + 1; j < quanti; j++) {
         const a = st[inTurno[i]][riga]!; const b = st[inTurno[j]][riga]!;
         const fa = a.s + a.w; const fb = b.s + b.w;
@@ -860,7 +874,7 @@ function riparaWeekend(q: Quadro, st: Stato, c0: number): number {
   let c = c0;
   const lunghezze = [q.minLavoro, 300, 360, 480, 540, 600];
   for (let d = 0; d < q.giorni.length; d++) {
-    if (q.giorni[d].chiuso || !q.pieno[d]) continue;
+    if (q.giorni[d].chiuso || !q.tutti[d]) continue;
     for (let p = 0; p < q.persone.length; p++) {
       if (st[p][d]) continue;
       let meglio: { x: Pezzo; d2: number; y: Pezzo | null; c: number } | null = null;
@@ -905,7 +919,7 @@ function riparaRiposi(q: Quadro, st: Stato, c0: number, r: () => number): number
       if (q.giorniSettimana - lavorati(p) >= q.riposiMin) continue;
       let meglio: { st: Stato; c: number } | null = null;
       for (let d = 0; d < q.giorni.length; d++) {
-        if (!st[p][d] || q.pieno[d] || q.giornoFisso[p][d]) continue;
+        if (!st[p][d] || q.tutti[d] || q.giornoFisso[p][d]) continue;
         const prova = copia(st);
         prova[p][d] = null;
         q.blocco[p][d] = true;
@@ -1149,6 +1163,7 @@ function prepara(
   }
   // sabato, domenica, festivi e giorni di evento: lavorano tutti, la responsabile fa il suo orario
   q.pieno = giorni.map((g) => (nuove.giorniPieni ? nuove.giorniPieni.has(g.data) : weekendOFestivo(g.data)));
+  q.tutti = giorni.map((g, d) => q.pieno[d] || !!nuove.giorniFerie?.has(g.data));
   q.straordCaldo = giorni.map((g, d) => (nuove.giorniStraordinari ? nuove.giorniStraordinari.has(g.data) : q.pieno[d]));
   q.lunDue = giorni.map((g) => !!g.lunediDue && !g.chiuso);
   q.tettoP = giorni.map((g) => (!g.chiuso && g.tettoPersone ? g.tettoPersone : 0));

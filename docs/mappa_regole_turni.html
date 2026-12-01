@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="it"><head><meta charset="utf-8"><title>Mappa delle regole dei turni</title>
+<style>
+body{font-family:-apple-system,Segoe UI,Roboto,sans-serif;background:#f8fafc;color:#0f172a;margin:0;padding:28px;max-width:1200px}
+h1{font-size:22px;margin:0 0 4px}.sotto{color:#475569;font-size:14px;margin:0 0 18px;line-height:1.5}
+h2{font-size:17px;margin:26px 0 10px;display:flex;align-items:center;gap:8px}
+h2 span{display:inline-flex;width:28px;height:28px;border-radius:8px;color:#fff;align-items:center;justify-content:center;font-size:14px}
+.griglia{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}.due{grid-template-columns:repeat(2,1fr)}
+.c{background:#fff;border:1px solid #e2e8f0;border-radius:10px;padding:10px 13px;font-size:13px;line-height:1.45}
+.c b{display:block;font-size:14px;margin-bottom:3px}.c small{color:#64748b}
+.flusso{display:flex;flex-wrap:wrap;gap:6px;align-items:center;font-size:13px}
+.flusso div{background:#fff;border:1px solid #cbd5e1;border-radius:8px;padding:6px 9px}.flusso i{color:#94a3b8;font-style:normal}
+.liv{display:flex;gap:10px;margin-bottom:6px;align-items:stretch}
+.n{flex:0 0 34px;border-radius:8px;color:#fff;font-weight:800;display:flex;align-items:center;justify-content:center}
+.b{flex:1;border-radius:8px;padding:7px 12px;border:1px solid;font-size:13px}.b b{font-size:14px}.p{float:right;color:#64748b;font-size:12px;font-weight:600}
+.r1 .n{background:#b91c1c}.r1 .b{background:#fee2e2;border-color:#fca5a5}
+.r2 .n{background:#c2410c}.r2 .b{background:#ffedd5;border-color:#fdba74}
+.r3 .n{background:#a16207}.r3 .b{background:#fef9c3;border-color:#fde047}
+.r4 .n{background:#15803d}.r4 .b{background:#dcfce7;border-color:#86efac}
+.r5 .n{background:#64748b}.r5 .b{background:#f1f5f9;border-color:#cbd5e1}
+table{border-collapse:collapse;width:100%;background:#fff;font-size:12.5px;border:1px solid #e2e8f0}
+th,td{border-bottom:1px solid #e2e8f0;padding:6px 8px;text-align:left}th{background:#f1f5f9}
+.si{color:#15803d;font-weight:700}.no{color:#94a3b8}
+.nota{font-size:12px;color:#64748b;margin-top:16px;line-height:1.5}
+</style></head><body>
+<h1>Mappa delle regole dei turni</h1>
+<p class="sotto">Come nasce un turno, dall'inizio alla fine. Prima si decide <b>il giorno</b> (quando il negozio è aperto e quante persone servono), poi <b>la persona</b> (quando può lavorare), poi i <b>vincoli che non si superano mai</b>, poi il <b>motore</b> che pesa le regole in ordine di importanza. Aggiornata al 01/12/2026, letta dal codice e dalle regole salvate dei negozi.</p>
+
+<h2><span style="background:#0369a1">A</span> Il giorno: quando il negozio è aperto e quante persone servono</h2>
+<div class="griglia">
+<div class="c"><b>Orari</b>Orari tipo del negozio · «Giorni chiusi e orari diversi» · prima della data di apertura il negozio è chiuso · chiusura di metà giornata (Forte dei Marmi): lì non serve nessuno e chi la attraversa la conta come pausa.</div>
+<div class="c"><b>Giorni speciali</b>Festivi italiani · eventi del negozio (Black Friday, saldi): il giorno speciale singolo vale come un sabato, il periodo speciale ha regole sue · scarico merce e pulizie prima dell'apertura (calendario delle consegne).</div>
+<div class="c"><b>Quante persone (fabbisogno)</b>Ingressi MODA attesi ora per ora diviso la soglia (25 nei feriali, 35 sabato, domenica e festivi). Senza 6 mesi di traffico proprio: negozio di riferimento o media degli altri. Sempre almeno 1 persona, mai più di quelle disponibili.</div>
+<div class="c"><b>Minimo delle fasce</b>Le persone salvate in «Orari e fabbisogno», ora per ora: comandano, MODA aggiunge sopra. «Due persone salvo prima e ultima ora» oggi è spenta in tutti i negozi.</div>
+<div class="c"><b>Lunedì fisso</b>Lunedì normale: due persone con turno pieno, una dall'apertura (10-18:30) e una fino alla chiusura (11:30-20). Una fra responsabile e vice. Chi apre non ha chiuso la domenica prima. Il traffico non aggiunge persone.</div>
+<div class="c"><b>Ore necessarie e ore da assegnare</b>Le ore che il traffico non chiede restano da assegnare (ferie, permessi o turni, decide l'HR). Solo con «ore fino al contratto» acceso vanno in turno (oggi spenta ovunque).</div>
+</div>
+
+<h2><span style="background:#7c3aed">B</span> La persona: quando può lavorare</h2>
+<div class="griglia">
+<div class="c"><b>Contratto</b>Monte ore della settimana intera, da lunedì a domenica, anche a cavallo di due mesi (contano le ore già fatte nell'altro mese).</div>
+<div class="c"><b>Quando lavora (accordi)</b>Giorni e fasce della scheda · spunte «anche festivi» e «anche giorni speciali» · chi non è in servizio nel negozio non c'è.</div>
+<div class="c"><b>Ferie, permessi, trasferte</b>Contano solo i giorni approvati (verdi); valgono le ore scritte. In sospeso = turno normale. Trasferta = ore fuori negozio.</div>
+<div class="c"><b>Riposi della persona</b>Giorni «riposa di preferenza» e «non riposa mai» («Persone e riposi») · giorno libero solo se deciso a mano · i riposi minimi a testa del negozio (oggi 2 dappertutto).</div>
+<div class="c"><b>Ruoli e chiavi</b>Responsabile e vice (il lunedì una delle due; mai in ferie insieme in una settimana con un lunedì) · abilitata ad aprire e a chiudere.</div>
+<div class="c"><b>Cosa si vede</b>Giorno senza turno né ferie = riposo verde con scritta nera: «riposo preferito» o «riposo aziendale».</div>
+</div>
+
+<h2><span style="background:#0f172a">C</span> Vincoli: non si superano mai</h2>
+<div class="griglia">
+<div class="c"><b>Riposo di legge</b>Almeno 1 giorno a settimana, al massimo 6 giorni lavorati, anche a cavallo dei mesi.</div>
+<div class="c"><b>Durata del turno</b>Minimo 4 ore · massimo 8 ore pagate nei feriali (8,5 di presenza) · 9,5 pagate sabato, domenica, festivi e giorni speciali · nei feriali niente turno da 7,5 · orari sulle mezz'ore.</div>
+<div class="c"><b>Pausa</b>Non pagata: niente fino a 6 ore, 30 minuti sopra le 6 (anche oltre le 8). Solo la durata, mai un orario: chi ha il turno conta in negozio per tutto il turno.</div>
+<div class="c"><b>Straordinario</b>Nei feriali nessuna supera il contratto. Le ore in più sono straordinario solo se la settimana supera il contratto.</div>
+<div class="c"><b>Turni fermi</b>Non si toccano: messi a mano, pubblicati, lunedì fisso, settimane bloccate, giorni dell'altro mese, mese chiuso.</div>
+<div class="c"><b>Mai a caso</b>Ferie approvate e accordi della persona sempre rispettati, anche dalla copertura d'emergenza.</div>
+</div>
+
+<h2><span style="background:#b91c1c">D</span> Il motore: chi sta sopra vale di più</h2>
+<div class="liv r1"><div class="n">1</div><div class="b"><span class="p">10 miliardi a mezz'ora</span><b>Negozio mai vuoto</b>, ogni mezz'ora di apertura almeno una persona</div></div>
+<div class="liv r1"><div class="n">2</div><div class="b"><span class="p">200 milioni</span><b>Mai una persona sola nel giorno · il lunedì la responsabile o la vice</b></div></div>
+<div class="liv r1"><div class="n">3</div><div class="b"><span class="p">100 milioni · 50 milioni</span><b>Apertura e chiusura con chi ha le chiavi · il lunedì a due non più di due</b> (lunedì a due solo dove acceso)</div></div>
+<div class="liv r2"><div class="n">4</div><div class="b"><span class="p">4 milioni a persona</span><b>Sabato, domenica e festivi lavorano tutte</b> · la responsabile fa il suo orario nei giorni caldi (Roma Soratte) · <span class="p" style="float:none">2 milioni</span> lunedì a due con una sola fra responsabile e vice</div></div>
+<div class="liv r3"><div class="n">5</div><div class="b"><span class="p">100.000 a mezz'ora</span><b>Minimo delle fasce</b></div></div>
+<div class="liv r3"><div class="n">6</div><div class="b"><span class="p">60.000 · 50.000</span><b>Lunedì: non la stessa coppia della settimana prima · giorno di ferie di una collega: le altre lavorano tutte</b></div></div>
+<div class="liv r3"><div class="n">7</div><div class="b"><span class="p">40.000 · 30.000</span><b>Tetto di persone nella giornata (dove acceso) · nessun riposo nel giorno «non riposa mai» · responsabile e vice si alternano il lunedì</b></div></div>
+<div class="liv r4"><div class="n">8</div><div class="b"><span class="p">10.000 a mezz'ora (+1.000 senza arrotondare)</span><b>Traffico MODA</b></div></div>
+<div class="liv r4"><div class="n">9</div><div class="b"><span class="p">8.000</span><b>Servizi: preferire le persone dedicate</b> a scarico merce e pulizie</div></div>
+<div class="liv r4"><div class="n">10</div><div class="b"><span class="p">3.000 l'ora</span><b>Straordinario</b> (solo weekend, festivi, eventi) · <b>lavorare nel giorno libero o preferito</b>, stesso peso</div></div>
+<div class="liv r4"><div class="n">11</div><div class="b"><span class="p">2.900 a persona</span><b>Secondo riposo a testa</b>, se non costa straordinario</div></div>
+<div class="liv r5"><div class="n">12</div><div class="b"><span class="p">1.000 · 400 · 300 · 200 · 150 · 60 · 50 · 40</span><b>Rifiniture</b>: ore di contratto non usate (solo con «ore fino al contratto») · riposi in più divisi fra tutte · straordinari pari · niente persone oltre il traffico · pochi turni lunghi · coppie diverse · aperture e chiusure divise</div></div>
+
+<h2><span style="background:#0d9488">E</span> L'ordine dei passaggi, settimana per settimana</h2>
+<div class="flusso">
+<div>1 · contratto della settimana (anche a cavallo)</div><i>→</i><div>2 · lunedì fisso</div><i>→</i><div>3 · prima proposta</div><i>→</i><div>4 · ritocco delle scoperture</div><i>→</i><div>5 · negozio mai scoperto</div><i>→</i><div>6 · mai una persona sola</div><i>→</i><div>7 · due turni invece di tre</div><i>→</i><div>8 · sposta e allunga</div><i>→</i><div>9 · weekend senza riposi</div><i>→</i><div>10 · motore con i pesi (D)</div><i>→</i><div>11 · riposi equilibrati</div><i>→</i><div>12 · allunga verso MODA (ore libere)</div><i>→</i><div>13 · accordi e chiusure di metà giornata</div><i>→</i><div>14 · copertura finale, anche con straordinario</div><i>→</i><div>15 · straordinari divisi</div>
+</div>
+
+<h2><span style="background:#a16207">F</span> Scelte del negozio (salvate oggi)</h2>
+<table><tr><th>Negozio</th><th>Soglia feriali / weekend</th><th>Riposi a testa</th><th>Due persone</th><th>Ore fino al contratto</th><th>Giorni caldi</th><th>Lunedì a due</th><th>Traffico da altro negozio</th></tr>
+<tr><td>Barberino</td><td>25 / 35</td><td>2</td><td class="no">no</td><td class="no">no</td><td class="no">no</td><td class="no">no</td><td class="no">no</td></tr>
+<tr><td>Brugnato</td><td>25 / 35</td><td>2</td><td class="no">no</td><td class="no">no</td><td class="no">no</td><td class="no">no</td><td class="no">no</td></tr>
+<tr><td>Franciacorta</td><td>25 / 35</td><td>2</td><td class="no">no</td><td class="no">no</td><td class="no">no</td><td class="no">no</td><td class="no">no</td></tr>
+<tr><td>Palmanova</td><td>25 / 35</td><td>2</td><td class="no">no</td><td class="no">no</td><td class="no">no</td><td class="no">no</td><td class="no">no</td></tr>
+<tr><td>Roma Soratte</td><td>25 / 35</td><td>2</td><td class="no">no</td><td class="no">no</td><td class="si">sì</td><td class="si">sì</td><td class="si">sì (Valmontone)</td></tr>
+<tr><td>Torino</td><td>25 / 35</td><td>2</td><td class="no">no</td><td class="no">no</td><td class="no">no</td><td class="no">no</td><td class="no">no</td></tr>
+<tr><td>Valdichiana</td><td>25 / 35</td><td>2</td><td class="no">no</td><td class="no">no</td><td class="no">no</td><td class="no">no</td><td class="no">no</td></tr>
+<tr><td>Valmontone</td><td>25 / 35</td><td>2</td><td class="no">no</td><td class="no">no</td><td class="no">no</td><td class="no">no</td><td class="no">no</td></tr>
+</table>
+<p class="nota" style="margin-top:6px">Ovunque: turno minimo 4 ore, massimo 8 nei feriali, pausa 30 minuti sopra le 6 ore. Roma Soratte ha anche straordinari pari e il modello dei giorni caldi (lavorano tutte, una fra responsabile e vice apre e l'altra chiude). Zago non ha ancora regole né piani salvati.</p>
+
+<h2><span style="background:#475569">G</span> Prima e dopo il piano</h2>
+<div class="griglia">
+<div class="c"><b>Ferie proposte</b>Solo ferie, mai permessi, e solo dove il negozio ha scritto la bassa stagione · mai nei giorni caldi, eventi, festivi · sono bozze finché qualcuno non le approva.</div>
+<div class="c"><b>Si prepara il mese, si pubblica la settimana</b>Alle ragazze e alle timbrature vale solo il pubblicato · «Ritira la pubblicazione» riporta in bozza da oggi in poi.</div>
+<div class="c"><b>Settimana bloccata</b>«Ricalcola il mese» non la tocca; togliendo e ricreando il piano torna uguale, turni e riposi compresi.</div>
+<div class="c"><b>Modifiche a mano</b>Sempre possibili; se rompono una regola la pagina lo segnala (deroghe).</div>
+<div class="c"><b>Mese chiuso</b>All'arrivo del cedolino i turni non si ricalcolano più.</div>
+<div class="c"><b>Stampa</b>Una pagina per settimana, giorni dell'altro mese in grigio, straordinario in rosso solo nella colonna Ore.</div>
+</div>
+
+<h2><span style="background:#334155">H</span> Come si intrecciano</h2>
+<div class="griglia due">
+<div class="c"><b>Sopra vince, ma le mezz'ore si sommano</b>Nello stesso punto una regola sotto non batte mai una sopra. MODA però conta a mezz'ora: 5 mezz'ore scoperte (50.000) pesano quanto una persona a riposo in un giorno di ferie di una collega.</div>
+<div class="c"><b>Weekend contro feriali</b>Per far lavorare tutte il sabato e la domenica il motore accetta meno persone in un feriale, ma mai negozio vuoto o persona sola.</div>
+<div class="c"><b>Ferie di una collega contro fasce</b>Le altre lavorano tutte, ma non a costo del minimo delle fasce negli altri giorni (Brugnato 7-13/12: col peso del weekend restavano 4 ore sotto le fasce).</div>
+<div class="c"><b>Straordinario contro riposi</b>Prima si evita lo straordinario, poi si cerca il secondo riposo; il riposo di legge resta sempre. Lo straordinario perde contro MODA: se il traffico del weekend chiede una persona in più, si fa.</div>
+<div class="c"><b>Lunedì contro tutto il resto</b>Il lunedì fisso viene deciso prima del motore e non si sposta; dove c'è il lunedì a due, il tetto di due persone vince su fasce e MODA. Un lunedì festivo o di evento segue i giorni caldi.</div>
+<div class="c"><b>Copertura d'emergenza</b>Se dopo tutti i passaggi resta mezz'ora senza nessuno, si copre anche oltre il contratto, ma mai togliendo il riposo di legge, mai in ferie o fuori dagli accordi.</div>
+</div>
+<p class="nota">Fonti: CLAUDE.md (regola granitica dei turni, punti 1-13), ORGANICO_TURNI_NOTES.md, PESI in src/lib/ottimizzaTurni.ts, passaggi di pianificaMese in src/lib/pianoMensile.ts, regole salvate in outlet_shift_rules (NZ, 01/12/2026). L'ordine dei pesi lo decide solo Patrizio; chi lo cambia rimisura tutti i negozi.</p>
+</body></html>
