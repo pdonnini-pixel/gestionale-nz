@@ -14,6 +14,48 @@ export type Database = {
   }
   public: {
     Tables: {
+      // Registro delle mail di accesso scritte dal Super Advisor (migration 499).
+      access_mail_log: {
+        Row: {
+          cc: string[]
+          company_id: string
+          id: string
+          mode: string
+          sent_at: string
+          sent_by: string | null
+          target_user_id: string
+          to_email: string
+        }
+        Insert: {
+          cc?: string[]
+          company_id: string
+          id?: string
+          mode: string
+          sent_at?: string
+          sent_by?: string | null
+          target_user_id: string
+          to_email: string
+        }
+        Update: {
+          cc?: string[]
+          company_id?: string
+          id?: string
+          mode?: string
+          sent_at?: string
+          sent_by?: string | null
+          target_user_id?: string
+          to_email?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "access_mail_log_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "companies"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       attendance_alerts: {
         Row: {
           company_id: string
@@ -31706,6 +31748,17 @@ export type Database = {
       }
     }
     Functions: {
+      access_mail_riserva: {
+        Args: {
+          p_cc: string[]
+          p_company: string
+          p_mode: string
+          p_sent_by: string
+          p_target: string
+          p_to: string
+        }
+        Returns: string
+      }
       dipendenti_demo_ids: { Args: never; Returns: string[] }
       richieste_ferie_demo_ids: { Args: never; Returns: string[] }
       app_push_stato: {

@@ -423,45 +423,52 @@ Deno.serve(async (req: Request) => {
       const u = au?.user as { email?: string; recovery_sent_at?: string; banned_until?: string; last_sign_in_at?: string } | undefined;
       if (!u?.email) return jsonError(404, "Utente senza email.");
       if (u.banned_until && new Date(u.banned_until).getTime() > Date.now()) return jsonError(400, "L'accesso è bloccato: sbloccalo prima di mandare la mail.");
-      // Limite di frequenza dal registro. Se la tabella manca (tenant senza la
-      // 499, cioe' il sito Made) il limite non si applica e l'invio non si
-      // registra; un altro errore di lettura ferma l'invio invece di lasciarlo
-      // passare senza limite.
-      const { data: ultimo, error: logErr } = await admin.from("access_mail_log")
-        .select("sent_at").eq("target_user_id", targetId).order("sent_at", { ascending: false }).limit(1).maybeSingle();
-      const tabellaMancante = !!logErr && ["42P01", "PGRST205"].includes(String((logErr as { code?: string }).code ?? ""));
-      if (logErr && !tabellaMancante) {
-        console.error("[admin-manage-user] access_mail_log lettura:", logErr.message);
-        return jsonError(503, "Registro degli invii non disponibile: riprova fra poco.");
-      }
-      const registroAttivo = !logErr;
-      const ultimoAt = (ultimo as { sent_at?: string } | null)?.sent_at;
-      if (ultimoAt && Date.now() - new Date(ultimoAt).getTime() < 60_000) {
-        return jsonError(429, "Email appena mandata a questo utente: riprova fra un minuto.");
-      }
-      let link = "";
       if (mode === "link") {
         if (!text.includes("{link}")) return jsonError(400, "Nel testo manca {link}: è il punto dove il sistema mette il link per scegliere la password.");
         if (u.recovery_sent_at && Date.now() - new Date(u.recovery_sent_at).getTime() < 60_000) {
           return jsonError(429, "Email appena mandata: riprova fra un minuto.");
         }
+      }
+      const cc = conCopia ? await getCc(admin, targetId) : [];
+      // Riserva dell'invio nel registro (migration 499), PRIMA di mandare: il
+      // database prende un lock per account, quindi due clic nello stesso
+      // istante non fanno partire due mail. Se la funzione manca (tenant senza
+      // la 499, cioe' il sito Made) limite e registro saltano; un altro errore
+      // ferma l'invio invece di lasciarlo passare senza limite.
+      const { data: riservata, error: risErr } = await admin.rpc("access_mail_riserva", {
+        p_company: myCompany, p_sent_by: callerId, p_target: targetId, p_mode: mode, p_to: u.email, p_cc: cc,
+      });
+      const registroMancante = !!risErr && ["42883", "PGRST202", "42P01", "PGRST205"].includes(String((risErr as { code?: string }).code ?? ""));
+      if (risErr && !registroMancante) {
+        console.error("[admin-manage-user] access_mail_riserva:", risErr.message);
+        return jsonError(503, "Registro degli invii non disponibile: riprova fra poco.");
+      }
+      if (!risErr && !riservata) return jsonError(429, "Email appena mandata a questo utente: riprova fra un minuto.");
+      const rigaId = typeof riservata === "string" ? riservata : null;
+      // Se la mail non parte la riga si toglie, cosi' si puo' riprovare subito.
+      const annullaRiserva = async () => {
+        if (!rigaId) return;
+        const { error: delErr } = await admin.from("access_mail_log").delete().eq("id", rigaId);
+        if (delErr) console.error("[admin-manage-user] access_mail_log annulla:", delErr.message);
+      };
+      let link = "";
+      if (mode === "link") {
         const { data: gl, error: linkErr } = await admin.auth.admin.generateLink({
           type: "recovery", email: u.email, ...(redirectTo ? { options: { redirectTo } } : {}),
         });
-        if (linkErr || !gl?.properties?.action_link) return jsonError(400, `Link non generato: ${linkErr?.message ?? "sconosciuto"}`);
+        if (linkErr || !gl?.properties?.action_link) {
+          await annullaRiserva();
+          return jsonError(400, `Link non generato: ${linkErr?.message ?? "sconosciuto"}`);
+        }
         // Stesso «scopo» della busta: chi non e' mai entrato legge il testo del primo accesso.
         link = emailLink(redirectTo, gl.properties, "recovery", u.last_sign_in_at ? "" : "accesso");
         text = text.split("{link}").join(link);
       }
-      const cc = conCopia ? await getCc(admin, targetId) : [];
       const companyName = await getCompanyName(admin, myCompany);
       const sent = await sendCustomEmail(u.email, subject, text, link, companyName, redirectTo, cc);
-      if (!sent) return jsonError(502, "Invio dell'email non riuscito: riprova o comunica tu l'accesso.");
-      if (registroAttivo) {
-        const { error: insErr } = await admin.from("access_mail_log").insert({
-          company_id: myCompany, sent_by: callerId, target_user_id: targetId, mode, to_email: u.email, cc,
-        });
-        if (insErr) console.error("[admin-manage-user] access_mail_log:", insErr.message);
+      if (!sent) {
+        await annullaRiserva();
+        return jsonError(502, "Invio dell'email non riuscito: riprova o comunica tu l'accesso.");
       }
       return jsonOk({ ok: true, mail: "sent", to: u.email, cc });
     }
