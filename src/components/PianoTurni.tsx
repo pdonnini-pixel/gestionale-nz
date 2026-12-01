@@ -30,7 +30,7 @@ import {
 } from '../lib/organico';
 import { caricaGiorniConVoce, eProposta } from '../lib/ferieInLineaDb';
 import { caricaDisponibilita, caricaGiorniFerie, caricaStoricoNegozio, nomeNegozio as nomeDelNegozio, puoLavorareIl, MESI_STORICO_PROPRIO, type DatiOrganico } from '../lib/organicoDati';
-import { ottimizzaSettimana, riequilibraRiposi, derogheSettimana, ripartisciStraordinari, sceltePerLaSettimana } from '../lib/ottimizzaTurni';
+import { ottimizzaSettimana, riequilibraRiposi, nienteRiposoInFerie, derogheSettimana, ripartisciStraordinari, sceltePerLaSettimana } from '../lib/ottimizzaTurni';
 import { eventoDaRiga } from '../lib/eventiTurni';
 import { guidaConRipiego } from '../lib/guidaNegozio';
 import { caricaGiorniLiberi, impostaGiornoLibero, caricaCoppiePrima, caricaLunediPrima, guidaDelNegozio, caricaRiposi, caricaEventi, caricaAbilitazioni, chiaviDelNegozio, type GiornoLibero, type RiposiPersone, type Abilitazione } from '../lib/regoleNuoveDb';
@@ -666,7 +666,7 @@ export default function PianoTurni({ companyId, outletId, nomeNegozio, dati, puo
       };
       const dopoOttimizza = ottimizzaSettimana(giorni, conDue.filter((t) => !fissiTutti.includes(t)), candidatiOtt, regole, nuoveSett, fissiTutti);
       // riposi equilibrati (30/11/2026): chi ha meno del minimo passa un turno a chi ne ha di piu', se il conto scende
-      const equilibrati = riequilibraRiposi(giorni, dopoOttimizza, candidatiOtt, regole, nuoveSett, fissiTutti);
+      const equilibrati = nienteRiposoInFerie(giorni, riequilibraRiposi(giorni, dopoOttimizza, candidatiOtt, regole, nuoveSett, fissiTutti), candidatiOtt, regole, nuoveSett, fissiTutti);
       const ottimizzati = applicaChiusure(giorni, allungaVersoModa(giorni, equilibrati, candidatiOtt, regole, fissiTutti), regole);
       // i due turni del lunedì fisso sono turni della proposta come gli altri
       const sistemati = [...ottimizzati, ...lunFissi];
