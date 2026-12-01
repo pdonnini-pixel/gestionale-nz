@@ -57,3 +57,26 @@ Fuori da Netlify il marker vale `dev`: in locale non serve a niente e non dà fa
 - Il rimedio qui è l'avviso, non il tentativo di tenere in piedi la versione vecchia. I pezzi vecchi
   su Netlify restano raggiungibili ancora per un po' dopo la pubblicazione, ma non è una garanzia su
   cui costruire.
+
+## 3. Il gestionale controlla da solo la versione prima di ogni tasto (01/12/2026)
+
+Nato da Brugnato: la correzione di «Blocca la settimana» era online dalle 12:02, ma la pagina aperta
+prima continuava a girare con il codice vecchio. Alle 12:04 «Togli il piano» e «Crea il piano del mese»
+hanno lavorato senza la correzione, e nessun avviso è comparso, perché l'avviso del punto 1 parte solo
+quando una schermata non si apre. Patrizio: «se dopo una modifica rilasciata clicco un qualsiasi tasto,
+tu mandi la verifica se è da ricaricare una nuova versione».
+
+- `src/lib/controlloVersione.ts` (con test) e `src/components/ControlloVersione.tsx`, montato in `App.tsx`.
+- La versione aperta è il `<meta name="app-commit">` della pagina; quella servita si legge chiedendo
+  `/` al sito con `cache: 'no-store'`. Ogni 30 secondi, e quando si torna sulla scheda del browser.
+- **A ogni tasto** (pulsanti, link, invii di modulo, in fase di cattura) si guarda l'ultimo controllo. Se
+  è scaduto (più di 75 secondi: scheda in secondo piano, computer in stop) il tasto si ferma, si controlla
+  (al massimo 3 secondi, poi parte lo stesso) e riparte da solo (`el.click()`) se la versione è la stessa.
+  Con la scheda in primo piano il controllo è sempre fresco, quindi i tasti che aprono fotocamera, file o
+  finestre (che il browser vuole premuti davvero) restano diretti.
+- Se il sito serve un'altra versione **nessun tasto parte**: compare la finestra «C'è una versione nuova»
+  con «Ricarica adesso», sopra anche alle finestre del Modal condiviso (z 200 contro 120). Appena il controllo periodico la vede compare la striscia in alto.
+- Se il controllo non riesce (rete assente) il tasto parte lo stesso. In locale (`dev`) non fa niente.
+- L'app nativa (Capacitor) carica le pagine dal pacchetto: il commit servito è lo stesso, il controllo non fa niente.
+- Provato in browser (Playwright) su una build con due commit: con il commit cambiato sotto la pagina il
+  tasto è fermato e compare la finestra; con lo stesso commit il tasto riparte e fa il suo lavoro.
