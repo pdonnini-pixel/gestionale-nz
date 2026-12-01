@@ -17,7 +17,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { CalendarDays, CheckCircle2, ChevronLeft, ChevronRight, FlaskConical, Lock, Plus, Send, Trash2, Undo2 } from 'lucide-react';
-import { caricaGiorniLiberi, salvaGiorniLiberiDiSistema, caricaCoppiePrima, caricaLunediPrima, guidaDelNegozio, caricaRiposi, caricaEventi, caricaAbilitazioni, chiaviDelNegozio, type GiornoLibero, type RiposiPersone, type Abilitazione } from '../lib/regoleNuoveDb';
+import { caricaGiorniLiberi, caricaCoppiePrima, caricaLunediPrima, guidaDelNegozio, caricaRiposi, caricaEventi, caricaAbilitazioni, chiaviDelNegozio, type GiornoLibero, type RiposiPersone, type Abilitazione } from '../lib/regoleNuoveDb';
 import { eventoDaRiga } from '../lib/eventiTurni';
 import { riallineaStraordinariForti } from '../lib/straordinariDb';
 import { guidaConRipiego } from '../lib/guidaNegozio';
@@ -255,6 +255,14 @@ export default function PianiMensili({ companyId, outletId, nomeNegozio, dati, p
   const [ferieAltroMese, setFerieAltroMese] = useState<{ employee_id: string; data: string; ore: number; tipo: string }[]>([]);
   // Modifica a mano di un turno dal calendario del mese (solo HR).
   const [editorMese, setEditorMese] = useState<{ employeeId: string; data: string; turno: TurnoDb | null } | null>(null);
+  // Giorni di riposo preferiti di ognuna (employee_riposi), per scrivere «riposo preferito» o «riposo aziendale» (01/12/2026)
+  const [riposiPreferiti, setRiposiPreferiti] = useState<Map<string, number[]>>(new Map());
+  useEffect(() => {
+    let vivo = true;
+    if (!companyId) return;
+    caricaRiposi(companyId).then((r) => { if (vivo) setRiposiPreferiti(r.preferiti); }).catch(() => undefined);
+    return () => { vivo = false; };
+  }, [companyId]);
   // Spostare un turno trascinandolo su un'altra casella (Patrizio, 29/10/2026).
   const [trascinato, setTrascinato] = useState<string | null>(null);
   const [mossa, setMossa] = useState<{ turno: TurnoDb; versoId: string; versoData: string } | null>(null);
@@ -531,7 +539,8 @@ export default function PianiMensili({ companyId, outletId, nomeNegozio, dati, p
   const nuoveDelNegozio = (b: BaseMese, regole: RegoleTurni, personePiano: PersonaPiano[]) => {
     const negozio = dati.negozi.find((n) => n.id === outletId);
     const aTurnazione = regole.riposiMinSettimana != null;
-    const manuali = new Map([...b.giorniLiberi].filter(([, g]) => !aTurnazione || g.origine === 'manuale').map(([id, g]) => [id, g.giorno]));
+    // dal 01/12/2026 in tutti i negozi solo i giorni liberi decisi a mano: quello scelto dal sistema non e' fisso
+    const manuali = new Map([...b.giorniLiberi].filter(([, g]) => g.origine === 'manuale').map(([id, g]) => [id, g.giorno]));
     const preferiti = new Map(b.riposi.preferiti);
     if (aTurnazione) for (const [id, g] of manuali) if (g >= 1 && g <= 5) preferiti.set(id, [...new Set([...(preferiti.get(id) ?? []), g])]);
     const g = regole.giorniPieni
@@ -872,11 +881,7 @@ export default function PianiMensili({ companyId, outletId, nomeNegozio, dati, p
         toast({ type: 'success', duration: 12000, message: `${n === 1 ? 'La settimana bloccata' : `Le ${n} settimane bloccate`} (${b.bloccate.lunedi.map((l) => `dal ${Number(l.slice(8))}/${Number(l.slice(5, 7))}`).join(', ')}) ${n === 1 ? 'è tornata uguale' : 'sono tornate uguali'}: ${b.bloccate.turni.length} turni rimessi com'erano, e ${n === 1 ? 'resta bloccata' : 'restano bloccate'}.` });
       }
       toast({ type: 'success', message: `${ipotesi ? 'Simulazione' : 'Piano'} creat${ipotesi ? 'a' : 'o'}: ${turniVeri.length + (b.bloccate?.turni.length ?? 0)} turni, ${fmt(esito.oreScoperte)} ore sotto MODA nel mese${riepilogo.straordinario ? `, ${oreEMinuti(riepilogo.straordinario)} di straordinario` : ''}.` });
-      // I giorni liberi scelti dal sistema per chi non ne aveva: si salvano, cosi' restano gli stessi il mese dopo.
-      if (!ipotesi && b.haGiorniLiberi && esito.giorniLiberi && b.regole.riposiMinSettimana == null) {
-        const veri = new Map([...esito.giorniLiberi].filter(([id]) => !id.startsWith(ID_NUOVA)));
-        await salvaGiorniLiberiDiSistema(companyId, veri, b.giorniLiberi).catch(() => undefined);
-      }
+      // Il giorno libero scelto dal sistema non si salva piu' (01/12/2026): non e' fisso, lo decide la turnazione.
       // Si lavora sul mese e si pubblica settimana per settimana (Patrizio, 11/11/2026): il primo
       // piano vero del mese diventa quello che vale, cosi' le sue settimane si aprono nel piano
       // settimanale. Alle ragazze non arriva niente finche' la settimana non si pubblica.
@@ -1093,6 +1098,15 @@ export default function PianiMensili({ companyId, outletId, nomeNegozio, dati, p
     const via = ferieMese.filter((x) => x.employee_id === employeeId && giorni.includes(x.data)).reduce((a, x) => a + x.ore, 0)
       + trasferte.filter((x) => x.employeeId === employeeId && giorni.includes(x.data)).reduce((a, x) => a + oreTrasferta(x), 0);
     return Math.max(0, lorde - via);
+  };
+
+  // Ferie, permessi e trasferte della settimana nei giorni di questo mese (Patrizio, 01/12/2026: «devi partire
+  // dall'orario settimanale sempre, scalare le ore o i giorni di ferie, ma sempre 30 sono»): si mostrano dentro il
+  // totale, contro il contratto pieno, e non tolte dal contratto. Lo scarto non cambia.
+  const assenzeSettimanaOra = (employeeId: string, lun: string): number => {
+    const giorni = giorniDellaSettimana(lun).filter((d) => d.startsWith(mese));
+    return ferieMese.filter((x) => x.employee_id === employeeId && giorni.includes(x.data)).reduce((a, x) => a + x.ore, 0)
+      + trasferte.filter((x) => x.employeeId === employeeId && giorni.includes(x.data)).reduce((a, x) => a + oreTrasferta(x), 0);
   };
 
   // Dopo una modifica a mano ai turni del piano lo straordinario «giorno forte» si ricalcola
@@ -2150,7 +2164,8 @@ export default function PianiMensili({ companyId, outletId, nomeNegozio, dati, p
           <div className="flex flex-wrap gap-x-4 gap-y-1 px-4 py-2 text-[11px] text-slate-600 border-b border-slate-100">
             <span className="inline-flex items-center gap-1"><span className="w-3 h-3 rounded bg-blue-600" /> turno pubblicato</span>
             <span className="inline-flex items-center gap-1"><span className="w-3 h-3 rounded bg-blue-100 border border-blue-300" /> turno in bozza</span>
-            <span className="inline-flex items-center gap-1"><span className="w-3 h-3 rounded bg-emerald-100" /> riposo (weekend libero a rotazione o scelto a mano)</span>
+            <span className="inline-flex items-center gap-1"><span className="w-3 h-3 rounded bg-emerald-100" /> riposo aziendale (scelto dal gestionale o a mano)</span>
+            <span className="inline-flex items-center gap-1"><span className="w-3 h-3 rounded bg-emerald-100 ring-2 ring-inset ring-emerald-500" /> riposo preferito (giorno preferito salvato in «Persone e riposi»)</span>
             <span className="inline-flex items-center gap-1"><span className="w-3 h-3 rounded bg-amber-100" /> ferie o permesso</span>
             {mostraInLinea && <span className="inline-flex items-center gap-1"><span className="w-3 h-3 rounded border border-dashed border-violet-400 bg-violet-50" /> proposta del sistema</span>}
             <span className="inline-flex items-center gap-1"><span className="w-3 h-3 rounded bg-slate-200" /> non in servizio in questo negozio</span>
@@ -2273,6 +2288,23 @@ export default function PianiMensili({ companyId, outletId, nomeNegozio, dati, p
               }
               setEditorMese({ employeeId: riga.id, data: d, turno: t });
             };
+            // Ogni giorno senza turno né ferie, con il negozio aperto e la persona in servizio, è un riposo
+            // (Patrizio, 01/12/2026): «riposo preferito» se è un suo giorno preferito salvato, altrimenti
+            // «riposo aziendale». Verde con la scritta nera, anche quando l'ha messo una persona a mano.
+            const riposoDi = (riga: (typeof righe)[number], d: string): string | null => {
+              if (!dateMese.includes(d) || riga.nuova || riga.turni.some((x) => x.data === d)) return null;
+              if (ferieMese.some((x) => x.employee_id === riga.id && x.data === d) || trasferte.some((x) => x.employeeId === riga.id && x.data === d)) return null;
+              if (!riga.liberi.has(d)) {
+                if (!riga.inServizio(d) || !puoLavorareIl(disponibilita, riga.id, d, specialeIl)) return null;
+                const bis = pianoAperto.riepilogo.bisogno;
+                // negozio chiuso quel giorno; nei piani senza il fabbisogno salvato non si scrive niente
+                if (!bis || !bis[d]) return null;
+              }
+              return riposiPreferiti.get(riga.id)?.includes(giornoIso(d)) ? 'riposo preferito' : 'riposo aziendale';
+            };
+            const cellaRiposo = (testo: string) => (
+              <span className={`block rounded-md px-1 py-1.5 bg-emerald-100 text-black font-medium ${testo === 'riposo preferito' ? 'ring-2 ring-inset ring-emerald-500' : ''}`}>{testo}</span>
+            );
             const casellaCliccabile = (riga: (typeof righe)[number], d: string): ReactNode => {
               const dentro = casella(riga, d);
               if (!modificabile(riga, d)) return dentro;
@@ -2285,7 +2317,7 @@ export default function PianiMensili({ companyId, outletId, nomeNegozio, dati, p
                   onDragEnd={() => setTrascinato(null)}
                   className={`group block w-full rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500 ${suo && !riga.nuova ? 'cursor-grab active:cursor-grabbing' : ''}`}>
                   {vuota && !riga.liberi.has(d) && !ferieMese.some((x) => x.employee_id === riga.id && x.data === d) && !trasferte.some((x) => x.employeeId === riga.id && x.data === d)
-                    ? <span className="block py-1.5 rounded-md text-slate-300 group-hover:bg-blue-50 group-hover:text-blue-600">+</span> : dentro}
+                    ? (riposoDi(riga, d) ? cellaRiposo(riposoDi(riga, d)!) : <span className="block py-1.5 rounded-md text-slate-300 group-hover:bg-blue-50 group-hover:text-blue-600">+</span>) : dentro}
                 </button>
               );
             };
@@ -2335,10 +2367,11 @@ export default function PianiMensili({ companyId, outletId, nomeNegozio, dati, p
               }
               if (f?.proposta) return <span title={titoloProposta} className="block rounded-md px-1 py-1.5 border border-dashed border-violet-400 bg-violet-50 text-violet-900 font-medium">{fTesto}</span>;
               if (f) return <span className="block rounded-md px-1 py-1.5 bg-amber-100 text-amber-900 font-medium">{fTesto}</span>;
-              if (riga.liberi.has(d)) return <span className="block rounded-md px-1 py-1.5 bg-emerald-100 text-emerald-900 font-medium">riposo</span>;
+              if (riga.liberi.has(d)) return cellaRiposo(riposoDi(riga, d) ?? 'riposo aziendale');
               if (!riga.inServizio(d)) return <span className="block rounded-md py-1.5 bg-slate-100 text-slate-400" title="Non in servizio in questo negozio">non in servizio</span>;
               if (!riga.nuova && !puoLavorareIl(disponibilita, riga.id, d, specialeIl)) return <span className="block py-1.5 text-[10px] text-slate-400">non disponibile</span>;
-              return <span className="block py-1.5 text-slate-300">–</span>;
+              const rp = riposoDi(riga, d);
+              return rp ? cellaRiposo(rp) : <span className="block py-1.5 text-slate-300">–</span>;
             };
             return (
               <>
@@ -2399,6 +2432,7 @@ export default function PianiMensili({ companyId, outletId, nomeNegozio, dati, p
                                 const daContratto = riga.nuova ? null : contrattoSettimanaOra(riga.id, lun, riga.oreSett);
                                 const anticipate = riga.nuova ? 0 : anticipoSettimana(riga.id, lun, riga.turni, riga.oreSett);
                                 const fuoriSett = riga.nuova || daContratto == null ? 0 : oreFuoriMese(riga.id, lun);
+                                const assenze = riga.nuova || daContratto == null ? 0 : assenzeSettimanaOra(riga.id, lun);
                                 const scarto = daContratto == null ? 0 : programmate - daContratto - anticipate;
                                 return (
                                   <tr key={riga.id} className={riga.nuova ? 'bg-violet-50/40' : ''}>
@@ -2407,7 +2441,7 @@ export default function PianiMensili({ companyId, outletId, nomeNegozio, dati, p
                                       {riga.nuova && <span className="block text-[10px] font-normal text-violet-700">nuova, solo simulazione</span>}
                                       {daContratto != null ? (
                                         <span className="block text-[11px] font-normal tabular-nums" title={nelMese.length < 7 ? `Settimana a cavallo del mese: ${fmt(riga.oreSett ?? 0)} h in tutta la settimana, qui la parte di questo mese` : undefined}>
-                                          <span className="text-slate-600">{fmt(programmate)} di {fmt(daContratto)} h</span>{' '}
+                                          <span className="text-slate-600">{fmt(programmate + assenze)} di {fmt(daContratto + assenze)} h</span>{' '}
                                           {Math.abs(scarto) <= 0.25 ? <span className="text-emerald-700 font-semibold">in linea</span>
                                             : scarto < 0 ? <span className="text-slate-700 font-semibold">{fmt(-scarto)} h da assegnare</span>
                                               : <span className="text-amber-800 font-semibold">{fmt(scarto)} h in più</span>}
@@ -2432,11 +2466,12 @@ export default function PianiMensili({ companyId, outletId, nomeNegozio, dati, p
                                     })}
                                     {/* Totale della settimana intera, giorni dell'altro mese compresi (27/11/2026) */}
                                     <td className="px-2 py-1.5 text-right align-top border-b border-l border-slate-100 bg-slate-50/60 tabular-nums">
-                                      <span className="block text-sm font-semibold text-slate-900">{fmt(programmate + fuoriSett)} h</span>
+                                      <span className="block text-sm font-semibold text-slate-900">{fmt(programmate + fuoriSett + assenze)} h</span>
+                                      {assenze > 0.25 && <span className="block text-[10px] text-slate-500">di cui {fmt(assenze)} h di ferie o permessi</span>}
                                       {fuoriSett > 0.25 && <span className="block text-[10px] text-slate-500">di cui {fmt(fuoriSett)} h nell'altro mese</span>}
                                       {daContratto != null ? (
                                         <>
-                                          <span className="block text-[10px] text-slate-500">di {fmt(daContratto + fuoriSett)} h da contratto</span>
+                                          <span className="block text-[10px] text-slate-500">di {fmt(daContratto + fuoriSett + assenze)} h da contratto</span>
                                           {Math.abs(scarto) <= 0.25 ? <span className="block text-[10px] text-emerald-700 font-semibold">in linea</span>
                                             : scarto < 0 ? <span className="block text-[10px] text-slate-700 font-semibold">{fmt(-scarto)} h da assegnare</span>
                                               : <span className="block text-[10px] text-amber-800 font-semibold">{fmt(scarto)} h in più</span>}
