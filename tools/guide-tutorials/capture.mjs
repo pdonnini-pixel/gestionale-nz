@@ -266,8 +266,9 @@ async function annotate(page, marks) {
       n.className = '__ann'
       n.textContent = String(m.n)
       // 'corner': il numero sta sull'angolo in alto a destra del riquadro (schermi stretti).
-      const left = m.side === 'corner' ? r.right + pad - 26 : m.side === 'right' ? r.right + pad + 8 : m.side === 'top' ? r.left + r.width / 2 - 18 : r.left - pad - 44
-      const top = m.side === 'corner' ? r.top - pad - 18 : m.side === 'top' ? r.top - pad - 46 : r.top - pad
+      // 'cornerleft': attaccato al lato sinistro del riquadro, a metà altezza; 'bottom': al centro, sotto.
+      const left = m.side === 'corner' ? r.right + pad - 26 : m.side === 'cornerleft' ? r.left - pad - 34 : m.side === 'right' ? r.right + pad + 8 : m.side === 'top' || m.side === 'bottom' ? r.left + r.width / 2 - 18 : r.left - pad - 44
+      const top = m.side === 'corner' ? r.top - pad - 18 : m.side === 'cornerleft' ? r.top + r.height / 2 - 18 : m.side === 'top' ? r.top - pad - 46 : m.side === 'bottom' ? bottom + pad + 6 : r.top - pad
       Object.assign(n.style, {
         position: 'absolute', left: Math.min(innerWidth - 40, Math.max(4, left)) + scrollX + 'px', top: top + scrollY + 'px',
         width: '36px', height: '36px', lineHeight: '36px', borderRadius: '50%', background: '#e11d48',
@@ -560,8 +561,8 @@ const SCENARIOS = {
       await shot('12_accesso.png', [
         { n: 24, css: 'form > div', index: 0, side: 'corner' },
         { n: 25, css: 'input[type=password]', up: 1, side: 'corner' },
-        { n: 26, text: 'Accedi', sel: 'button', side: 'corner' },
-        { n: 27, text: 'Password dimenticata', sel: 'button' },
+        { n: 26, text: 'Accedi', sel: 'button', side: 'bottom' },
+        { n: 27, text: 'Password dimenticata', sel: 'button', side: 'cornerleft' },
       ], { navigated: false, on: login })
       await login.locator('button', { hasText: 'Password dimenticata' }).click()
       await login.waitForTimeout(500)
