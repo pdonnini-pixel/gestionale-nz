@@ -10,7 +10,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { indirizzoTurni, sottoDaIndirizzo, type SottoTurni } from '../lib/indirizziTurni';
+import { indirizzoTurni, parolaAttuale, sottoDaIndirizzo, type SottoTurni } from '../lib/indirizziTurni';
 import { Clock, Sparkles } from 'lucide-react';
 import { supabase } from '../lib/supabase';
 import { sqlNull } from '../lib/sqlNull';
@@ -21,7 +21,9 @@ import { useToast } from './Toast';
 import { organicoAllaData, oggiRoma, nomePersona } from '../lib/organico';
 import { caricaChiusurePerStima, caricaOrganico, nomeNegozio, puoDecidereFabbisogno, puoTenereOrganico, type DatiOrganico } from '../lib/organicoDati';
 import PianoTurni from './PianoTurni';
-import OrariNegozio from './OrariNegozio';
+import OrariNegozio, { type SezioneTurni } from './OrariNegozio';
+
+const SEZIONI_ORARI: SezioneTurni[] = ['calendario', 'fabbisogno', 'regole', 'ferie'];
 import EventiNegozi from './EventiNegozi';
 import PianiMensili from './PianiMensili';
 import TrasferteNegozi from './TrasferteNegozi';
@@ -52,21 +54,27 @@ export default function TurniNegozi({ companyId, soloNegozi }: Props) {
   const sotto: SottoTurni = sottoDaIndirizzo(sottoTurni) ?? 'mese';
   const setSotto = useCallback((k: SottoTurni) => naviga(indirizzoTurni(k)), [naviga]);
   // /dipendenti/turni senza pulsante, o con una parola che non esiste: si va sul mese, con il suo indirizzo.
+  // Gli indirizzi di prima (/eventi, /traffico, /trasferte) si riscrivono con quello dell'impostazione che li contiene.
   useEffect(() => {
     if (!sottoDaIndirizzo(sottoTurni)) naviga(indirizzoTurni('mese'), { replace: true });
+    else if (!parolaAttuale(sottoTurni)) naviga({ pathname: indirizzoTurni(sottoDaIndirizzo(sottoTurni)!), search: window.location.search }, { replace: true });
   }, [sottoTurni, naviga]);
   const [versione, setVersione] = useState(0);
-  // «Regole e orari» con modifiche non salvate: prima di cambiare negozio
-  // o scheda si chiede (salva, lascia perdere, resta).
+  // le impostazioni che stanno in OrariNegozio: un componente solo, che si ricarica solo dopo la stima
+  // (salvare un evento non deve far perdere le modifiche all'orario non ancora salvate)
+  const [versioneOrari, setVersioneOrari] = useState(0);
+  // Impostazioni con modifiche non salvate: prima di cambiare negozio o pulsante si chiede (salva,
+  // lascia perdere, resta). Fra le quattro impostazioni di OrariNegozio no: le modifiche restano li'.
   const guardiaOrari = useRef<(() => Promise<boolean>) | null>(null);
-  const seSiPuo = async (fai: () => void) => {
+  const seSiPuo = async (fai: () => void, verso?: SottoTurni) => {
+    if (verso && SEZIONI_ORARI.includes(sotto as SezioneTurni) && SEZIONI_ORARI.includes(verso as SezioneTurni)) { fai(); return; }
     if (guardiaOrari.current && !(await guardiaOrari.current())) return;
     fai();
   };
   const [stimo, setStimo] = useState(false);
   const [viceSpento, setViceSpento] = useState(false);
   const [trafficoVisto, setTrafficoVisto] = useState(false);
-  useEffect(() => { if (sotto === 'traffico') setTrafficoVisto(true); }, [sotto]);
+  useEffect(() => { if (sotto === 'fabbisogno') setTrafficoVisto(true); }, [sotto]);
 
   const carica = useCallback(async () => {
     if (!companyId) return;
@@ -146,11 +154,12 @@ export default function TurniNegozi({ companyId, soloNegozi }: Props) {
       toast({
         type: fatti.length ? 'success' : 'info',
         message: fatti.length
-          ? `Stima fatta per ${fatti.join(', ')}: da controllare e confermare in «Regole e orari».${saltati.length ? ` Senza chiusure di cassa, da inserire a mano: ${saltati.join(', ')}.` : ''}`
+          ? `Stima fatta per ${fatti.join(', ')}: da controllare e confermare in «Orari e calendario» e «Fabbisogno e traffico».${saltati.length ? ` Senza chiusure di cassa, da inserire a mano: ${saltati.join(', ')}.` : ''}`
           : saltati.length ? `Nessuna stima possibile: senza chiusure di cassa ${saltati.join(', ')}.` : 'Tutti i negozi hanno già orari e fabbisogno.',
         duration: 12000,
       });
       setVersione((v) => v + 1);
+      setVersioneOrari((v) => v + 1);
     } catch (e) {
       toast({ type: 'error', message: e instanceof Error ? e.message : 'Stima non riuscita.' });
     } finally {
@@ -241,14 +250,16 @@ export default function TurniNegozi({ companyId, soloNegozi }: Props) {
     { k: 'piano' as const, n: 2, t: 'Sistema la settimana', d: 'Guardi la settimana e sposti quello che serve. Le regole che saltano sono segnate.' },
     { k: 'pubblica' as const, n: 3, t: 'Pubblica e invia', d: 'Le persone la vedono nell’app. Stampi o condividi il foglio.' },
   ];
+  // Le 6 impostazioni del negozio (Patrizio, 01/12/2026), al posto di 6 pulsanti e delle 8 schede di «Regole e orari».
   const RESTO = [
-    { k: 'orari' as const, t: 'Regole e orari', d: 'Orario, persone per fascia, giorni caldi, pause, riposi.' },
-    { k: 'eventi' as const, t: 'Eventi e giorni speciali', d: 'Giorni singoli e periodi con regole proprie.' },
-    { k: 'persone' as const, t: 'Persone e riposi', d: 'Referente, vice referente, quando lavora e giorni di riposo di ognuno.' },
-    { k: 'traffico' as const, t: 'Traffico MODA', d: 'Gli ingressi su cui si calcolano le persone. Si caricano in «Vendite e ingressi».' },
-    { k: 'trasferte' as const, t: 'Trasferte', d: 'Chi va a lavorare in un altro negozio.' },
-    { k: 'servizi' as const, t: 'Servizi negozi', d: 'Scarico merce e pulizie prima dell’apertura.' },
+    { k: 'calendario' as const, t: 'Orari e calendario', d: 'Orario, giorni chiusi, eventi e giorni speciali.' },
+    { k: 'fabbisogno' as const, t: 'Fabbisogno e traffico', d: 'Quante persone servono e gli ingressi MODA.' },
+    { k: 'regole' as const, t: 'Regole dei turni', d: 'Durata dei turni, pause, riposi, lunedì, giorni caldi.' },
+    { k: 'persone' as const, t: 'Persone', d: 'Referente, vice, quando lavora e giorni liberi.' },
+    { k: 'ferie' as const, t: 'Ferie del negozio', d: 'Chi approva, quando si chiedono, stagioni.' },
+    { k: 'servizi' as const, t: 'Servizi e trasferte', d: 'Scarico merce, pulizie, trasferte.' },
   ];
+  const TITOLO: Partial<Record<SottoTurni, string>> = { calendario: 'Orari e calendario', fabbisogno: 'Fabbisogno e traffico', regole: 'Regole dei turni', ferie: 'Ferie del negozio', persone: 'Persone', servizi: 'Servizi e trasferte' };
 
   return (
     <div className="space-y-4">
@@ -273,7 +284,7 @@ export default function TurniNegozi({ companyId, soloNegozi }: Props) {
           )}
         </div>
         {scelto && orari && (
-          <button type="button" onClick={() => seSiPuo(() => setSotto('orari'))} title="Gli orari si cambiano in «Regole e orari»"
+          <button type="button" onClick={() => seSiPuo(() => setSotto('calendario'), 'calendario')} title="Gli orari si cambiano in «Orari e calendario»"
             className="inline-flex items-center gap-1.5 text-sm text-slate-700 hover:text-blue-700">
             <Clock size={15} className="text-slate-400" />
             <span className="text-slate-500">Aperto</span>
@@ -292,30 +303,17 @@ export default function TurniNegozi({ companyId, soloNegozi }: Props) {
         ))}
       </nav>
 
-      {sotto === 'orari' && puoScrivere && (
+      {TITOLO[sotto] && (
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="text-lg font-semibold text-slate-900">Regole e orari{scelto ? ` di ${nomeNegozio(scelto)}` : ''}</h2>
-          <button type="button" onClick={stimaTutti} disabled={stimo}
+          <h2 className="text-lg font-semibold text-slate-900">{TITOLO[sotto]}{scelto ? ` di ${nomeNegozio(scelto)}` : ''}</h2>
+          {puoScrivere && (sotto === 'calendario' || sotto === 'fabbisogno') && <button type="button" onClick={stimaTutti} disabled={stimo}
             title={puoFabbisogno ? 'Orari e fabbisogno stimati dai dati, solo per i negozi che non li hanno' : 'Orari stimati dai dati, solo per i negozi che non li hanno (il fabbisogno lo decide la direzione, profilo Super Advisor)'}
             className="inline-flex items-center gap-1.5 text-sm px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 disabled:opacity-50">
             <Sparkles size={14} /> {stimo ? 'Stimo…' : 'Stima i negozi vuoti dai dati'}
-          </button>
+          </button>}
         </div>
       )}
 
-      {scelto && sotto === 'eventi' && (
-        <section className="bg-white border border-slate-200 rounded-xl p-4">
-          <h2 className="text-base font-semibold text-slate-900 mb-2">Giorni e periodi speciali di {nomeNegozio(scelto)}</h2>
-          <EventiDelNegozio key={`${scelto.id}-${versione}`} companyId={companyId} outletId={scelto.id} nomeNegozio={nomeNegozio(scelto)}
-            negozi={negozi.map((n) => ({ id: n.id, nome: nomeNegozio(n) }))} puoScrivere={puoScrivere} puoFabbisogno={puoFabbisogno} onSalvato={() => setVersione((v) => v + 1)} />
-        </section>
-      )}
-      {sotto === 'eventi' && negozi.length > 1 && (
-        <div>
-          <h2 className="text-base font-semibold text-slate-900 mb-2">Eventi per più negozi insieme</h2>
-          <EventiNegozi companyId={companyId} negozi={negozi} puoScrivere={puoScrivere} puoFabbisogno={puoFabbisogno} onSalvato={() => setVersione((v) => v + 1)} />
-        </div>
-      )}
       {scelto && sotto === 'persone' && (
         <div className="grid grid-cols-1 xl:grid-cols-2 gap-4 items-start">
           <section className="bg-white border border-slate-200 rounded-xl p-4">
@@ -324,8 +322,8 @@ export default function TurniNegozi({ companyId, soloNegozi }: Props) {
             {selettoriGuida}
           </section>
           <section className="bg-white border border-slate-200 rounded-xl p-4 xl:col-span-2">
-            <h2 className="text-base font-semibold text-slate-900">Quando lavora e giorni di riposo</h2>
-            <p className="text-xs text-slate-500 mb-3">Per ogni persona: in quali giorni lavora (anche festivi e giorni speciali) e come preferisce i riposi. Per legge c’è sempre almeno un giorno di riposo a settimana; quanti riposi a testa si decide in «Regole e orari».</p>
+            <h2 className="text-base font-semibold text-slate-900">Quando lavora e giorni liberi</h2>
+            <p className="text-xs text-slate-500 mb-3">Per ogni persona: in quali giorni lavora (anche festivi e giorni speciali) e quali giorni liberi preferisce. Per legge c’è sempre almeno un giorno di riposo a settimana; quanti riposi a testa si decide in «Regole dei turni».</p>
             <QuandoLavoraNegozio key={scelto.id} companyId={companyId} outletId={scelto.id} persone={delNegozio.map((p) => ({ id: p.scheda.id, nome: nomePersona(p.scheda), ore: p.ore ?? null })).sort((a, b) => a.nome.localeCompare(b.nome, 'it'))} puoRiposi={puoScrivere} />
           </section>
         </div>
@@ -333,15 +331,11 @@ export default function TurniNegozi({ companyId, soloNegozi }: Props) {
       {scelto && sotto === 'servizi' && (
         <ServiziNegozi key={scelto.id} companyId={companyId} outletId={scelto.id} nomeNegozio={nomeNegozio(scelto)} puoScrivere={puoScrivere} persone={personeDelNegozio} />
       )}
-      {sotto === 'trasferte' && companyId && dati && (
-        <TrasferteNegozi companyId={companyId} dati={dati} puoScrivere={puoScrivere} />
-      )}
-      {/* Resta montata dopo la prima apertura: un report lungo continua a caricarsi
-          e il suo esito (con le eventuali conferme) e' ancora li' quando si torna. */}
-      {trafficoVisto && (
-        <div hidden={sotto !== 'traffico'}>
-          <TrafficoModa companyId={companyId} negozi={dati.negozi} puoScrivere={puoScrivere} soloTabella />
-        </div>
+      {sotto === 'servizi' && companyId && dati && (
+        <section>
+          <h2 className="text-base font-semibold text-slate-900 mb-2">Trasferte</h2>
+          <TrasferteNegozi companyId={companyId} dati={dati} puoScrivere={puoScrivere} />
+        </section>
       )}
       {scelto && sotto === 'mese' && (
         <PianiMensili key={`${scelto.id}-${versione}`} companyId={companyId} outletId={scelto.id} nomeNegozio={nomeNegozio(scelto)}
@@ -349,20 +343,42 @@ export default function TurniNegozi({ companyId, soloNegozi }: Props) {
       )}
       {scelto && (sotto === 'piano' || sotto === 'pubblica') && (
         <PianoTurni key={`${scelto.id}-${versione}`} companyId={companyId} outletId={scelto.id} nomeNegozio={nomeNegozio(scelto)}
-          dati={dati} puoScrivere={puoScrivere} onVaiOrari={() => setSotto('orari')} passo={sotto === 'pubblica' ? 3 : 2} />
+          dati={dati} puoScrivere={puoScrivere} onVaiOrari={() => setSotto('calendario')} passo={sotto === 'pubblica' ? 3 : 2} />
       )}
-      {scelto && sotto === 'orari' && (
-        <OrariNegozio key={`${scelto.id}-${versione}`} companyId={companyId} outletId={scelto.id} nomeNegozio={nomeNegozio(scelto)}
+      {/* le 4 impostazioni di OrariNegozio: un solo elemento, nella stessa posizione, cosi' resta montato passando dall'una all'altra */}
+      {scelto && SEZIONI_ORARI.includes(sotto as SezioneTurni) && (
+        <OrariNegozio key={`${scelto.id}-${versioneOrari}`} sezione={sotto as SezioneTurni} companyId={companyId} outletId={scelto.id} nomeNegozio={nomeNegozio(scelto)}
           puoScrivere={puoScrivere} puoFabbisogno={puoFabbisogno} oreContratto={oreContratto} guardia={guardiaOrari}
           altriNegozi={negozi.filter((n) => n.id !== scelto.id).map((n) => ({ id: n.id, nome: nomeNegozio(n) }))}
           personeInServizio={delNegozio.length} persone={personeDelNegozio} />
       )}
+      {scelto && sotto === 'calendario' && (
+        <section className="bg-white border border-slate-200 rounded-xl p-4">
+          <h2 className="text-base font-semibold text-slate-900 mb-2">Eventi e giorni speciali di {nomeNegozio(scelto)}</h2>
+          <EventiDelNegozio key={`${scelto.id}-${versione}`} companyId={companyId} outletId={scelto.id} nomeNegozio={nomeNegozio(scelto)}
+            negozi={negozi.map((n) => ({ id: n.id, nome: nomeNegozio(n) }))} puoScrivere={puoScrivere} puoFabbisogno={puoFabbisogno} onSalvato={() => setVersione((v) => v + 1)} />
+        </section>
+      )}
+      {sotto === 'calendario' && negozi.length > 1 && (
+        <div>
+          <h2 className="text-base font-semibold text-slate-900 mb-2">Eventi per più negozi insieme</h2>
+          <EventiNegozi companyId={companyId} negozi={negozi} puoScrivere={puoScrivere} puoFabbisogno={puoFabbisogno} onSalvato={() => setVersione((v) => v + 1)} />
+        </div>
+      )}
 
+      {/* Resta montata dopo la prima apertura: un report lungo continua a caricarsi
+          e il suo esito (con le eventuali conferme) e' ancora li' quando si torna. */}
+      {trafficoVisto && (
+        <section hidden={sotto !== 'fabbisogno'}>
+          <h2 className="text-base font-semibold text-slate-900 mb-2">Traffico MODA</h2>
+          <TrafficoModa companyId={companyId} negozi={dati.negozi} puoScrivere={puoScrivere} soloTabella />
+        </section>
+      )}
       <div>
-        <h2 className="text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-2">Il resto del negozio</h2>
-        <nav className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-2.5" aria-label="Il resto del negozio">
+        <h2 className="text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-2">Impostazioni del negozio</h2>
+        <nav className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-2.5" aria-label="Impostazioni del negozio">
           {RESTO.map((r) => (
-            <button key={r.k} type="button" onClick={() => { if (r.k !== sotto) seSiPuo(() => setSotto(r.k)); }} aria-current={sotto === r.k ? 'page' : undefined}
+            <button key={r.k} type="button" onClick={() => { if (r.k !== sotto) seSiPuo(() => setSotto(r.k), r.k); }} aria-current={sotto === r.k ? 'page' : undefined}
               className={`text-left rounded-xl border p-3 bg-white ${sotto === r.k ? 'border-slate-900 ring-1 ring-slate-900' : 'border-slate-200 hover:border-slate-400'}`}>
               <span className="block font-semibold text-sm text-slate-900">{r.t}</span>
               <span className="block text-xs text-slate-500">{r.d}</span>

@@ -123,7 +123,7 @@ function ConsegneMerce() {
             <p className="text-xs text-slate-500">
               {abituali.length
                 ? `Consegna abituale: ${abituali.map((r) => `${NOMI_GIORNO[r.giorno]} ${r.dalle}-${r.alle}, ${r.persone} ${r.persone === 1 ? 'persona' : 'persone'}`).join(' · ')}. La cambia la sede.`
-                : 'Nessuna consegna abituale: la sede la scrive in Turni → «Servizi negozi». Qui puoi aggiungere le singole consegne.'}
+                : 'Nessuna consegna abituale: la sede la scrive in Turni → «Servizi e trasferte». Qui puoi aggiungere le singole consegne.'}
             </p>
             <CalendarioConsegne servizi={n} dal={dal} al={al} puoScrivere occupato={occupato}
               onSalva={(c) => fai(() => salvaConsegnaResponsabile(n.outlet_id, c), `Consegna del ${dataBreve(c.data)} salvata.`)}

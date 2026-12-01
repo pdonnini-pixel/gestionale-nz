@@ -957,7 +957,7 @@ export default function PianoTurni({ companyId, outletId, nomeNegozio, dati, puo
       )}
       {mancaGuida && attivi.length > 0 && (
         <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 text-sm text-slate-700 flex gap-2">
-          <Info size={15} className="shrink-0 mt-0.5" /> {nomeNegozio}: {mancaGuida.charAt(0).toLowerCase() + mancaGuida.slice(1)}. Finché non ci sono tutte e due, la regola del lunedì (una fra referente e vice referente in negozio per il versamento) non si può controllare. Si scelgono in «Persone e riposi», in fondo alla pagina.
+          <Info size={15} className="shrink-0 mt-0.5" /> {nomeNegozio}: {mancaGuida.charAt(0).toLowerCase() + mancaGuida.slice(1)}. Finché non ci sono tutte e due, la regola del lunedì (una fra referente e vice referente in negozio per il versamento) non si può controllare. Si scelgono in «Persone», fra le impostazioni in fondo alla pagina.
         </div>
       )}
 

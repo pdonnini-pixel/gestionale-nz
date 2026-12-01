@@ -50,7 +50,15 @@ type Props = {
   guardia?: MutableRefObject<(() => Promise<boolean>) | null>;
   /** le persone in servizio nel negozio, per i giorni di riposo */
   persone?: { id: string; nome: string }[];
+  /**
+   * Quale impostazione dei Turni si sta guardando (Patrizio, 01/12/2026: 6 impostazioni al posto di
+   * «Regole e orari»): si vedono solo le sue schede. Il componente resta uno, cosi' le modifiche non
+   * salvate di un'impostazione non si perdono passando a un'altra. Senza, si vede tutto.
+   */
+  sezione?: SezioneTurni;
 };
+
+export type SezioneTurni = 'calendario' | 'fabbisogno' | 'regole' | 'ferie';
 
 /** `cDalle`/`cAlle`: chiusura di meta' giornata (migration 446), vuote = orario continuato */
 type RigaOrario = { giorno: number; chiuso: boolean; apre: string; chiude: string; cDalle: string; cAlle: string };
@@ -70,7 +78,8 @@ const righeSpeciali = (dati: unknown): RigaSpeciale[] => ((dati as SpecialeDb[] 
   .map((x) => ({ id: x.id, data: x.data, chiuso: x.chiuso, apre: t5(x.apre), chiude: t5(x.chiude), persone_extra: x.persone_extra, nota: x.nota ?? '' }));
 const improntaFasce = (f: RigaFascia[]) => JSON.stringify(f.map((x) => [x.id ?? '', x.giorno, x.dalle, x.alle, x.persone]));
 
-export default function OrariNegozio({ companyId, outletId, nomeNegozio, puoScrivere, puoFabbisogno, oreContratto, personeInServizio, altriNegozi = [], onSalvato, guardia, persone = [] }: Props) {
+export default function OrariNegozio({ companyId, outletId, nomeNegozio, puoScrivere, puoFabbisogno, oreContratto, personeInServizio, altriNegozi = [], onSalvato, guardia, persone = [], sezione }: Props) {
+  const vedi = (x: SezioneTurni) => !sezione || sezione === x;
   const { toast } = useToast();
   const [orari, setOrari] = useState<RigaOrario[]>(settimanaVuota());
   // chiusura di meta' giornata (446): se la tabella la conosce, e in quali giorni e' aperta la riga per scriverla
@@ -354,7 +363,7 @@ export default function OrariNegozio({ companyId, outletId, nomeNegozio, puoScri
         chiedo = false;
         if (esce) { togli(); window.history.back(); }
       });
-    });
+    }, () => sezione != null && /^\/dipendenti\/turni\/(orari|fabbisogno|regole|ferie)\/?$/i.test(window.location.pathname));
     return () => togli();
   }, [aperte.length]);
   const rispondiUscita = async (scelta: 'salva' | 'scarta' | 'resta') => {
@@ -477,7 +486,7 @@ export default function OrariNegozio({ companyId, outletId, nomeNegozio, puoScri
           <button type="button" onClick={() => rispondiUscita('salva')} disabled={salvando} className="min-h-[40px] px-3.5 rounded-lg bg-blue-600 text-white text-sm font-semibold hover:bg-blue-700 disabled:opacity-50">{salvando ? 'Salvo…' : 'Salva ed esci'}</button>
         </div>
       </Modal>
-      {puoScrivere && (
+      {puoScrivere && (vedi('calendario') || vedi('fabbisogno')) && (
         <div className="flex flex-wrap items-center justify-between gap-2">
           <p className="text-sm text-slate-600">Non sai da dove partire? La proposta legge le chiusure di cassa del negozio e le ore di contratto di chi ci lavora.</p>
           <button type="button" onClick={proponiDaiDati} disabled={salvo === 'stima'}
@@ -486,28 +495,28 @@ export default function OrariNegozio({ companyId, outletId, nomeNegozio, puoScri
           </button>
         </div>
       )}
-      {proposta && (
+      {proposta && (vedi('calendario') || vedi('fabbisogno')) && (
         <div className="rounded-xl border border-blue-200 bg-blue-50 p-4 text-sm text-blue-900">
           <strong>Proposta dai dati, non ancora salvata.</strong> Controlla e salva {puoFabbisogno ? 'orari e fabbisogno' : 'gli orari (il fabbisogno lo decide la direzione, profilo Super Advisor)'}.
           <ul className="list-disc pl-5 mt-1 space-y-0.5">{proposta.map((r) => <li key={r}>{r}</li>)}</ul>
         </div>
       )}
-      {!proposta && (stimaSalvata.orari || stimaSalvata.fasce) && (
+      {!proposta && (stimaSalvata.orari || stimaSalvata.fasce) && (vedi('calendario') || vedi('fabbisogno')) && (
         <div className="rounded-xl border border-blue-200 bg-blue-50 p-3 text-sm text-blue-900">
           {stimaSalvata.orari && stimaSalvata.fasce ? 'Orari e fabbisogno' : stimaSalvata.orari ? 'Gli orari' : 'Il fabbisogno'} di {nomeNegozio} sono stimati dai dati e non ancora confermati: controlla e salva per confermarli.
         </div>
       )}
-      <div className={`rounded-xl border p-4 flex flex-wrap gap-x-8 gap-y-2 text-sm ${oreServono > 0 && mancano > 0 ? 'bg-amber-50 border-amber-200' : 'bg-white border-slate-200'}`}>
+      {vedi('fabbisogno') && <div className={`rounded-xl border p-4 flex flex-wrap gap-x-8 gap-y-2 text-sm ${oreServono > 0 && mancano > 0 ? 'bg-amber-50 border-amber-200' : 'bg-white border-slate-200'}`}>
         <span>Ore da coprire in una settimana tipo: <strong className="tabular-nums">{oreServono.toLocaleString('it-IT')}</strong></span>
         <span>Ore di contratto delle persone in servizio: <strong className="tabular-nums">{oreContratto.toLocaleString('it-IT')}</strong></span>
         {oreServono > 0 && (mancano > 0
           ? <span className="font-semibold text-amber-900">Mancano {mancano.toLocaleString('it-IT')} ore</span>
           : <span className="font-semibold text-emerald-800">Le ore bastano: {(-mancano).toLocaleString('it-IT')} in più, che la proposta lascia per ferie e permessi</span>)}
         {oreServono === 0 && <span className="text-slate-500">Senza fabbisogno la proposta dei turni usa solo le ore di contratto.</span>}
-      </div>
+      </div>}
 
-      <div className="grid grid-cols-1 xl:grid-cols-2 gap-4 items-start">
-        <Scheda n={1} titolo="Orario del negozio" sotto="Quando è aperto. I turni stanno dentro questo orario."
+      <div className={`grid grid-cols-1 gap-4 items-start ${!sezione || sezione === 'regole' ? 'xl:grid-cols-2' : ''}`}>
+        {vedi('calendario') && <Scheda titolo="Orario del negozio" sotto="Quando è aperto. I turni stanno dentro questo orario."
           azione={puoScrivere && <button type="button" onClick={copiaOrariLunedi} className={btnPiccolo}><Copy size={13} /> Lunedì su tutti</button>}>
           <table className="w-full text-sm">
             <tbody>
@@ -585,9 +594,9 @@ export default function OrariNegozio({ companyId, outletId, nomeNegozio, puoScri
               <button type="button" onClick={aggiungiSpeciale} disabled={salvo === 'speciali'} className={btnPiccolo}><Plus size={13} /> Aggiungi</button>
             </div>
           )}
-        </Scheda>
+        </Scheda>}
 
-        <Scheda n={2} titolo="Persone in negozio" lucchetto={!puoFabbisogno}
+        {vedi('fabbisogno') && <Scheda titolo="Persone in negozio" lucchetto={!puoFabbisogno}
           sotto={puoFabbisogno ? 'Il minimo di persone, fascia per fascia. Dove gli ingressi MODA chiedono di più, le persone aumentano.' : 'Il minimo di persone, fascia per fascia. Lo decide la direzione (profilo Super Advisor): qui lo vedi, non lo modifichi.'}>
           <div className="flex flex-wrap items-center gap-1.5" role="tablist" aria-label="Giorno delle fasce">
             {schedeGiorni.map((t) => (
@@ -629,10 +638,10 @@ export default function OrariNegozio({ companyId, outletId, nomeNegozio, puoScri
               <Interruttore acceso={regole.duePersone} disabled={!puoScrivere} etichetta="Almeno due persone senza fasce salvate" onCambia={(v) => setRegole((r) => ({ ...r, duePersone: v }))} />
             </Riga>
           </div>
-        </Scheda>
+        </Scheda>}
 
-        {haProva && (
-          <Scheda n={3} titolo="Giorni caldi" sotto="Sabato, domenica, festivi e giorni di evento. Le persone le decidono le fasce del sabato e della domenica, con gli ingressi MODA sopra."
+        {vedi('regole') && haProva && (
+          <Scheda titolo="Giorni caldi" sotto="Sabato, domenica, festivi e giorni di evento. Le persone le decidono le fasce del sabato e della domenica, con gli ingressi MODA sopra."
             azione={<Interruttore acceso={!!regole.giorniPieni} disabled={!puoScrivere} etichetta="Giorni caldi" onCambia={(v) => setRegole((r) => ({ ...r, giorniPieni: v }))} />}>
             {!regole.giorniPieni && <p className="text-sm text-slate-500">Spenti: festivi ed eventi seguono le fasce del loro giorno e nessuno supera il contratto.</p>}
             {regole.giorniPieni && !ha403 && <p className="text-sm text-slate-500">Accesi. Le scelte di dettaglio (chi apre e chi chiude, fasce dei festivi) arrivano con il prossimo aggiornamento del database.</p>}
@@ -659,7 +668,8 @@ export default function OrariNegozio({ companyId, outletId, nomeNegozio, puoScri
           </Scheda>
         )}
 
-        <Scheda n={4} titolo="Pause" sotto={regole.pausaCortaPagata ? 'Si timbrano sempre. Quella corta non si toglie dalle ore.' : 'Non sono lavoro: si tolgono dalle ore.'}>
+        {vedi('regole') && <>
+        <Scheda titolo="Pause" sotto={regole.pausaCortaPagata ? 'Si timbrano sempre. Quella corta non si toglie dalle ore.' : 'Non sono lavoro: si tolgono dalle ore.'}>
           <table className="w-full text-sm">
             <thead><tr className="text-left text-[11px] uppercase tracking-wide text-slate-500 border-b border-slate-800"><th className="py-1.5 font-semibold">Turno</th><th className="py-1.5 font-semibold">Pausa</th><th className="py-1.5 font-semibold">Si toglie dalle ore</th></tr></thead>
             <tbody>
@@ -677,7 +687,7 @@ export default function OrariNegozio({ companyId, outletId, nomeNegozio, puoScri
             : 'Le soglie si contano sulle ore lavorate. La pausa ha solo una durata: si fa quando il negozio lo permette.'}</p>
         </Scheda>
 
-        <Scheda n={5} titolo="Riposi" sotto="Per legge c’è sempre almeno un giorno di riposo a settimana.">
+        <Scheda titolo="Riposi" sotto="Per legge c’è sempre almeno un giorno di riposo a settimana.">
           {ha403 ? (
             <Riga etichetta="Riposi a settimana a testa, almeno (se possibile)">
               <input aria-label="Riposi minimi a settimana" type="number" min={RIPOSO_LEGALE} max={3} disabled={!puoScrivere} className={`${inputCls} w-16 text-center`} value={regole.riposiMinSettimana ?? RIPOSO_LEGALE}
@@ -698,10 +708,10 @@ export default function OrariNegozio({ companyId, outletId, nomeNegozio, puoScri
             </>
           )}
           {/* i giorni di ognuno (quando lavora, riposi preferiti e vietati) stanno solo in «Persone e riposi» (Patrizio, 30/11/2026: lo stesso modulo due volte non serve) */}
-          <p className="text-xs text-slate-500">Quando lavora ogni persona e i giorni liberi che preferisce si scelgono in «Persone e riposi», in fondo alla pagina Turni.</p>
+          <p className="text-xs text-slate-500">Quando lavora ogni persona e i giorni liberi che preferisce si scelgono in «Persone», fra le impostazioni in fondo alla pagina Turni.</p>
         </Scheda>
 
-        <Scheda n={6} titolo="Ore e straordinari" sotto="Il contratto è a settimana, da lunedì a domenica.">
+        <Scheda titolo="Ore e straordinari" sotto="Il contratto è a settimana, da lunedì a domenica.">
           <Riga etichetta="Turno più corto e più lungo (ore)">
             <span className="flex items-center gap-1">
               <input aria-label="Turno minimo nella giornata, ore" type="number" min={1} max={12} step={0.5} disabled={!puoScrivere} className={`${inputCls} w-16 text-center`} value={regole.turnoMinOre} onChange={(e) => setRegole((r) => ({ ...r, turnoMinOre: Number(e.target.value) || 0 }))} />
@@ -727,23 +737,24 @@ export default function OrariNegozio({ companyId, outletId, nomeNegozio, puoScri
             <li>La persona in più chiesta dalla direzione per ricarico del magazzino o allestimento si aggiunge a mano nella settimana: nella finestra del turno si segna «Straordinario» e si sceglie il motivo.</li>
           </ul>
         </Scheda>
+        </>}
 
-        {/* Referente e vice stanno solo in «Persone e riposi», eventi e giorni speciali solo nel loro pulsante (Patrizio, 01/12/2026: niente doppioni fra i pulsanti dei Turni). */}
+        {/* Referente e vice stanno solo in «Persone», eventi e giorni speciali in «Orari e calendario» (Patrizio, 01/12/2026: niente doppioni). */}
 
-        <div className="xl:col-span-2 min-w-0">
-          <Scheda n={7} titolo="Ferie e permessi" sotto="La richiesta parte dall’app. Qui decidi chi la approva e quando si può chiedere. Questa scheda ha il suo pulsante «Salva ferie e permessi».">
+        {vedi('ferie') && <div className="xl:col-span-2 min-w-0 space-y-4">
+          <Scheda titolo="Chi approva e quando si chiedono" sotto="La richiesta di ferie e permessi parte dall’app. Qui decidi chi la approva e in quali giorni si può chiedere.">
             <FeriePermessiNegozio companyId={companyId} outletId={outletId} nomeNegozio={nomeNegozio} puoScrivere={puoScrivere} superAdvisor={puoFabbisogno}
               giorniCaldiTutti={!!regole.giorniPieni && (regole.caldiTutti ?? true)} />
           </Scheda>
           {/* stagioni per le ferie proposte (Patrizio, 30/11/2026, migration 495): si salvano riga per riga */}
-          <Scheda n={8} titolo="Stagioni per le ferie" sotto="Bassa e alta stagione del negozio: le ferie che le persone non hanno chiesto il sistema le propone solo in bassa stagione. Ogni periodo si salva subito.">
+          <Scheda titolo="Stagioni per le ferie" sotto="Bassa e alta stagione del negozio: le ferie che le persone non hanno chiesto il sistema le propone solo in bassa stagione. Ogni periodo si salva subito.">
             <StagioniFerie companyId={companyId} outletId={outletId} puoScrivere={puoScrivere} />
           </Scheda>
-        </div>
+        </div>}
       </div>
-      {puoScrivere && (
+      {puoScrivere && sezione !== 'ferie' && (
         <div className="flex justify-end">
-          <button type="button" onClick={() => salva(['orari', 'regole', ...(puoFabbisogno ? ['fasce' as const] : [])])} disabled={salvando}
+          <button type="button" onClick={() => salva(sezione === 'calendario' ? ['orari'] : sezione === 'regole' ? ['regole'] : sezione === 'fabbisogno' ? ['regole', ...(puoFabbisogno ? ['fasce' as const] : [])] : ['orari', 'regole', ...(puoFabbisogno ? ['fasce' as const] : [])])} disabled={salvando}
             className="inline-flex items-center gap-1.5 min-h-[44px] px-5 rounded-lg bg-blue-600 text-white font-semibold hover:bg-blue-700 disabled:opacity-50"><Save size={16} /> {salvando ? 'Salvo…' : 'Salva'}</button>
         </div>
       )}
@@ -753,13 +764,13 @@ export default function OrariNegozio({ companyId, outletId, nomeNegozio, puoScri
 
 const btnPiccolo = 'inline-flex items-center gap-1 text-xs font-semibold px-3 py-2 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 disabled:opacity-50';
 
-function Scheda({ n, titolo, sotto, azione, lucchetto, children }: { n: number; titolo: string; sotto: string; azione?: ReactNode; lucchetto?: boolean; children: ReactNode }) {
+function Scheda({ n, titolo, sotto, azione, lucchetto, children }: { n?: number; titolo: string; sotto: string; azione?: ReactNode; lucchetto?: boolean; children: ReactNode }) {
   return (
     <section className="bg-white border border-slate-200 rounded-xl p-4 min-w-0" aria-label={titolo}>
       <div className="flex items-start justify-between gap-3">
         <div>
           <h3 className="text-base font-semibold text-slate-900 flex items-center gap-2">
-            <span className="inline-flex w-6 h-6 rounded-full bg-slate-900 text-white text-xs items-center justify-center shrink-0">{n}</span>
+            {n != null && <span className="inline-flex w-6 h-6 rounded-full bg-slate-900 text-white text-xs items-center justify-center shrink-0">{n}</span>}
             {titolo} {lucchetto && <Lock size={13} className="text-slate-400" />}
           </h3>
           {sotto && <p className="text-xs text-slate-500 mt-0.5">{sotto}</p>}

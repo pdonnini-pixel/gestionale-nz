@@ -215,7 +215,7 @@ export default function ServiziNegozi({ companyId, outletId, nomeNegozio, puoScr
 
   return (
     <div className="space-y-4">
-      <h2 className="text-lg font-semibold text-slate-900">Servizi negozi di {nomeNegozio}</h2>
+      <h2 className="text-lg font-semibold text-slate-900">Scarico merce e pulizie di {nomeNegozio}</h2>
       <div className="grid grid-cols-1 xl:grid-cols-2 gap-4 items-start">
         <section className="bg-white border border-slate-200 rounded-xl p-4 min-w-0" aria-label="Scarico merce">
           <h2 className="text-base font-semibold text-slate-900">Scarico merce</h2>

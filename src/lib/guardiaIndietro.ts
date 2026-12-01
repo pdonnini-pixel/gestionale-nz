@@ -6,6 +6,8 @@
 // Provato in Chromium: con il blocco si resta sull'indirizzo di prima, senza si torna indietro.
 
 let blocco: (() => void) | null = null;
+/** se dice si', l'«indietro» passa senza domanda (per esempio fra impostazioni che tengono le modifiche) */
+let passa: (() => boolean) | null = null;
 let ritorno = false;
 let installata = false;
 
@@ -15,7 +17,7 @@ export function installaGuardiaIndietro(): void {
   window.addEventListener('popstate', (e) => {
     // il passo avanti fatto qui sotto: il router non deve vederlo, per lui non ci si è mai mossi
     if (ritorno) { ritorno = false; e.stopImmediatePropagation(); return; }
-    if (!blocco) return;
+    if (!blocco || passa?.()) return;
     e.stopImmediatePropagation();
     ritorno = true;
     const chiedi = blocco;
@@ -25,7 +27,8 @@ export function installaGuardiaIndietro(): void {
 }
 
 /** Ferma il tasto «indietro» finché non si chiama la funzione restituita; `chiedi` parte quando lo si preme. */
-export function bloccaIndietro(chiedi: () => void): () => void {
+export function bloccaIndietro(chiedi: () => void, lasciaPassare?: () => boolean): () => void {
   blocco = chiedi;
-  return () => { if (blocco === chiedi) blocco = null; };
+  passa = lasciaPassare ?? null;
+  return () => { if (blocco === chiedi) { blocco = null; passa = null; } };
 }

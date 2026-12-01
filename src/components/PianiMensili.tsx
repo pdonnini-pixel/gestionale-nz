@@ -156,7 +156,7 @@ type BaseMese = {
   lunediPrima: string[];
   /** chi puo' aprire e chi puo' chiudere (migration 418); null dove le colonne mancano */
   abilitazioni: Map<string, Abilitazione> | null;
-  /** eventi e regole del negozio per sapere in quali giorni si possono proporre ferie e permessi (scheda 7) */
+  /** eventi e regole del negozio per sapere in quali giorni si possono proporre ferie e permessi («Ferie del negozio») */
   eventiFerie: EventoFerie[];
   regoleFerie: RegoleFerie | null;
   /**
@@ -436,7 +436,7 @@ export default function PianiMensili({ companyId, outletId, nomeNegozio, dati, p
         .in('data', tutte.filter((d) => !d.startsWith(mese))).neq('stato', 'annullato'),
     ]);
     const orari = (o.data as { giorno: number; chiuso: boolean; apre: string | null; chiude: string | null }[]) ?? [];
-    if (!orari.length) { toast({ type: 'error', message: `Mancano gli orari di ${nomeNegozio}: inseriscili in «Regole e orari».` }); return null; }
+    if (!orari.length) { toast({ type: 'error', message: `Mancano gli orari di ${nomeNegozio}: inseriscili in «Orari e calendario».` }); return null; }
     const eventi = eventiDelNegozio(ev.righe.map(eventoDaRiga) as EventoNegozio[], outletId);
     // scarico merce e pulizie prima dell'apertura (migration 468): dove le tabelle mancano, niente
     let servizi: Awaited<ReturnType<typeof caricaServizi>> = null;
@@ -517,7 +517,7 @@ export default function PianiMensili({ companyId, outletId, nomeNegozio, dati, p
       ferie: fe.filter((x) => STATI_FERIE_APPROVATE.includes(x.stato_richiesta) && GIORNI_FERIE_VALIDI.includes(x.stato_giorno)),
       fonte: atteso.size
         ? `${tr.fonte === 'propria' ? 'traffico MODA del negozio' : tr.fonte === 'riferimento' ? `traffico MODA di ${nomeRif} (negozio di riferimento: questo ${tr.storicoCorto ? `ha meno di ${MESI_STORICO_PROPRIO} mesi di traffico suo` : 'non ha storico'})` : 'media degli altri negozi (questo non ha storico)'}: ${[...fonti].join(', ')}; ${regole.sogliaFeriali === regole.sogliaWeekend ? `${regole.sogliaFeriali} ingressi per addetto` : `${regole.sogliaFeriali} ingressi per addetto nei feriali, ${regole.sogliaWeekend} nel weekend`} (soglia provvisoria)`
-        : 'nessun traffico: fabbisogno di «Regole e orari»',
+        : 'nessun traffico: fabbisogno di «Fabbisogno e traffico»',
     };
   };
 
@@ -1707,7 +1707,7 @@ export default function PianiMensili({ companyId, outletId, nomeNegozio, dati, p
       <section className="bg-white border border-slate-200 rounded-xl">
         <div className="flex flex-wrap items-center justify-between gap-2 px-4 pt-3">
           <h3 className="text-sm font-semibold text-slate-800">Chi lavora a {NOMI_MESE[Number(mese.slice(5))]}</h3>
-          <span className="text-xs text-slate-500">Gli accordi di ognuno (giorni e fasce orarie) si cambiano nella scheda del dipendente, riquadro «Quando lavora e riposi», o qui nei Turni in «Persone e riposi».</span>
+          <span className="text-xs text-slate-500">Gli accordi di ognuno (giorni e fasce orarie) si cambiano nella scheda del dipendente, riquadro «Quando lavora e riposi», o qui nei Turni in «Persone».</span>
         </div>
         <div className="flex flex-wrap gap-2 px-4 py-3">
           {persone.map(({ scheda, perGiorno }) => {
@@ -2165,7 +2165,7 @@ export default function PianiMensili({ companyId, outletId, nomeNegozio, dati, p
             <span className="inline-flex items-center gap-1"><span className="w-3 h-3 rounded bg-blue-600" /> turno pubblicato</span>
             <span className="inline-flex items-center gap-1"><span className="w-3 h-3 rounded bg-blue-100 border border-blue-300" /> turno in bozza</span>
             <span className="inline-flex items-center gap-1"><span className="w-3 h-3 rounded bg-emerald-100" /> riposo aziendale (scelto dal gestionale o a mano)</span>
-            <span className="inline-flex items-center gap-1"><span className="w-3 h-3 rounded bg-emerald-100 ring-2 ring-inset ring-emerald-500" /> riposo preferito (giorno preferito salvato in «Persone e riposi»)</span>
+            <span className="inline-flex items-center gap-1"><span className="w-3 h-3 rounded bg-emerald-100 ring-2 ring-inset ring-emerald-500" /> riposo preferito (giorno preferito salvato in «Persone»)</span>
             <span className="inline-flex items-center gap-1"><span className="w-3 h-3 rounded bg-amber-100" /> ferie o permesso</span>
             {mostraInLinea && <span className="inline-flex items-center gap-1"><span className="w-3 h-3 rounded border border-dashed border-violet-400 bg-violet-50" /> proposta del sistema</span>}
             <span className="inline-flex items-center gap-1"><span className="w-3 h-3 rounded bg-slate-200" /> non in servizio in questo negozio</span>
