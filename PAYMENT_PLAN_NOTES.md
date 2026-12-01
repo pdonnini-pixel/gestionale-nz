@@ -117,13 +117,44 @@
 > | MIAN 48.375,23 | **nessuna combinazione**: con tutte e 16 le rate scadute si fa 48.664,58, cioe' 289,35 di troppo, e nessun sottoinsieme delle sue 7 note di credito vale 289,35 |
 > | S.B.A. 16.679,35 | composizione **nota**: 872 r2 (10.591,55) + 890 r1 (6.334,85) − **meta'** della NC 142 (247,05). Serve dividere in due la nota di credito, come le fatture |
 > | GRUPPO F.B. 15.921,06 | **nessuna combinazione**, provate tutte (11 rate per 1024 insiemi di note di credito) |
-> | SHINE 12.263,44 | le combinazioni **esistono, piu' di cinquanta**: l'importo non dice quali rate sono. Le sue fatture da 1574 a 1874 ci sono tutte, divise in 3 rate |
+> | SHINE 12.263,44 | le combinazioni **esistono, piu' di cinquanta** finche' le fatture restano divise in tre rate. Accorpate (vedi sotto), le rate vive al 30/11 sono quattro e fanno 7.949,52: **differenza 4.313,92, non spiegata** |
 > | TANESINI 6.561,77 | **nessuna combinazione**: con tutte e 21 le rate scadute si fa 6.603,86, 42,09 di troppo, e le sue note valgono 43,92, 21,96 e 18,30 |
 >
-> **CORREZIONE di quanto scritto il 30/11**: su SHINE non mancano fatture. Il «4.313,92 in
-> piu'» era il confronto con le sole rate scadute il 30/11 (8.091,65), ma le fatture
-> dell'intervallo citato in causale ci sono tutte e molte loro rate scadono a dicembre e
-> gennaio: l'effetto ne paga un insieme che non e' «quelle scadute il 30/11».
+> **Le fatture SHINE ci sono tutte** (controllato il 01/12 su `electronic_invoices`: ogni
+> fattura elettronica del fornitore ha la sua scadenza, nessuna e' rimasta senza). Resta
+> pero' la differenza di 4.313,92 fra l'effetto e le rate vive al 30/11, e nessun documento
+> registrato la spiega: vedi la sezione sull'accorpamento qui sotto.
+>
+> ### SHINE: le tre rate sulla stessa data accorpate in una (01/12/2026)
+>
+> Patrizio: «accorpa le tre rate in una come hai fatto per S.B.A.». Migration
+> `NZ_ONLY_20261201_500_shine_rata_unica` (solo NZ, con ROLLBACK), backup in
+> `_bkp_shine_rata_unica_20261201`.
+>
+> Il problema non era il piano, era la sua forma. L'accordo con SHINE resta a tre rate (nota
+> del 03/09), ma su 18 fatture le tre rate erano **tutte sulla stessa data**: tre righe per
+> una sola scadenza. Quella forma moltiplica le combinazioni possibili di un effetto
+> cumulativo senza aggiungere nessuna informazione, ed e' lo stesso difetto corretto su
+> S.B.A. il 30/11. La migration porta l'intero sulla rata 1 e annulla le altre due, solo
+> dove le tre rate hanno la stessa `due_date`, nessun movimento bancario e nessuna chiusura
+> a mano: dove le date sono diverse il piano a tre rate resta intatto.
+>
+> Esito: **18 fatture accorpate, 36 rate annullate**, debito verso SHINE **178.367,46 prima
+> e dopo**, identico al centesimo (la guardia interna annulla tutto se cambia). Le 30 fatture
+> che restano a piu' rate hanno tutte un movimento bancario vero o una chiusura a mano, cioe'
+> esattamente quelle che le guardie escludono di proposito.
+>
+> **Sull'effetto da 12.263,44, una cosa da non ripetere.** Contando per fatture intere esiste
+> **una sola** combinazione esatta (1579 + 1587 + 1605 + 1704 + 1788 + 1804). Non e' una
+> prova: 16 fatture fanno 65.536 sottoinsiemi su una finestra di 48.000 euro, quindi una
+> coincidenza al centesimo e' **attesa**, e quella combinazione **esclude la 1574**, che la
+> causale nomina per prima, mescolando scadenze di novembre e dicembre. Una somma che torna
+> non vale niente se la composizione non ha senso: su un insieme grande, prima di proporre
+> una combinazione, chiedersi quante ne esistono per caso.
+>
+> Lettura solida: l'effetto del 30/11 copre 1574 + 1579 − NC 151 − NC 152 = 7.949,52, e le
+> 4.313,92 che restano non stanno in nessun documento registrato. Serve la composizione
+> dell'effetto dalla banca o dal fornitore.
 >
 > **Conseguenza.** Per tre effetti su cinque (MIAN, GRUPPO F.B., TANESINI) la differenza non
 > si spiega con nessun documento registrato: manca una nota di credito o c'e' un abbuono
@@ -131,7 +162,7 @@
 > serve la decisione sulle note di credito a meta'. Non e' lavoro che il motore possa fare:
 > serve il dettaglio dai fornitori o da chi tiene l'amministrazione.
 > Finche' queste cinque restano, i tre addebiti del 30/11 non si chiudono da soli: o si
-> compongono gli effetti a mano (e per SHINE serve capire che fatture mancano), oppure si
+> compongono gli effetti a mano (e per SHINE serve la composizione dalla banca), oppure si
 > decide di chiudere i tre movimenti contro la distinta nel suo insieme, che e' una scelta
 > di Patrizio.
 >
