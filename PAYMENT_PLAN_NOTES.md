@@ -107,12 +107,29 @@
 >   * ARCO 504,10 (il ripiego ora trova una sola rata: V1/0075877);
 >   * S.B.A. 11.083,94 (i numeri 965 e 983 ora trovano le meta': 4.087,92 + 6.996,03 =
 >     11.083,95, un centesimo, dentro la tolleranza di 0,02 del ramo dei numeri).
-> Restano 5 effetti per 99.800,85, ognuno con una differenza vera da decidere:
->   * MIAN 48.375,23 → 232,20 (16 rate e le NC 151 e 171)
->   * GRUPPO F.B. 15.921,06 → 3.017,27 (acconto sulla 5828 meno 7 note di credito)
->   * SHINE 12.263,44 → 4.313,92 **in piu'** dell'effetto: al gestionale mancano fatture SHINE
->   * S.B.A. 16.679,35 → 247,05, cioe' **meta'** della nota di credito 142
->   * TANESINI 6.561,77 → 42,09
+> Restano 5 effetti per 99.800,85. Il 01/12/2026 su ognuno e' stata fatta una ricerca
+> **esaustiva** di tutte le combinazioni di rate e note di credito registrate (ricerca a
+> zaino sui centesimi e forza bruta dove gli elementi erano pochi; script in sessione, non
+> versionato). Esito:
+>
+> | effetto | esito |
+> |---|---|
+> | MIAN 48.375,23 | **nessuna combinazione**: con tutte e 16 le rate scadute si fa 48.664,58, cioe' 289,35 di troppo, e nessun sottoinsieme delle sue 7 note di credito vale 289,35 |
+> | S.B.A. 16.679,35 | composizione **nota**: 872 r2 (10.591,55) + 890 r1 (6.334,85) − **meta'** della NC 142 (247,05). Serve dividere in due la nota di credito, come le fatture |
+> | GRUPPO F.B. 15.921,06 | **nessuna combinazione**, provate tutte (11 rate per 1024 insiemi di note di credito) |
+> | SHINE 12.263,44 | le combinazioni **esistono, piu' di cinquanta**: l'importo non dice quali rate sono. Le sue fatture da 1574 a 1874 ci sono tutte, divise in 3 rate |
+> | TANESINI 6.561,77 | **nessuna combinazione**: con tutte e 21 le rate scadute si fa 6.603,86, 42,09 di troppo, e le sue note valgono 43,92, 21,96 e 18,30 |
+>
+> **CORREZIONE di quanto scritto il 30/11**: su SHINE non mancano fatture. Il «4.313,92 in
+> piu'» era il confronto con le sole rate scadute il 30/11 (8.091,65), ma le fatture
+> dell'intervallo citato in causale ci sono tutte e molte loro rate scadono a dicembre e
+> gennaio: l'effetto ne paga un insieme che non e' «quelle scadute il 30/11».
+>
+> **Conseguenza.** Per tre effetti su cinque (MIAN, GRUPPO F.B., TANESINI) la differenza non
+> si spiega con nessun documento registrato: manca una nota di credito o c'e' un abbuono
+> concordato. Per SHINE serve il dettaglio di quali fatture sono nell'effetto. Per S.B.A.
+> serve la decisione sulle note di credito a meta'. Non e' lavoro che il motore possa fare:
+> serve il dettaglio dai fornitori o da chi tiene l'amministrazione.
 > Finche' queste cinque restano, i tre addebiti del 30/11 non si chiudono da soli: o si
 > compongono gli effetti a mano (e per SHINE serve capire che fatture mancano), oppure si
 > decide di chiudere i tre movimenti contro la distinta nel suo insieme, che e' una scelta
