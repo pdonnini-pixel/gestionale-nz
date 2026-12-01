@@ -216,6 +216,7 @@ export default function ServiziNegozi({ companyId, outletId, nomeNegozio, puoScr
 
   return (
     <div className="space-y-4">
+      <h2 className="text-lg font-semibold text-slate-900">Scarico merce e pulizie di {nomeNegozio}</h2>
       <div className="grid grid-cols-1 xl:grid-cols-2 gap-4 items-start">
         <Blocco colore="viola" n={1} titolo="Scarico merce" etichetta="Scarico merce">
           <p className="text-xs text-slate-600 mb-3">Quando arriva la merce. Durante lo scarico in negozio servono almeno quelle persone: se i turni le hanno già non si aggiunge niente, altrimenti la regola le mette, sopra MODA e sopra le fasce. Se la consegna cade all’apertura servono dall’apertura.</p>
