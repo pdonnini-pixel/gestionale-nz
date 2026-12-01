@@ -396,10 +396,12 @@ Deno.serve(async (req: Request) => {
       }
       const kind = u.last_sign_in_at ? "recovery" : "invite";
       const t = testiAccesso(kind, companyName);
+      // Dove tornare dopo aver scelto la password (Patrizio, 01/12/2026).
+      const sitoLink = safeOrigin(body.redirectTo);
       return jsonOk({
         to: u.email, cc, mode,
         subject: t.subject,
-        text: `${ciao}\n\n${testoSemplice(t.intro)}\n\n${t.button}: {link}\n\n${t.note}`,
+        text: `${ciao}\n\n${testoSemplice(t.intro)}\n\n${t.button}: {link}\n\n${t.note}${sitoLink ? `\n\nIl gestionale è a questo indirizzo, salvalo tra i preferiti: ${sitoLink}` : ""}`,
       });
     }
 
@@ -729,6 +731,9 @@ async function sendAuthEmail(
   const from = accessiFrom(baseFrom, companyName);
 
   const site = redirectTo ? new URL(redirectTo).host : "";
+  // Indirizzo del gestionale da salvare (Patrizio, 01/12/2026): solo se il
+  // sito e' uno dei nostri, come per il link.
+  const origin = safeOrigin(redirectTo);
   const name = escapeHtml(companyName);
   const hello = firstName.trim() ? `Ciao ${escapeHtml(firstName.trim())},` : "Ciao,";
   const { subject, intro, button, note } = testiAccesso(kind, companyName);
@@ -746,11 +751,12 @@ async function sendAuthEmail(
 <a href="${escapeHtml(link)}" style="display:inline-block;padding:12px 24px;font-size:15px;font-weight:600;color:#ffffff;text-decoration:none">${button}</a>
 </td></tr></table>
 <p style="margin:24px 0 0;font-size:13px;line-height:1.5;color:#475569">${note}</p>
+${origin ? `<p style="margin:12px 0 0;font-size:13px;line-height:1.5;color:#475569">Il gestionale è a questo indirizzo, salvalo tra i preferiti: <a href="${escapeHtml(origin)}" style="color:#2563eb;font-weight:600">${escapeHtml(site)}</a></p>` : ""}
 <p style="margin:16px 0 0;font-size:12px;line-height:1.5;color:#94a3b8">Se il pulsante non funziona, copia questo indirizzo nel browser:<br><span style="word-break:break-all">${escapeHtml(link)}</span></p>
 </td></tr>
 <tr><td style="padding:16px 28px;border-top:1px solid #e2e8f0;font-size:12px;color:#94a3b8">${site ? escapeHtml(site) + " · " : ""}Email automatica, non rispondere.</td></tr>
 </table></td></tr></table></body></html>`;
-  const text = `${firstName.trim() ? `Ciao ${firstName.trim()},` : "Ciao,"}\n\n${intro.replace(/<[^>]+>/g, "")}\n\n${button}: ${link}\n\n${note}`;
+  const text = `${firstName.trim() ? `Ciao ${firstName.trim()},` : "Ciao,"}\n\n${intro.replace(/<[^>]+>/g, "")}\n\n${button}: ${link}\n\n${note}${origin ? `\n\nIl gestionale è a questo indirizzo, salvalo tra i preferiti: ${origin}` : ""}`;
 
   try {
     const resp = await fetch("https://api.resend.com/emails", {
