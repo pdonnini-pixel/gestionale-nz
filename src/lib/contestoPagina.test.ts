@@ -58,4 +58,12 @@ describe("assistente: contesto della pagina esatta (01/12/2026)", () => {
   it('parte del marcatore: si ferma al marcatore dopo', () => {
     expect(parteDelMarcatore('Intro. ALFA BETA. uno due. GAMMA DELTA. tre.', 'ALFA BETA.')).toBe('ALFA BETA. uno due.');
   });
+
+  it('i nomi propri a video non arrivano all\'assistente (revisore sicurezza)', () => {
+    const c = contestoPerAssistente({ guida: dip, percorso: '/dipendenti/123e4567-e89b-12d3-a456-426614174000', ricerca: '',
+      aVideo: { titoli: ['Mario Rossi', 'Fornitore Alfa Srl', 'Documenti del rapporto'], schedeAttive: ['Mario Rossi'] } });
+    expect(c.testo).not.toContain('Mario Rossi');
+    expect(c.testo).not.toContain('Alfa Srl');
+    expect(c.testo).toContain('Documenti del rapporto');
+  });
 });

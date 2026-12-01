@@ -125,15 +125,19 @@ const testoSezione = (s: SezioneGuida): string => {
 };
 
 /** Righe di «a video adesso», solo etichette brevi (niente numeri lunghi, niente importi). */
-export function righeAVideo(a: AVideo | null): string {
+export function righeAVideo(a: AVideo | null, ammessi?: string): string {
   if (!a) return '';
-  const pulite = (xs: string[]) => [...new Set(xs.map((x) => x.replace(/\s+/g, ' ').trim()).filter((x) => x.length >= 2 && x.length <= 80 && !/\d{3,}|€/.test(x)))].slice(0, 30);
+  // Revisore sicurezza 01/12/2026: i titoli possono portare nomi propri (dipendente, fornitore, piano).
+  // Passano solo le etichette che compaiono già nel testo della guida della pagina (testi statici).
+  const nota = ammessi != null ? normalizza(ammessi) : null;
+  const pulite = (xs: string[]) => [...new Set(xs.map((x) => x.replace(/\s+/g, ' ').trim()).filter((x) =>
+    x.length >= 2 && x.length <= 80 && !/\d{3,}|€/.test(x) && (nota == null || nota.includes(normalizza(x)))))].slice(0, 30);
   const t = pulite(a.titoli);
   const s = pulite(a.schedeAttive);
   return [s.length ? `Schede o pulsanti attivi: ${s.join(' · ')}` : '', t.length ? `Titoli a video: ${t.join(' · ')}` : ''].filter(Boolean).join('\n');
 }
 
-/** Limite del contesto (il server ne accetta fino a 24.000 caratteri). */
+/** Limite del contesto (il server taglia allo stesso valore). */
 export const LIMITE_CONTESTO = 20000;
 
 /**
@@ -146,9 +150,10 @@ export function contestoPerAssistente(args: {
   const { guida, percorso, ricerca } = args;
   const indirizzo = percorso + (ricerca && ricerca !== '?' ? ricerca : '');
   const sotto = sottopaginaDa(percorso, ricerca, guida?.path ?? null);
-  const video = righeAVideo(args.aVideo);
+  const testoGuida = guida ? [guida.title, guida.description ?? '', ...guida.sections.flatMap((x) => [x.heading, x.body]), ...(guida.faq ?? []).flatMap((f) => [f.q, f.a])].join(' ') : '';
+  const video = righeAVideo(args.aVideo, testoGuida);
   // parole per scegliere le sezioni: quelle della sottopagina e le schede attive a video
-  const parole = [...(sotto?.parole ?? []), ...(args.aVideo?.schedeAttive ?? [])];
+  const parole = [...(sotto?.parole ?? []), ...(args.aVideo?.schedeAttive ?? []).filter((x) => normalizza(testoGuida).includes(normalizza(x)))];
   const scelte = guida && sotto ? sezioniPertinenti(guida, parole) : [];
   const titolo = sotto?.titolo ?? guida?.title ?? '';
   const testa = [
