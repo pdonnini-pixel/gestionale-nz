@@ -26,7 +26,7 @@ import {
   azzeraChiusura, finestraLavoro, pausaDelTurno, applicaChiusure,
   type GiornoPiano, type PersonaTurni, type RegoleTurni, type Turno, type Scopertura, type Fascia,
 } from './turni';
-import { weekendOFestivo, ottimizzaSettimana, riequilibraRiposi, senzaRiposoDiLegge, coppieFeriali, coppiaDelGiorno, sceltePerLaSettimana, ripartisciStraordinari, type RegoleNuove, type ContoChiavi } from './ottimizzaTurni';
+import { weekendOFestivo, ottimizzaSettimana, riequilibraRiposi, nienteRiposoInFerie, senzaRiposoDiLegge, coppieFeriali, coppiaDelGiorno, sceltePerLaSettimana, ripartisciStraordinari, type RegoleNuove, type ContoChiavi } from './ottimizzaTurni';
 import { applicaServizi } from './serviziNegozio';
 
 export { giornoPieno };
@@ -1630,6 +1630,8 @@ function pianificaMeseConRegola(args: {
       esito = [...ottimizzaSettimana(gg, esito.filter((t) => !fissiRefSett.has(t)), candidatiOtt, regole, nuoveSett, fissiSett), ...fissiSett];
       // riposi equilibrati (30/11/2026): chi ha meno del minimo passa un turno a chi ne ha di piu', se il conto scende
       esito = [...riequilibraRiposi(gg, esito.filter((t) => !fissiRefSett.has(t)), candidatiOtt, regole, nuoveSett, fissiSett), ...fissiSett];
+      // nei giorni di ferie di una collega nessun riposo, se il conto lo regge (Patrizio, 01/12/2026)
+      esito = [...nienteRiposoInFerie(gg, esito.filter((t) => !fissiRefSett.has(t)), candidatiOtt, regole, nuoveSett, fissiSett), ...fissiSett];
       for (const [k, n] of coppieFeriali(esito)) coppieViste.set(k, (coppieViste.get(k) ?? 0) + n);
       if (args.nuove?.chiavi) contaChiavi(chiaviViste, gg, esito, args.nuove.chiavi);
       if (date.includes(lun)) { const k = coppiaDelGiorno(esito, lun); if (k) lunediVisti.unshift(k); }
