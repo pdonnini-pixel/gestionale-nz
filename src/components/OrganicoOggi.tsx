@@ -170,7 +170,6 @@ export default function OrganicoOggi({ companyId, versione = 0, richiestaNuova =
     return { id, nome: persona ? nomePersona(persona.scheda) : null, dal: dati?.responsabileDal?.[outletId] ?? null, candidati, nonCePiu, viceId: negozio?.vice_referente_employee_id ?? null };
   }, [negozioDi, persone, dati]);
 
-
   const nelOrganico = persone.filter(contaNellOrganico);
   const inServizio = persone.filter((p) => p.stato === 'in_servizio');
   const oreSettimana = inServizio.reduce((s, p) => s + (p.ore ?? 0), 0);

@@ -15,6 +15,7 @@
 // poi «Salva regole» restavano fuori, e cambiando negozio sparivano senza
 // avviso. Chi esce con modifiche aperte viene fermato e sceglie.
 
+import { bloccaIndietro } from '../lib/guardiaIndietro';
 import { useCallback, useEffect, useMemo, useRef, useState, type MutableRefObject, type ReactNode } from 'react';
 import { Copy, Lock, Plus, Save, Sparkles, Trash2 } from 'lucide-react';
 import FasceEditor, { type FasciaSemplice } from './FasceEditor';
@@ -336,6 +337,25 @@ export default function OrariNegozio({ companyId, outletId, nomeNegozio, puoScri
     const avvisa = (e: BeforeUnloadEvent) => { e.preventDefault(); };
     window.addEventListener('beforeunload', avvisa);
     return () => window.removeEventListener('beforeunload', avvisa);
+  }, [aperte.length]);
+  // Ogni pulsante dei Turni ha il suo indirizzo (01/12/2026): il tasto «indietro» del browser
+  // cambierebbe pulsante senza passare dalla guardia. Con modifiche aperte si resta qui e si
+  // chiede salva / lascia perdere / resta; se si esce, si rifà l'«indietro» (guardiaIndietro.ts).
+  useEffect(() => {
+    if (!aperte.length) return;
+    let togli = () => {};
+    let chiedo = false;
+    togli = bloccaIndietro(() => {
+      // uscita gia' decisa (salvato o lasciato perdere): l'«indietro» va dove doveva
+      if (uscitaDecisa.current) { togli(); window.history.back(); return; }
+      if (chiedo) return; // la domanda e' gia' aperta
+      chiedo = true;
+      new Promise<boolean>((fine) => setChiedeUscita(() => fine)).then((esce) => {
+        chiedo = false;
+        if (esce) { togli(); window.history.back(); }
+      });
+    });
+    return () => togli();
   }, [aperte.length]);
   const rispondiUscita = async (scelta: 'salva' | 'scarta' | 'resta') => {
     const fine = chiedeUscita;
