@@ -31,9 +31,15 @@
 --     8.091,65 al 30/11), la rata 1 resta provvisoria con l'importo intero: lo stato
 --     sostanziale non cambia, cambia solo la struttura.
 --
--- NON TOCCA: le 19 fatture con un movimento bancario vero (81.610,07), le 6 chiuse a
--- mano (25.442,49), le 2 che hanno gia' una rata sola (15.212,18) e qualunque fattura
--- le cui tre rate abbiano scadenze diverse. La scheda fornitore e' gia' a 1 rata.
+-- NON TOCCA: le fatture con un movimento bancario vero, quelle chiuse a mano, quelle
+-- che hanno gia' una rata sola e qualunque fattura le cui tre rate abbiano scadenze
+-- diverse. Misurato dopo l'applicazione: restano a piu' rate 30 fatture, 22 con
+-- movimento e 8 chiuse a mano, nessuna per altri motivi.
+--
+-- LA SCHEDA E' GIA' A UNA RATA, controllato su NZ il 01/12: SHINE SRL ha
+-- numero_rate = 1, prima_scadenza_gg = 90, payment_base = fine_mese, riba_90. Quindi
+-- un ricalcolo del piano non ricrea le tre rate. Le note del 03/09 e del 30/09 (tre
+-- rate 60-90-120 concordate) sono superate dalla decisione del 05/11.
 --
 -- ATTESO: 18 fatture accorpate, 57.080,14; il debito totale verso SHINE non cambia.
 --
@@ -160,4 +166,10 @@ COMMIT;
 --   Le fatture che restano a piu' rate hanno tutte un movimento bancario vero
 --   o una chiusura a mano: sono quelle che le guardie escludono di proposito.
 --   Intervallo 1574-1874 della causale: 16 fatture, tutte a rata unica.
+--   Controllato anche il PAGATO, che la guardia interna non guarda (rilievo dei
+--   revisori): amount_paid sulle 18 fatture 8.091,65 prima e 8.091,65 dopo, quindi
+--   nessun pagamento parziale perso. Gli unici amount_paid diversi fra le tre rate
+--   erano i centesimi della divisione per tre (2.005,88 e 2.005,89 sulla 1574/26).
+--   Nessun credit_note_links sulle rate annullate: quella tabella non esiste su NZ.
+--   Nessuna rata 1 risulta pagata senza movimento bancario e senza flag provvisorio.
 -- =============================================================================

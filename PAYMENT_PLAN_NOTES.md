@@ -131,18 +131,38 @@
 > `NZ_ONLY_20261201_500_shine_rata_unica` (solo NZ, con ROLLBACK), backup in
 > `_bkp_shine_rata_unica_20261201`.
 >
-> Il problema non era il piano, era la sua forma. L'accordo con SHINE resta a tre rate (nota
-> del 03/09), ma su 18 fatture le tre rate erano **tutte sulla stessa data**: tre righe per
+> Il problema non era il piano, era la sua forma. **La scheda SHINE e' a UNA rata** dal
+> 05/11 (`numero_rate = 1`, 90 giorni fine mese, `riba_90`, su risposta di Sabrina:
+> controllato su NZ il 01/12), quindi le note del 03/09 e del 30/09 che parlano di tre rate
+> 60-90-120 concordate sono **superate**. Ma su 18 fatture le tre rate c'erano ancora, e
+> erano **tutte sulla stessa data**: tre righe per
 > una sola scadenza. Quella forma moltiplica le combinazioni possibili di un effetto
 > cumulativo senza aggiungere nessuna informazione, ed e' lo stesso difetto corretto su
 > S.B.A. il 30/11. La migration porta l'intero sulla rata 1 e annulla le altre due, solo
 > dove le tre rate hanno la stessa `due_date`, nessun movimento bancario e nessuna chiusura
-> a mano: dove le date sono diverse il piano a tre rate resta intatto.
+> a mano: dove le date sono diverse le rate restano come stanno, perche' quelle hanno un
+> movimento bancario o una chiusura a mano e non si toccano.
 >
 > Esito: **18 fatture accorpate, 36 rate annullate**, debito verso SHINE **178.367,46 prima
 > e dopo**, identico al centesimo (la guardia interna annulla tutto se cambia). Le 30 fatture
-> che restano a piu' rate hanno tutte un movimento bancario vero o una chiusura a mano, cioe'
-> esattamente quelle che le guardie escludono di proposito.
+> che restano a piu' rate sono 22 con movimento bancario e 8 chiuse a mano, **zero per altri
+> motivi**: esattamente quelle che le guardie escludono di proposito.
+>
+> **Quello che la guardia interna non guardava** (rilievo dei due revisori, verificato sui
+> dati il 01/12): la somma dei lordi e' invariata *per costruzione*, quindi quel controllo non
+> puo' fallire e non dimostra niente. Il controllo che conta e' il **pagato**: `amount_paid`
+> sulle 18 fatture fa 8.091,65 prima e 8.091,65 dopo, nessun pagamento parziale perso.
+> Gli unici valori diversi fra le tre rate erano i centesimi della divisione per tre. Chi
+> scrive una migration di questo tipo la prossima volta metta nella guardia anche
+> `sum(amount_paid)` e `sum(gross_amount - amount_paid)`, non solo il lordo.
+>
+> Il **ROLLBACK** e' stato riscritto per lo stesso motivo: quello di partenza riportava allo
+> stato del 01/12 *tutte* le righe SHINE, comprese le 30 che la 500 non aveva toccato, e
+> avrebbe cancellato in silenzio un pagamento o una nota arrivati dopo. Ora tocca solo le 54
+> righe accorpate, si ferma se una di loro ha preso un movimento, una chiusura a mano, un
+> aggancio a una distinta o una modifica successiva, e il momento di confronto lo legge dallo
+> storico in `payable_actions`, non da `updated_at` delle rate (che una modifica sposta,
+> nascondendo proprio quello che la guardia deve scoprire).
 >
 > **Sull'effetto da 12.263,44, una cosa da non ripetere.** Contando per fatture intere esiste
 > **una sola** combinazione esatta (1579 + 1587 + 1605 + 1704 + 1788 + 1804). Non e' una
