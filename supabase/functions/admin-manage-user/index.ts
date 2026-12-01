@@ -32,7 +32,8 @@
 //   - "draft_access" → testo proposto della mail di accesso (link o password),
 //                    da mostrare e correggere prima dell'invio.
 //   - "send_access_custom" → manda all'account la mail corretta dal Super
-//                    Advisor (destinatario fisso, link messo dal sistema).
+//                    Advisor (destinatario fisso, link messo dal sistema; copia
+//                    solo con con_copia; registro e limite in access_mail_log).
 //   - "set_cc"     → indirizzo in copia a tutte le email di questo account
 //                    (user_profiles.email_cc, migration 338; vuoto = nessuno).
 //   - "set_password" → genera una nuova password (12 caratteri, senza simboli
@@ -402,10 +403,15 @@ Deno.serve(async (req: Request) => {
     }
 
     // ───────── SEND_ACCESS_CUSTOM (manda la mail scritta dal Super Advisor) ─────────
-    // Destinatario fisso: l'email dell'account, con la copia dell'account.
-    // Il testo arriva dalla pagina ed e' trattato come testo semplice.
+    // Destinatario fisso: l'email dell'account. La copia dell'account parte
+    // solo se il Super Advisor la sceglie per questa mail (con_copia: true),
+    // perche' riceve anche il link o la password (revisore sicurezza,
+    // 01/12/2026). Il testo arriva dalla pagina ed e' trattato come testo
+    // semplice. Ogni invio resta in access_mail_log (migration 498), che fa
+    // anche da limite: una mail al minuto per account, in tutte e due le modalita'.
     if (action === "send_access_custom") {
       const mode = body.mode === "password" ? "password" : "link";
+      const conCopia = body.con_copia === true;
       const subject = String(body.subject ?? "").replace(/[\r\n]+/g, " ").trim();
       let text = String(body.text ?? "").replace(/\r\n?/g, "\n").trim();
       if (!subject || subject.length > 200) return jsonError(400, "Scrivi un oggetto (al massimo 200 caratteri).");
@@ -416,6 +422,15 @@ Deno.serve(async (req: Request) => {
       const u = au?.user as { email?: string; recovery_sent_at?: string; banned_until?: string; last_sign_in_at?: string } | undefined;
       if (!u?.email) return jsonError(404, "Utente senza email.");
       if (u.banned_until && new Date(u.banned_until).getTime() > Date.now()) return jsonError(400, "L'accesso è bloccato: sbloccalo prima di mandare la mail.");
+      // Limite di frequenza dal registro. Se la tabella manca (tenant senza la
+      // 498) il limite non si applica e l'invio non si registra.
+      const { data: ultimo, error: logErr } = await admin.from("access_mail_log")
+        .select("sent_at").eq("target_user_id", targetId).order("sent_at", { ascending: false }).limit(1).maybeSingle();
+      const registroAttivo = !logErr;
+      const ultimoAt = (ultimo as { sent_at?: string } | null)?.sent_at;
+      if (ultimoAt && Date.now() - new Date(ultimoAt).getTime() < 60_000) {
+        return jsonError(429, "Email appena mandata a questo utente: riprova fra un minuto.");
+      }
       let link = "";
       if (mode === "link") {
         if (!text.includes("{link}")) return jsonError(400, "Nel testo manca {link}: è il punto dove il sistema mette il link per scegliere la password.");
@@ -430,10 +445,16 @@ Deno.serve(async (req: Request) => {
         link = emailLink(redirectTo, gl.properties, "recovery", u.last_sign_in_at ? "" : "accesso");
         text = text.split("{link}").join(link);
       }
-      const cc = await getCc(admin, targetId);
+      const cc = conCopia ? await getCc(admin, targetId) : [];
       const companyName = await getCompanyName(admin, myCompany);
       const sent = await sendCustomEmail(u.email, subject, text, link, companyName, redirectTo, cc);
       if (!sent) return jsonError(502, "Invio dell'email non riuscito: riprova o comunica tu l'accesso.");
+      if (registroAttivo) {
+        const { error: insErr } = await admin.from("access_mail_log").insert({
+          company_id: myCompany, sent_by: callerId, target_user_id: targetId, mode, to_email: u.email, cc,
+        });
+        if (insErr) console.error("[admin-manage-user] access_mail_log:", insErr.message);
+      }
       return jsonOk({ ok: true, mail: "sent", to: u.email, cc });
     }
 
