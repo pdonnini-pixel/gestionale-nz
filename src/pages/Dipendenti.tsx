@@ -1,3 +1,4 @@
+import { eIndirizzoScheda, indirizzoScheda, posizioneDa, posizioneDaVecchio, type SottoFerie, type SottoOrganico, type SottoPresenze } from '../lib/indirizziDipendenti';
 import React, { useState, useEffect, useMemo, useCallback, useRef, lazy, Suspense } from 'react';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { BASE_TURNI, eIndirizzoTurni } from '../lib/indirizziTurni';
@@ -419,28 +420,31 @@ export default function Dipendenti() {
   const USER_ID = profile?.id || null;
   const { year: globalYear } = usePeriod();
 
-  // view persistita in URL
-  const [searchParams, setSearchParams] = useSearchParams();
-  const viewParam = searchParams.get('view') === 'organico' ? 'oggi' : searchParams.get('view');
-  // Senza ?view= si rientra nell'ultima scheda usata (quindi nell'ultima area); la prima volta, Panoramica.
+  // Ogni scheda ha il suo indirizzo (Patrizio, 01/12/2026): /dipendenti/organico, /presenze/...,
+  // /ferie/..., /costi/..., i Turni in /dipendenti/turni/... (indirizziDipendenti.ts, indirizziTurni.ts).
+  // I link di prima (?view=...&ferie=...) e /dipendenti da solo si riscrivono sull'indirizzo giusto.
+  const [searchParams] = useSearchParams();
+  // Senza indirizzo di scheda si rientra nell'ultima scheda usata (quindi nell'ultima area); la prima volta, Panoramica.
   const [ricordata] = useState<PersonaleView | null>(() => schedaRicordata());
-  // I Turni hanno indirizzi loro (/dipendenti/turni/<pulsante>, Patrizio 01/12/2026): il percorso vince su ?view=.
   const { pathname } = useLocation();
   const inTurni = eIndirizzoTurni(pathname);
   const navigaVista = useNavigate();
-  const view: PersonaleView = inTurni ? 'turni' : VALID_VIEWS.includes(viewParam as PersonaleView) ? (viewParam as PersonaleView) : (ricordata ?? 'panoramica');
+  const posizione = inTurni ? { scheda: 'turni' as const } : posizioneDa(pathname);
+  const vecchio = posizione ? null : posizioneDaVecchio(searchParams);
+  const destinazione = posizione ? null
+    : vecchio ? indirizzoScheda(vecchio.posizione) + vecchio.resto
+      // una seconda parola che non esiste (/dipendenti/ferie/boh) porta alla scheda; /dipendenti all'ultima usata
+      : eIndirizzoScheda(pathname) ? `/dipendenti/${pathname.split('/')[2].toLowerCase()}`
+        : indirizzoScheda({ scheda: ricordata ?? 'panoramica' }) + (searchParams.toString() ? `?${searchParams.toString()}` : '');
+  useEffect(() => {
+    if (destinazione) navigaVista(destinazione, { replace: true });
+  }, [destinazione, navigaVista]);
+  const view: PersonaleView = posizione?.scheda ?? vecchio?.posizione.scheda ?? ricordata ?? 'panoramica';
   const area = areaDellaScheda(view);
   const setView = (next: PersonaleView) => {
     if (next === 'turni') { if (!inTurni) navigaVista(BASE_TURNI); return; }
-    if (inTurni) { navigaVista({ pathname: '/dipendenti', search: `?view=${next}` }); return; }
-    const p = new URLSearchParams(searchParams);
-    p.set('view', next);
-    setSearchParams(p);
+    navigaVista(indirizzoScheda({ scheda: next }));
   };
-  // /dipendenti?view=turni (link vecchi) e il rientro sull'ultima scheda usata portano all'indirizzo dei Turni.
-  useEffect(() => {
-    if (!inTurni && view === 'turni') navigaVista(BASE_TURNI, { replace: true });
-  }, [inTurni, view, navigaVista]);
   useEffect(() => {
     try {
       window.localStorage.setItem(RICORDO_SCHEDA, view);
@@ -481,28 +485,19 @@ export default function Dipendenti() {
     return nonce;
   };
 
-  // Dentro "Ferie e permessi": le richieste (tutti i giorni) o i saldi che
-  // arrivano dalle paghe (una volta al mese). Anche questa sta nell'URL, cosi'
-  // un link porta dove deve.
-  const ferieParam = searchParams.get('ferie');
-  const ferieTab: 'richieste' | 'piano' | 'approvazioni' | 'ratei' =
-    ferieParam === 'ratei' ? 'ratei' : ferieParam === 'approvazioni' ? 'approvazioni' : ferieParam === 'piano' ? 'piano' : 'richieste';
-  const setFerieTab = (next: 'richieste' | 'piano' | 'approvazioni' | 'ratei') => {
-    const p = new URLSearchParams(searchParams);
-    p.set('ferie', next);
-    setSearchParams(p);
-  };
+  // Dentro "Ferie e permessi": le richieste (tutti i giorni) o i saldi che arrivano dalle
+  // paghe (una volta al mese). Ognuna ha il suo indirizzo, cosi' un link porta dove deve.
+  const ferieTab: SottoFerie = posizione?.ferie ?? vecchio?.posizione.ferie ?? 'richieste';
+  const setFerieTab = (next: SottoFerie) => navigaVista(indirizzoScheda({ scheda: 'ferie', ferie: next }));
 
   // Dentro "Presenze": la giornata, i casi da confermare, il riepilogo del
-  // mese, chi conferma e le eccezioni (migration 373). Anche questa nell'URL.
-  const presenzeParam = searchParams.get('presenze');
-  const presenzeTab: 'giornata' | 'conferme' | 'riepilogo' | 'studio' | 'regole' =
-    presenzeParam === 'conferme' || presenzeParam === 'riepilogo' || presenzeParam === 'studio' || presenzeParam === 'regole' ? presenzeParam : 'giornata';
-  const setPresenzeTab = (next: 'giornata' | 'conferme' | 'riepilogo' | 'studio' | 'regole') => {
-    const p = new URLSearchParams(searchParams);
-    p.set('presenze', next);
-    setSearchParams(p);
-  };
+  // mese, chi conferma e le eccezioni (migration 373). Anche queste con il loro indirizzo.
+  const presenzeTab: SottoPresenze = posizione?.presenze ?? vecchio?.posizione.presenze ?? 'giornata';
+  const setPresenzeTab = (next: SottoPresenze) => navigaVista(indirizzoScheda({ scheda: 'presenze', presenze: next }));
+
+  // Dentro "Organico": l'elenco o il confronto con lo studio.
+  const organicoTab: SottoOrganico = posizione?.organico ?? 'organico';
+  const setOrganicoTab = (next: SottoOrganico) => navigaVista(indirizzoScheda({ scheda: 'oggi', organico: next }));
 
   const [selectedYear, setSelectedYear] = useState(globalYear);
   // Il mese parte sempre da quello in corso (scelta di Patrizio, 01/10/2026): se i
@@ -1038,12 +1033,7 @@ export default function Dipendenti() {
           onApri={apriFilePaghe}
           onTorna={() => vaiAllArea('costi')}
           onVai={(v) => {
-            const p = new URLSearchParams(searchParams);
-            p.set('view', v);
-            if (v === 'ferie') p.set('ferie', 'ratei');
-            // dai Turni (indirizzo loro) si torna su /dipendenti, altrimenti ?view= non conterebbe
-            if (inTurni) navigaVista({ pathname: '/dipendenti', search: `?${p.toString()}` });
-            else setSearchParams(p);
+            navigaVista(indirizzoScheda(v === 'ferie' ? { scheda: 'ferie', ferie: 'ratei' } : { scheda: v }));
             // «Vai alla conferma»: l'anteprima che aspetta sta più in basso nella scheda
             if (v !== 'ferie') window.setTimeout(() => document.querySelector(`[data-conferma-paghe="${v}"]`)?.scrollIntoView?.({ behavior: 'smooth', block: 'start' }), 200);
           }}
@@ -1205,6 +1195,8 @@ export default function Dipendenti() {
                 onScheda={apriScheda}
                 onImportElenco={puoAnagrafica ? () => setShowElencoImport(true) : undefined}
                 onRichiestaGestita={azzeraRichiesteOrganico}
+                sotto={organicoTab}
+                onSotto={setOrganicoTab}
               />
             </Suspense>
           )}

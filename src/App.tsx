@@ -207,6 +207,11 @@ function AppRoutes() {
           <Route path="dipendenti" element={<Dipendenti />} />
           {/* ogni pulsante dei Turni ha il suo indirizzo: vince su dipendenti/:persona perche' il segmento e' fisso */}
           <Route path="dipendenti/turni/:sottoTurni?" element={<Dipendenti />} />
+          {/* anche le altre schede hanno il loro indirizzo (01/12/2026, indirizziDipendenti.ts): prima di dipendenti/:persona */}
+          <Route path="dipendenti/organico/:sotto?" element={<Dipendenti />} />
+          <Route path="dipendenti/presenze/:sotto?" element={<Dipendenti />} />
+          <Route path="dipendenti/ferie/:sotto?" element={<Dipendenti />} />
+          <Route path="dipendenti/costi/:sotto?" element={<Dipendenti />} />
           <Route path="dipendenti/:persona" element={<SchedaDipendente />} />
           <Route path="dipendenti/:persona/:sezione" element={<SchedaDipendente />} />
           <Route path="conto-economico" element={<ContoEconomico />} />

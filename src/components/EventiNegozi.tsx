@@ -91,7 +91,9 @@ export default function EventiNegozi({ companyId, negozi, puoScrivere, puoFabbis
 
   const scegliNegozio = (id: string, si: boolean) => setModulo((m) => {
     if (!m) return m;
-    const ora = new Set(m.outlet_ids ?? []);
+    // da «Tutti i negozi» si parte con tutti accesi: togliendone uno restano gli altri
+    // (Patrizio, 01/12/2026: «non solo tutti i negozi ma anche singolarmente alcuni sì e alcuni no»)
+    const ora = new Set(m.outlet_ids ?? negozi.map((n) => n.id));
     if (si) ora.add(id); else ora.delete(id);
     return { ...m, outlet_ids: [...ora] };
   });
@@ -142,20 +144,32 @@ export default function EventiNegozi({ companyId, negozi, puoScrivere, puoFabbis
                 ))}
               </div>
             )}
-            <div className="space-y-1.5">
-              <label className="text-xs text-slate-700 flex items-center gap-1.5 font-medium">
-                <input type="checkbox" checked={!modulo.outlet_ids} onChange={(e) => setModulo({ ...modulo, outlet_ids: e.target.checked ? null : [] })} /> Tutti i negozi
-              </label>
-              {modulo.outlet_ids && (
-                <div className="flex flex-wrap gap-x-4 gap-y-1">
-                  {negozi.map((n) => (
-                    <label key={n.id} className="text-xs text-slate-600 flex items-center gap-1.5">
-                      <input type="checkbox" checked={modulo.outlet_ids!.includes(n.id)} onChange={(e) => scegliNegozio(n.id, e.target.checked)} /> {nomeNegozio(n)}
-                    </label>
-                  ))}
-                </div>
-              )}
-            </div>
+            <fieldset className="space-y-1.5">
+              <legend className="text-xs text-slate-700 font-medium mb-1">In quali negozi</legend>
+              <div className="flex flex-wrap items-center gap-1.5">
+                <button type="button" aria-pressed={!modulo.outlet_ids}
+                  onClick={() => setModulo({ ...modulo, outlet_ids: modulo.outlet_ids ? null : [] })}
+                  className={`text-xs px-3 py-1.5 rounded-full border-2 font-semibold ${!modulo.outlet_ids ? 'bg-slate-900 border-slate-900 text-white' : 'bg-white border-slate-300 text-slate-700 hover:border-slate-500'}`}>
+                  {!modulo.outlet_ids ? '✓ ' : ''}Tutti i negozi
+                </button>
+                <span className="text-xs text-slate-400 px-1">oppure solo:</span>
+                {negozi.map((n) => {
+                  const si = !modulo.outlet_ids || modulo.outlet_ids.includes(n.id);
+                  return (
+                    <button key={n.id} type="button" aria-pressed={si} aria-label={`${nomeNegozio(n)}${si ? ', scelto' : ''}`}
+                      onClick={() => scegliNegozio(n.id, !si)}
+                      className={`text-xs px-2.5 py-1.5 rounded-full border-2 ${si ? 'bg-violet-100 border-violet-600 text-violet-900 font-semibold' : 'bg-white border-slate-300 text-slate-500 hover:border-slate-500'}`}>
+                      {si ? '✓ ' : ''}{nomeNegozio(n)}
+                    </button>
+                  );
+                })}
+              </div>
+              <p className="text-[11px] text-slate-500">
+                {!modulo.outlet_ids ? 'Vale per tutti i negozi, anche quelli che apriranno. Clicca un negozio per toglierlo.'
+                  : modulo.outlet_ids.length ? `Vale solo per ${modulo.outlet_ids.length} ${modulo.outlet_ids.length === 1 ? 'negozio' : 'negozi'}. Clicca un negozio per aggiungerlo o toglierlo.`
+                    : 'Nessun negozio scelto: clicca quelli in cui vale, oppure «Tutti i negozi».'}
+              </p>
+            </fieldset>
             <div className="flex flex-wrap items-end gap-4">
               <label className="text-xs text-slate-600">
                 <span className="flex items-center gap-1">Persone in più in negozio {!puoFabbisogno && <Lock size={11} className="text-slate-400" />}</span>

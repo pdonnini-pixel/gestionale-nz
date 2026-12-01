@@ -1195,7 +1195,7 @@ export default function ImportHub() {
               {selectedSource === 'payroll' && (
                 <div className="mb-4 p-4 bg-amber-50 rounded-lg border border-amber-200 text-sm text-amber-900">
                   <strong>Qui i cedolini vengono solo archiviati.</strong> I netti che fanno l'organico
-                  del mese si caricano dalla pagina <a href="/dipendenti?view=costi" className="underline font-semibold">Dipendenti → «Costi &amp; cedolini»</a>:
+                  del mese si caricano dalla pagina <a href="/dipendenti/costi/cedolini" className="underline font-semibold">Dipendenti → «Costi &amp; cedolini»</a>:
                   quel carico è ciò che rende granitico il numero di dipendenti per punto vendita.
                 </div>
               )}
