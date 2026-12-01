@@ -715,10 +715,10 @@ function UserSection({ showToast, companyId: COMPANY_ID }: SectionProps) {
 
   // Rimanda l'email per scegliere la password (invito scaduto o perso), con la
   // copia all'indirizzo dell'account se c'e'. Testo standard, senza modifiche.
-  const handleResendAccess = async (u: { id: string; email: string }) => {
+  const handleResendAccess = async (u: { id: string; email: string }, conCopia = true) => {
     try {
       setInviando(u.id)
-      const res = await callAdmin('resend_access', { user_id: u.id, redirectTo: `${window.location.origin}/reset-password` }) as { cc?: string[] }
+      const res = await callAdmin('resend_access', { user_id: u.id, redirectTo: `${window.location.origin}/reset-password`, con_copia: conCopia }) as { cc?: string[] }
       const copia = res?.cc?.length ? ` (in copia a ${res.cc.join(', ')})` : ''
       showToast?.(`Email di accesso mandata a ${u.email}${copia}: il link vale una volta sola`)
     } catch (err) {
@@ -991,7 +991,7 @@ function UserSection({ showToast, companyId: COMPANY_ID }: SectionProps) {
           )}
           <div className="flex flex-wrap items-center justify-end gap-2">
             {bozza.mode === 'link' && (
-              <button onClick={async () => { const b = bozza; setBozza(null); await handleResendAccess({ id: b.userId, email: b.to }) }} disabled={inviandoBozza}
+              <button onClick={async () => { const b = bozza; setBozza(null); await handleResendAccess({ id: b.userId, email: b.to }, b.conCopia) }} disabled={inviandoBozza}
                 className="px-3 py-2 text-sm text-slate-600 border border-slate-200 rounded-lg hover:bg-slate-50 transition disabled:opacity-40">
                 Manda il testo standard
               </button>

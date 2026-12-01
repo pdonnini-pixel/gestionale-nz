@@ -1,4 +1,4 @@
--- 498: registro delle mail di accesso scritte dal Super Advisor
+-- 499: registro delle mail di accesso scritte dal Super Advisor
 -- (Impostazioni → Utenti, azione send_access_custom di admin-manage-user).
 --
 -- Perché (revisore sicurezza, 30/11/2026, rilievi lasciati aperti nella PR 951):
