@@ -18,10 +18,9 @@ import { useAuth } from '../hooks/useAuth';
 import { useCompanyLabels } from '../hooks/useCompanyLabels';
 import { useToast } from '../components/Toast';
 import { Modal, ConfirmModal } from '../components/ui/Modal';
-import AccordiOrario from '../components/AccordiOrario';
+import QuandoLavoraRiposi from '../components/QuandoLavoraRiposi';
 import ChiaviNegozio from '../components/ChiaviNegozio';
 import { isSellingOutlet } from '../hooks/useOutlets';
-import RiposiNegozio from '../components/RiposiNegozio';
 import CorreggiPersona, { assunzioneInAttesa } from '../components/CorreggiPersona';
 import SegnaCambiamento from '../components/SegnaCambiamento';
 import { caricaOrganico, puoTenereOrganico, type DatiOrganico } from '../lib/organicoDati';
@@ -30,8 +29,6 @@ import { parseItNum, norm } from '../lib/payrollParse';
 import { keepLastByKey, readableDbError } from '../lib/upsertDedupe';
 import { CONTRATTO_OPTS, contrattoLabel, moduloDa, moduloInRiga, type ModuloAnagrafica } from '../lib/anagraficaDipendente';
 import { SEZIONI_SCHEDA, percorsoDipendente, risolviDipendente, segmentoDipendente, sezioneDa, type SezioneScheda } from '../lib/dipendenteSlug';
-import { caricaGiorniLiberi, caricaRiposi, impostaGiornoLibero, type GiornoLibero } from '../lib/regoleNuoveDb';
-import { NOMI_GIORNO_BREVI } from '../lib/turni';
 import { ETICHETTE_VOCE } from '../lib/ferieRichiesta';
 import { possoGestireDivise } from '../lib/diviseDb';
 import DiviseAcquistiPersona from '../components/DiviseAcquistiPersona';
@@ -307,19 +304,17 @@ export default function SchedaDipendente() {
 
       {sezione === 'turni' && (
         <section className="space-y-3">
-          <div className="bg-white border border-slate-200 rounded-xl p-4">
-            {inNegozio && (
+          {inNegozio && (
+            <div className="bg-white border border-slate-200 rounded-xl p-4">
               <ChiaviNegozio employeeId={emp.id} outletId={emp.outlet_id ?? null}
                 onCambiato={(campoC, valore) => setTutti((t) => t.map((x) => (x.id === emp.id ? ({ ...x, [campoC]: valore } as Employee) : x)))} />
-            )}
-            <AccordiOrario employeeId={emp.id} companyId={companyId} outletId={emp.outlet_id ?? null}
-              oreSettimanali={ore != null ? Number(ore) : null} />
-          </div>
+            </div>
+          )}
+          {/* un solo riquadro (Patrizio, 01/12/2026): prima «Disponibilità per i turni», «Giorni di riposo» e «Giorno libero fisso» separati */}
           <div className="bg-white border border-slate-200 rounded-xl p-4">
-            <h2 className="font-semibold text-slate-900">Giorni di riposo</h2>
-            <p className="text-xs text-slate-500 mb-3">Giorni in cui riposa di preferenza e giorni in cui non riposa mai. Per legge c’è sempre almeno un giorno di riposo a settimana; quanti riposi a testa si decide nelle regole del negozio.</p>
-            <RiposiNegozio companyId={companyId} persone={[{ id: emp.id, nome: nomeCompleto(emp) }]} puoScrivere={puoOrganico} conGiorniLavoro={false} />
-            <GiornoLiberoPersona companyId={companyId} employeeId={emp.id} outletId={emp.outlet_id ?? null} puoScrivere={puoOrganico} />
+            <h2 className="font-semibold text-slate-900">Quando lavora e riposi</h2>
+            <QuandoLavoraRiposi companyId={companyId} employeeId={emp.id} outletId={emp.outlet_id ?? null}
+              oreSettimanali={ore != null ? Number(ore) : null} puoRiposi={puoOrganico} />
           </div>
         </section>
       )}
@@ -373,58 +368,6 @@ export default function SchedaDipendente() {
           await ricarica();
         }} />
     </div>
-    </div>
-  );
-}
-
-// ── Giorno libero fisso (employee_giorno_libero, migration 395) ─────────────────────
-// Stesse regole del piano settimanale (PianoTurni): il selettore c'e' solo dove manca la
-// tabella dei riposi preferiti (employee_riposi, 405); altrove il giorno scelto dal sistema si
-// mostra e i riposi si decidono qui sopra. Dove il negozio ha i riposi minimi scritti il giorno
-// fisso non si usa. Dove la tabella manca (Made) non si vede niente.
-function GiornoLiberoPersona({ companyId, employeeId, outletId, puoScrivere }: { companyId: string; employeeId: string; outletId: string | null; puoScrivere: boolean }) {
-  const { toast } = useToast();
-  const [stato, setStato] = useState<{ disponibile: boolean; giorno: GiornoLibero | null; conRiposi: boolean; turnazione: boolean } | null>(null);
-  useEffect(() => {
-    let vivo = true;
-    (async () => {
-      const [gl, rp, rg] = await Promise.all([
-        caricaGiorniLiberi(companyId).catch(() => ({ mappa: new Map<string, GiornoLibero>(), disponibile: false })),
-        caricaRiposi(companyId).catch(() => ({ preferiti: new Map<string, number[]>(), mai: new Map<string, number[]>(), disponibile: false })),
-        outletId ? supabase.from('outlet_shift_rules').select('*').eq('outlet_id', outletId).maybeSingle() : Promise.resolve({ data: null }),
-      ]);
-      if (!vivo) return;
-      const regola = rg.data as { riposi_min_settimana?: number | null } | null;
-      setStato({ disponibile: gl.disponibile, giorno: gl.mappa.get(employeeId) ?? null, conRiposi: rp.disponibile, turnazione: regola?.riposi_min_settimana != null });
-    })();
-    return () => { vivo = false; };
-  }, [companyId, employeeId, outletId]);
-  if (!stato || !stato.disponibile) return null;
-  const nome = (g: number) => NOMI_GIORNO_BREVI[g]?.toLowerCase() ?? String(g);
-  const cambia = async (giorno: number | null) => {
-    try {
-      await impostaGiornoLibero(companyId, employeeId, giorno);
-      setStato((s) => (s ? { ...s, giorno: giorno == null ? null : { giorno, origine: 'manuale' } } : s));
-    } catch (e) {
-      toast({ type: 'error', message: `Giorno libero non salvato: ${e instanceof Error ? e.message : 'errore'}` });
-    }
-  };
-  return (
-    <div className="mt-3 pt-3 border-t border-slate-100 text-sm">
-      <span className="font-medium text-slate-800">Giorno libero fisso: </span>
-      {stato.turnazione ? (
-        <span className="text-slate-500">in questo negozio i riposi li decide la turnazione, con i giorni scelti qui sopra: il giorno libero fisso non si usa.</span>
-      ) : !stato.conRiposi ? (
-        <select disabled={!puoScrivere} value={stato.giorno?.giorno ?? ''} onChange={(e) => void cambia(e.target.value ? Number(e.target.value) : null)}
-          aria-label="Giorno libero fisso" className="rounded border border-slate-200 bg-white px-1.5 py-0.5 text-sm text-slate-700">
-          <option value="">da scegliere</option>
-          {[1, 2, 3, 4, 5, 6, 7].map((g) => <option key={g} value={g}>{nome(g)}</option>)}
-        </select>
-      ) : stato.giorno ? (
-        <span className="text-slate-600">{nome(stato.giorno.giorno)} <span className="text-slate-400">({stato.giorno.origine === 'manuale' ? 'deciso a mano' : 'scelto dal sistema'})</span></span>
-      ) : (
-        <span className="text-slate-500">non ancora scelto: lo sceglie il sistema alla prima proposta dei turni.</span>
-      )}
     </div>
   );
 }

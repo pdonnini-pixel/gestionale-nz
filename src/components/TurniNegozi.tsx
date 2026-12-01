@@ -27,7 +27,7 @@ import PianiMensili from './PianiMensili';
 import TrasferteNegozi from './TrasferteNegozi';
 import TrafficoModa from './TrafficoModa';
 import EventiDelNegozio from './EventiDelNegozio';
-import RiposiNegozio from './RiposiNegozio';
+import QuandoLavoraNegozio from './QuandoLavoraNegozio';
 import ServiziNegozi from './ServiziNegozi';
 import { guidaConRipiego } from '../lib/guidaNegozio';
 
@@ -326,7 +326,7 @@ export default function TurniNegozi({ companyId, soloNegozi }: Props) {
           <section className="bg-white border border-slate-200 rounded-xl p-4 xl:col-span-2">
             <h2 className="text-base font-semibold text-slate-900">Quando lavora e giorni di riposo</h2>
             <p className="text-xs text-slate-500 mb-3">Per ogni persona: in quali giorni lavora (anche festivi e giorni speciali) e come preferisce i riposi. Per legge c’è sempre almeno un giorno di riposo a settimana; quanti riposi a testa si decide in «Regole e orari».</p>
-            <RiposiNegozio key={scelto.id} companyId={companyId} persone={personeDelNegozio} puoScrivere={puoScrivere} />
+            <QuandoLavoraNegozio key={scelto.id} companyId={companyId} outletId={scelto.id} persone={delNegozio.map((p) => ({ id: p.scheda.id, nome: nomePersona(p.scheda), ore: p.ore ?? null })).sort((a, b) => a.nome.localeCompare(b.nome, 'it'))} puoRiposi={puoScrivere} />
           </section>
         </div>
       )}
