@@ -26,7 +26,7 @@ import {
   azzeraChiusura, finestraLavoro, pausaDelTurno, applicaChiusure,
   type GiornoPiano, type PersonaTurni, type RegoleTurni, type Turno, type Scopertura, type Fascia,
 } from './turni';
-import { ottimizzaSettimana, riequilibraRiposi, senzaRiposoDiLegge, scegliGiorniLiberi, coppieFeriali, coppiaDelGiorno, sceltePerLaSettimana, ripartisciStraordinari, type RegoleNuove, type ContoChiavi } from './ottimizzaTurni';
+import { weekendOFestivo, ottimizzaSettimana, riequilibraRiposi, senzaRiposoDiLegge, scegliGiorniLiberi, coppieFeriali, coppiaDelGiorno, sceltePerLaSettimana, ripartisciStraordinari, type RegoleNuove, type ContoChiavi } from './ottimizzaTurni';
 import { applicaServizi } from './serviziNegozio';
 
 export { giornoPieno };
@@ -844,12 +844,13 @@ export function weekendSenzaRiposi(
   const tutti = () => [...out, ...fissi];
   const perId = new Map(persone.map((p) => [p.id, p]));
   for (const g of giorni) {
-    if (g.chiuso || giornoIso(g.data) < 6) continue;
+    // anche nei festivi (01/12/2026): l'Immacolata vale come un sabato
+    if (g.chiuso || !weekendOFestivo(g.data)) continue;
     for (const p of persone) {
       if (p.ore <= 0 || p.nonDisponibile.has(g.data) || tutti().some((t) => t.employeeId === p.id && t.data === g.data)) continue;
       const l = limitiPersona(perId.get(p.id), g);
       let meglio: { lista: Turno[]; ore: number; sotto: boolean } | null = null;
-      for (const t of out.filter((x) => x.employeeId === p.id && giornoIso(x.data) < 6)) {
+      for (const t of out.filter((x) => x.employeeId === p.id && !weekendOFestivo(x.data))) {
         const da = giorni.find((x) => x.data === t.data);
         if (!da) continue;
         const senza = out.filter((x) => x !== t);

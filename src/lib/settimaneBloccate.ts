@@ -86,3 +86,22 @@ export function ferieDellaFotografia(valore: unknown, lunedi: string, mese: stri
     return Number.isFinite(ore) && ore > 0 ? [{ employeeId: r.employeeId, data: r.data, voce: r.voce, tipo: r.tipo, ore }] : [];
   });
 }
+
+/** Un riposo scelto (shift_plan_weekend_off) nella fotografia della settimana bloccata (505, 01/12/2026). */
+export type RiposoFotografato = { employee_id: string; data: string };
+
+/** I riposi di una fotografia (o della tabella dei riposi), puliti: solo i giorni del mese della settimana, senza doppioni. */
+export function riposiDellaFotografia(valore: unknown, lunedi: string, mese: string): RiposoFotografato[] {
+  if (!Array.isArray(valore)) return [];
+  const giorni = new Set(giorniDellaSettimana(lunediDi(lunedi)).filter((d) => d.startsWith(mese)));
+  const visti = new Set<string>();
+  return valore.flatMap((x): RiposoFotografato[] => {
+    if (!x || typeof x !== 'object') return [];
+    const r = x as Record<string, unknown>;
+    if (typeof r.employee_id !== 'string' || typeof r.data !== 'string' || !giorni.has(r.data)) return [];
+    const k = `${r.employee_id}|${r.data}`;
+    if (visti.has(k)) return [];
+    visti.add(k);
+    return [{ employee_id: r.employee_id, data: r.data }];
+  }).sort((a, b) => a.data.localeCompare(b.data) || a.employee_id.localeCompare(b.employee_id));
+}

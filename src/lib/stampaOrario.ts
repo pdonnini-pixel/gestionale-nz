@@ -369,7 +369,6 @@ const BIANCO: Rgb = [255, 255, 255];
 const ROSA: Rgb = [255, 0, 102]; // #ff0066
 // Straordinario: rosso vero, non il rosa del marchio (Patrizio, 01/12/2026).
 const ROSSO: Rgb = [210, 0, 0]; // #d20000
-const ROSSO_CHIARO: Rgb = [255, 236, 236]; // #ffecec
 const GRIGIO: Rgb = [85, 85, 85]; // #555
 const GRIGIO_RIPOSO: Rgb = [154, 154, 154]; // #9a9a9a
 const GRIGIO_FUORI: Rgb = [181, 181, 181]; // #b5b5b5
@@ -392,7 +391,6 @@ const TESTATA_EVENTO_H = 19.8;
 const RIGA_H = 20.5;
 const RIGA_RUOLO_H = 22.3;
 const BLOCCO_TURNO_H = 9.2;
-const BLOCCO_STRAORD_H = 13;
 const STACCO_TURNI = 1.3;
 const PIEDE_RIGA_H = 8.7;
 const PIEDE_INTERLINEA = 3.7;
@@ -561,7 +559,7 @@ function altezzaRiga(persona: PersonaStampa, giorni: GiornoStampa[]): number {
   for (const g of giorni) {
     const turni = turniDelGiorno(persona, g);
     if (turni.length < 2) continue;
-    const blocchi = turni.reduce((a, t) => a + (t.oreStraordinario ? BLOCCO_STRAORD_H : BLOCCO_TURNO_H), 0);
+    const blocchi = turni.length * BLOCCO_TURNO_H;
     h = Math.max(h, 2.8 + blocchi + STACCO_TURNI * (turni.length - 1) + 3.2);
   }
   return h;
@@ -700,12 +698,8 @@ function disegnaRigaPersona(
   // Fondi: prima i colori, poi le scritte.
   dati.giorni.forEach((g, i) => {
     const x = xGiorni + piano.colL * i;
-    if (!g.nelMese) {
-      riempi(doc, x, y, piano.colL, h, GRIGIO_FONDO);
-    } else if (turniDelGiorno(persona, g).some((t) => (t.oreStraordinario ?? 0) > 0)) {
-      riempi(doc, x, y, piano.colL, h, ROSSO_CHIARO);
-      riempi(doc, x, y, 0.9, h, ROSSO);
-    }
+    // Niente rosso nei giorni (Patrizio, 01/12/2026): lo straordinario sta solo nella colonna delle ore.
+    if (!g.nelMese) riempi(doc, x, y, piano.colL, h, GRIGIO_FONDO);
   });
 
   // Colonna della persona.
@@ -754,30 +748,11 @@ function disegnaRigaPersona(
     }
     let yTurno = y;
     for (const t of turni) {
-      // Orario normale in nero; sotto, il pezzo di straordinario con le sue ore, in rosso
-      // (Patrizio, 01/12/2026). Poi le ore del turno e, in rosso, quante sono di straordinario.
-      const pezzi = pezziTurno(t);
-      const straord = t.oreStraordinario ?? 0;
-      let yRiga = yTurno + 6.5 * s;
-      if (pezzi.normale) {
-        scrivi(doc, `${pezzi.normale.inizio} ${TRATTINO} ${pezzi.normale.fine}`, x, yRiga, { size: 10.5 * s, bold: true, maxL });
-        yRiga += 4.4 * s;
-      }
-      if (pezzi.straordinario) {
-        const prefisso = pezzi.normale ? '+ ' : '';
-        scrivi(doc, `${prefisso}${pezzi.straordinario.inizio} ${TRATTINO} ${pezzi.straordinario.fine}`, x, yRiga, {
-          size: (pezzi.normale ? 9.5 : 10.5) * s, bold: true, colore: ROSSO, maxL,
-        });
-        yRiga += 4.4 * s;
-      }
-      const lOre = scrivi(doc, dettaglioTurno(t), x, yRiga + (pezzi.straordinario ? -0.2 : 0.2) * s, { size: 7.5 * s, colore: GRIGIO, maxL });
-      if (straord > 0) {
-        // Corto, per restare leggibile accanto alle ore nella colonna del giorno.
-        scrivi(doc, pezzi.normale ? ` · ${formattaOre(straord)} straord.` : ' · tutte straord.', x + lOre, yRiga - 0.2 * s, {
-          size: 7.5 * s, bold: true, colore: ROSSO, maxL: Math.max(4, maxL - lOre),
-        });
-      }
-      yTurno += ((straord > 0 ? BLOCCO_STRAORD_H : BLOCCO_TURNO_H) + STACCO_TURNI) * s;
+      // Nei giorni solo l'orario e le ore del turno, in nero (Patrizio, 01/12/2026: «il rosso non va nel
+      // giorno della settimana ma solo nella colonna dei saldi»). Lo straordinario è nella colonna Ore.
+      scrivi(doc, `${oraPulita(t.inizio)} ${TRATTINO} ${oraPulita(t.fine)}`, x, yTurno + 6.5 * s, { size: 10.5 * s, bold: true, maxL });
+      scrivi(doc, dettaglioTurno(t), x, yTurno + 11.1 * s, { size: 7.5 * s, colore: GRIGIO, maxL });
+      yTurno += (BLOCCO_TURNO_H + STACCO_TURNI) * s;
     }
   });
 
