@@ -215,6 +215,47 @@ function giornoContato(g: GiornoStampa): boolean {
 }
 
 /**
+ * Straordinario della settimana: le ore oltre il contratto settimanale, come la colonna Ore del piano
+ * a video («x straordinario»). Nei negozi in cui lo straordinario non è scritto sui turni (il conto
+ * «giorno forte» c'è solo con i giorni caldi) la stampa lo ricava da qui e lo mette sugli ultimi
+ * turni della settimana, in fondo al turno (Patrizio, 01/12/2026, Brugnato: 34,5 ore su 30 e niente
+ * in rosso). Lo straordinario già scritto sui turni resta e conta nel totale.
+ */
+export function conStraordinarioDellaSettimana(persona: PersonaStampa, giorni: GiornoStampa[]): PersonaStampa {
+  const contratto = persona.oreSettimana;
+  if (contratto === null || contratto === undefined || !(contratto > 0)) return persona;
+  const validi = giorni.filter((g) => !(g.chiuso && g.nelMese));
+  const tutti = validi.flatMap((g) => persona.turni[g.data] ?? []);
+  // Quello già scritto sui turni resta; si aggiunge solo quanto manca per arrivare alle ore oltre il
+  // contratto, sui turni che non ne hanno (stesso numero della pagina a video).
+  const scritto = tutti.reduce((a, t) => a + (t.oreStraordinario ?? 0), 0);
+  const totale = tutti.reduce((a, t) => a + oreTurno(t), 0);
+  let resto = Math.round((totale - contratto - scritto) * 60) / 60;
+  if (resto <= 0.25) return persona;
+  const turni: Record<string, TurnoStampa[]> = { ...persona.turni };
+  // Dall'ultimo giorno all'indietro, dall'ultimo turno del giorno all'indietro.
+  for (const g of [...validi].sort((a, b) => b.data.localeCompare(a.data))) {
+    if (resto <= 0) break;
+    const delGiorno = (turni[g.data] ?? []).map((t) => ({ ...t }));
+    const ordine = delGiorno.map((_, i) => i).sort((a, b) => minuti(delGiorno[b].inizio) - minuti(delGiorno[a].inizio));
+    for (const i of ordine) {
+      if (resto <= 0) break;
+      if ((delGiorno[i].oreStraordinario ?? 0) > 0) continue;
+      const quota = Math.min(resto, oreTurno(delGiorno[i]));
+      if (quota <= 0) continue;
+      delGiorno[i].oreStraordinario = Math.round(quota * 100) / 100;
+      resto = Math.round((resto - quota) * 60) / 60;
+    }
+    turni[g.data] = delGiorno;
+  }
+  return { ...persona, turni };
+}
+
+function conStraordinari(dati: OrarioStampa): OrarioStampa {
+  return { ...dati, persone: dati.persone.map((p) => conStraordinarioDellaSettimana(p, dati.giorni)) };
+}
+
+/**
  * Ore lavorate e di straordinario della persona nella settimana del foglio: i giorni del mese e anche
  * quelli dell'altro mese (come la colonna Ore del piano settimanale: il contratto è della settimana).
  * `altroMese` = la parte delle ore che cade nei giorni dell'altro mese.
@@ -547,7 +588,8 @@ function dividiInPagine(altezze: number[], disponibile: number): number[][] {
 }
 
 /** Quante pagine servono per queste persone (stessa regola usata da `creaPdfOrario`). */
-export function pagineOrario(dati: OrarioStampa): number {
+export function pagineOrario(datiIn: OrarioStampa): number {
+  const dati = conStraordinari(datiIn);
   const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' });
   return pianoPagine(doc, dati).gruppi.length;
 }
@@ -816,7 +858,8 @@ export function nomeFileOrarioMese(dati: Pick<OrarioStampa, 'negozio'>, mese: st
   return nomeFileOrario({ negozio: dati.negozio, giorni: [{ data: `${mese}-01`, nelMese: true, chiuso: false, apre: null, chiude: null }] } as OrarioStampa).replace(/-\d{2}\.pdf$/, '.pdf');
 }
 
-function disegnaOrario(doc: jsPDF, dati: OrarioStampa, prima: boolean): void {
+function disegnaOrario(doc: jsPDF, datiIn: OrarioStampa, prima: boolean): void {
+  const dati = conStraordinari(datiIn);
   const piano = pianoPagine(doc, dati);
   const unico = orarioUnico(dati.giorni);
   const piede = testoPiede(dati);
