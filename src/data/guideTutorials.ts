@@ -147,9 +147,9 @@ export const GUIDE_TUTORIALS: GuideTutorial[] = [
         image: '8_conferma.png',
         title: 'Conferma',
         steps: [
-          { n: 14, text: 'Tocca «Conferma chiusura». Si ferma se manca la foto dello scontrino, il fondo, i contanti da versare, la nota quando non quadra, il motivo di un rimborso o fornitore e numero di una fattura pagata in contanti. Ti fa ricontrollare, ma puoi confermare, se il totale è diverso dalla foto, se i contanti da versare sembrano comprendere il fondo, se c’è un annullo in contanti, se un POS comprende un altro giorno o se manca la foto di una spesa o del versamento.' },
+          { n: 14, text: 'Tocca «Conferma chiusura». Se manca qualcosa di obbligatorio (foto dello scontrino, fondo, contanti da versare, nota quando non quadra) il gestionale te lo dice e ti porta lì. Se vede qualcosa di strano ti chiede di ricontrollare, ma puoi confermare lo stesso.' },
           { n: 15, text: 'Non hai finito? «Salva bozza» e riprendi dopo.' },
-          { n: 16, text: 'Calendario: verde confermata, arancione bozza, rosso manca, grigio negozio chiuso. Dopo la conferma non si cambia più niente: se hai sbagliato tocca «Chiedi riapertura» e scrivi il motivo.' },
+          { n: 16, text: 'Calendario: verde confermata, arancione bozza, rosso manca, grigio negozio chiuso. Negozio chiuso tutto il giorno? Spunta «Negozio chiuso» in alto e conferma, senza numeri né foto. Dopo la conferma non si cambia più niente: se hai sbagliato tocca «Chiedi riapertura» e scrivi il motivo.' },
         ],
       },
     ],
