@@ -11,6 +11,7 @@ import {
 } from 'lucide-react'
 import { PAGE_GUIDES, type PageGuide } from '../data/pageGuides'
 import { TUTORIAL_BY_ID, tutorialFile, tutorialAsText, type GuideTutorial } from '../data/guideTutorials'
+import { contestoPerAssistente, leggiAVideo, sottopaginaDa } from '../lib/contestoPagina'
 import { useAuth } from '../hooks/useAuth'
 import { useCompanyLabels } from '../hooks/useCompanyLabels'
 import { adattaGuida } from '../lib/terminiPdv'
@@ -51,29 +52,6 @@ function resolveGuide(pathname: string): PageGuide | null {
     if (GUIDE_BY_PATH.has(p)) return GUIDE_BY_PATH.get(p)!
   }
   return null
-}
-
-// Costruisce il testo di contesto passato all'edge function help-chat:
-// riusa la stessa guida mostrata all'utente, così l'AI resta allineata.
-function buildPageContext(guide: PageGuide | null): string {
-  if (!guide) return ''
-  const parts: string[] = [guide.description]
-  if (guide.sections.length > 0) {
-    parts.push(
-      guide.sections
-        .map((s) => {
-          const steps = s.steps?.length ? '\n' + s.steps.map((t) => `  - ${t}`).join('\n') : ''
-          return `## ${s.heading}\n${s.body}${steps}`
-        })
-        .join('\n\n'),
-    )
-  }
-  if (guide.faq.length > 0) {
-    parts.push('Domande frequenti:\n' + guide.faq.map((f) => `D: ${f.q}\nR: ${f.a}`).join('\n'))
-  }
-  const tutorials = guideTutorials(guide)
-  if (tutorials.length > 0) parts.push(tutorials.map(tutorialAsText).join('\n\n'))
-  return parts.join('\n\n')
 }
 
 // Guide passo passo richiamate dalla voce della pagina (id sconosciuti ignorati).
@@ -132,7 +110,8 @@ function StatoChip({ status }: { status: HelpChatSession['status'] }) {
 // pagina, ricarica o logout non la chiudono: tornando qui si riprende da dove
 // si era rimasti.
 // ─────────────────────────────────────────────────────────────────────────────
-function AssistantChat({ path, pageTitle, pageContext }: { path: string; pageTitle: string; pageContext: string }) {
+// Il contesto si costruisce al momento della domanda: indirizzo esatto e quello che c'e' a video adesso (01/12/2026).
+function AssistantChat({ path, pageTitle, contesto }: { path: string; pageTitle: string; contesto: () => { titolo: string; testo: string } }) {
   const { profile } = useAuth()
   const companyId = (profile?.company_id as string | null) ?? null
   const userId = (profile?.id as string | undefined) ?? null
@@ -218,8 +197,9 @@ function AssistantChat({ path, pageTitle, pageContext }: { path: string; pageTit
     // 2) Chiedi all'AI e salva la risposta.
     try {
       const { supabase } = await import('../lib/supabase')
+      const c = contesto()
       const { data, error: fnErr } = await supabase.functions.invoke('help-chat', {
-        body: { page: path, pageTitle, pageContext, messages: next },
+        body: { page: path, pageTitle: c.titolo || pageTitle, pageContext: c.testo, messages: next },
       })
       if (fnErr) throw fnErr
       const reply = (data as { reply?: string } | null)?.reply?.trim()
@@ -827,9 +807,16 @@ export default function HelpPanel() {
     const g = resolveGuide(location.pathname)
     return g ? adattaGuida(g, labels) : null
   }, [location.pathname, labels])
-  const pageTitle = guide?.title || titleFromPath(location.pathname)
-  const pageContext = buildPageContext(guide)
-  const canonicalPath = '/' + location.pathname.split('/').filter(Boolean).join('/')
+  // Il nome della pagina esatta: la sottopagina quando l'indirizzo la dice (/dipendenti/turni/orari → «Turni: Orari e calendario»).
+  const sotto = useMemo(() => sottopaginaDa(location.pathname, location.search, guide?.path ?? null), [location.pathname, location.search, guide])
+  const pageTitle = sotto?.titolo || guide?.title || titleFromPath(location.pathname)
+  const canonicalPath = '/' + location.pathname.split('/').filter(Boolean).join('/') + (location.search && location.search !== '?' ? location.search : '')
+  // L'assistente guarda la pagina ESATTA (Patrizio, 01/12/2026): indirizzo, quello che c'e' a video e la guida di quella sottopagina.
+  const contesto = useCallback(() => contestoPerAssistente({
+    guida: guide, percorso: location.pathname, ricerca: location.search,
+    aVideo: leggiAVideo(document, document.querySelector('[data-help-panel]')),
+    extra: guide ? guideTutorials(guide).map(tutorialAsText).join('\n\n') : '',
+  }), [guide, location.pathname, location.search])
 
   // Su pagine senza guida, la tab Guida non esiste: si apre la chat.
   const effectiveTab: Tab = tab === 'guida' && !guide ? 'chat' : tab
@@ -865,7 +852,7 @@ export default function HelpPanel() {
            senza mai sforare il bordo superiore. Su desktop torna ad altezza
            fissa ancorata in basso. Prima era sempre h-[70dvh]/560px e su schermi
            bassi il fondo del pannello finiva fuori schermo. */
-        <div className="fixed top-4 md:top-auto bottom-36 md:bottom-20 right-4 md:right-6 z-40 w-[380px] max-w-[calc(100vw-2rem)] md:h-[75dvh] md:max-h-[640px] bg-white rounded-2xl border border-slate-200 shadow-2xl flex flex-col overflow-hidden animate-in slide-in-from-bottom-2">
+        <div data-help-panel="" className="fixed top-4 md:top-auto bottom-36 md:bottom-20 right-4 md:right-6 z-40 w-[380px] max-w-[calc(100vw-2rem)] md:h-[75dvh] md:max-h-[640px] bg-white rounded-2xl border border-slate-200 shadow-2xl flex flex-col overflow-hidden animate-in slide-in-from-bottom-2">
           {/* Header */}
           <div className="bg-gradient-to-r from-blue-600 to-blue-700 text-white px-5 py-4 shrink-0">
             <div className="flex items-center gap-3">
@@ -918,7 +905,7 @@ export default function HelpPanel() {
 
           {/* Body */}
           {effectiveTab === 'chat' && (
-            <AssistantChat path={canonicalPath} pageTitle={pageTitle} pageContext={pageContext} />
+            <AssistantChat path={canonicalPath} pageTitle={pageTitle} contesto={contesto} />
           )}
           {effectiveTab === 'archivio' && (
             <ArchiveView
