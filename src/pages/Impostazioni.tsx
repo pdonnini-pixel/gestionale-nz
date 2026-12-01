@@ -531,7 +531,7 @@ function UserSection({ showToast, companyId: COMPANY_ID }: SectionProps) {
   // Mail di accesso da vedere e correggere prima dell'invio (Patrizio,
   // 30/11/2026): «link» dalla busta, «password» dopo la chiave. Il destinatario
   // e' sempre l'email dell'account; {link} lo mette il server all'invio.
-  const [bozza, setBozza] = useState<{ userId: string; mode: 'link' | 'password'; to: string; cc: string[]; subject: string; text: string } | null>(null)
+  const [bozza, setBozza] = useState<{ userId: string; mode: 'link' | 'password'; to: string; cc: string[]; conCopia: boolean; subject: string; text: string } | null>(null)
   const [inviandoBozza, setInviandoBozza] = useState(false)
   const bozzaRef = useRef<HTMLDivElement>(null)
   useEffect(() => {
@@ -684,7 +684,8 @@ function UserSection({ showToast, companyId: COMPANY_ID }: SectionProps) {
       const res = await callAdmin('draft_access', { user_id: userId, mode, redirectTo: `${window.location.origin}/reset-password` }) as
         { to: string; cc?: string[]; subject: string; text: string }
       const text = mode === 'password' && password ? res.text.split('{password}').join(password) : res.text
-      setBozza({ userId, mode, to: res.to, cc: res.cc ?? [], subject: res.subject, text })
+      // La copia parte solo se la si spunta in questa mail: riceve anche link o password.
+      setBozza({ userId, mode, to: res.to, cc: res.cc ?? [], conCopia: false, subject: res.subject, text })
     } catch (err) {
       showToast?.('Testo della mail non preparato: ' + (err as Error).message, 'error')
     } finally {
@@ -699,7 +700,7 @@ function UserSection({ showToast, companyId: COMPANY_ID }: SectionProps) {
     try {
       setInviandoBozza(true)
       const res = await callAdmin('send_access_custom', {
-        user_id: bozza.userId, mode: bozza.mode, subject: bozza.subject, text: bozza.text,
+        user_id: bozza.userId, mode: bozza.mode, subject: bozza.subject, text: bozza.text, con_copia: bozza.conCopia,
         redirectTo: `${window.location.origin}/reset-password`,
       }) as { cc?: string[] }
       const copia = res?.cc?.length ? ` (in copia a ${res.cc.join(', ')})` : ''
@@ -714,10 +715,10 @@ function UserSection({ showToast, companyId: COMPANY_ID }: SectionProps) {
 
   // Rimanda l'email per scegliere la password (invito scaduto o perso), con la
   // copia all'indirizzo dell'account se c'e'. Testo standard, senza modifiche.
-  const handleResendAccess = async (u: { id: string; email: string }) => {
+  const handleResendAccess = async (u: { id: string; email: string }, conCopia = true) => {
     try {
       setInviando(u.id)
-      const res = await callAdmin('resend_access', { user_id: u.id, redirectTo: `${window.location.origin}/reset-password` }) as { cc?: string[] }
+      const res = await callAdmin('resend_access', { user_id: u.id, redirectTo: `${window.location.origin}/reset-password`, con_copia: conCopia }) as { cc?: string[] }
       const copia = res?.cc?.length ? ` (in copia a ${res.cc.join(', ')})` : ''
       showToast?.(`Email di accesso mandata a ${u.email}${copia}: il link vale una volta sola`)
     } catch (err) {
@@ -879,7 +880,7 @@ function UserSection({ showToast, companyId: COMPANY_ID }: SectionProps) {
               <input type="email" value={form.email_cc} onChange={e => setForm(p => ({ ...p, email_cc: e.target.value }))}
                 placeholder="es. l'amministrazione"
                 className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg focus:ring-2 focus:ring-blue-500" />
-              <p className="text-[11px] text-slate-400 mt-1">Riceve una copia di ogni email del gestionale a questo account (accesso, password, segnalazioni). Vuoto = nessuno.</p>
+              <p className="text-[11px] text-slate-400 mt-1">Riceve una copia delle email del gestionale a questo account (accesso, password, segnalazioni), tranne la «Password dimenticata» chiesta dal login. Vuoto = nessuno.</p>
             </div>
           </div>
           {isCashRole && (
@@ -955,7 +956,6 @@ function UserSection({ showToast, companyId: COMPANY_ID }: SectionProps) {
                 <div className="font-semibold">{bozza.mode === 'password' ? 'Mail con la nuova password' : 'Mail di accesso'} per {bozza.to}</div>
                 <div className="text-xs text-slate-500 mt-0.5">
                   Controlla e correggi il testo, poi premi «Invia». Parte solo quando lo premi.
-                  {bozza.cc.length > 0 && <> In copia: {bozza.cc.join(', ')}.</>}
                 </div>
               </div>
             </div>
@@ -978,9 +978,20 @@ function UserSection({ showToast, companyId: COMPANY_ID }: SectionProps) {
                 : 'Nel testo c\'è la password appena generata: chi riceve la mail la legge in chiaro. Per i ruoli con dati riservati è meglio la busta, che manda il link.'}
             </p>
           </div>
+          {bozza.cc.length > 0 && (
+            <label className="flex items-start gap-2 text-xs text-slate-700">
+              <input type="checkbox" checked={bozza.conCopia} onChange={e => setBozza(b => b && { ...b, conCopia: e.target.checked })} className="mt-0.5" />
+              <span>
+                Manda una copia anche a <strong>{bozza.cc.join(', ')}</strong>
+                <span className="block text-[11px] text-slate-500">
+                  Riceve anche {bozza.mode === 'password' ? 'la password' : 'il link per scegliere la password'}: spunta solo se quella casella è fidata.
+                </span>
+              </span>
+            </label>
+          )}
           <div className="flex flex-wrap items-center justify-end gap-2">
             {bozza.mode === 'link' && (
-              <button onClick={async () => { const b = bozza; setBozza(null); await handleResendAccess({ id: b.userId, email: b.to }) }} disabled={inviandoBozza}
+              <button onClick={async () => { const b = bozza; setBozza(null); await handleResendAccess({ id: b.userId, email: b.to }, b.conCopia) }} disabled={inviandoBozza}
                 className="px-3 py-2 text-sm text-slate-600 border border-slate-200 rounded-lg hover:bg-slate-50 transition disabled:opacity-40">
                 Manda il testo standard
               </button>
@@ -1025,7 +1036,7 @@ function UserSection({ showToast, companyId: COMPANY_ID }: SectionProps) {
                 </div>
                 <div className="text-xs text-slate-400 truncate" title={u.email}>{u.email}</div>
                 {u.email_cc && (
-                  <div className="text-[11px] text-slate-400 truncate" title="Riceve una copia di ogni email del gestionale a questo account">in copia: {u.email_cc}</div>
+                  <div className="text-[11px] text-slate-400 truncate" title="Riceve una copia delle email del gestionale a questo account, tranne la «Password dimenticata»">in copia: {u.email_cc}</div>
                 )}
                 <div className="flex flex-wrap gap-1 mt-1">
                   {(u.outlet_ids as string[]).map((o: string) => (

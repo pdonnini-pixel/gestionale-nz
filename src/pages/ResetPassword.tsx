@@ -3,7 +3,10 @@
 // Flusso: l'utente clicca il link nella mail di reset → Supabase riporta qui con
 // un token di recupero nell'URL. Il client Supabase (detectSessionInUrl) crea una
 // sessione temporanea di recupero ed emette l'evento PASSWORD_RECOVERY. Qui
-// l'utente imposta la nuova password (updateUser), poi lo rimandiamo al login.
+// l'utente imposta la nuova password (updateUser), poi resta dentro: vede
+// l'indirizzo del gestionale e «Entra nel gestionale», oppure «Esci» se non e'
+// il suo dispositivo (dal 01/12/2026; prima si chiudeva la sessione e si
+// tornava al login).
 //
 // Link nuovi (mail di admin-manage-user): arrivano qui con ?token_hash=…&type=…
 // e il token si verifica (verifyOtp) solo quando la persona preme «Continua».
@@ -89,11 +92,18 @@ export default function ResetPassword() {
     const { error } = await supabase.auth.updateUser({ password })
     setSaving(false)
     if (error) { setError(messaggioErrorePassword(error)); return }
+    // La persona resta dentro: dopo la password trova il pulsante per entrare
+    // e l'indirizzo del gestionale da salvare (Patrizio, 01/12/2026: «quando
+    // uno mette la password nuova deve poi avere il link al gestionale»).
+    // Fino ad allora la sessione si chiudeva e dopo 2,5 secondi si finiva sul
+    // login, senza sapere dove tornare.
     setDone(true)
-    // Chiudi la sessione di recupero e torna al login dopo un attimo.
-    await supabase.auth.signOut()
-    setTimeout(() => navigate('/login', { replace: true }), 2500)
   }
+
+  // Indirizzo del gestionale da salvare tra i preferiti: quello del sito su cui
+  // si e' appena scelta la password (ogni tenant ha il suo).
+  const indirizzo = window.location.origin
+  const indirizzoVisibile = window.location.host
 
   return (
     <div className="min-h-screen flex flex-col bg-gradient-to-br from-slate-900 via-blue-900 to-slate-900">
@@ -120,7 +130,23 @@ export default function ResetPassword() {
                   <CheckCircle2 size={24} className="text-emerald-600" />
                 </div>
                 <h2 className="text-lg font-semibold text-slate-900">{primoAccesso ? 'Password salvata' : 'Password aggiornata'}</h2>
-                <p className="text-sm text-slate-500">{primoAccesso ? 'Ora entra con la tua email e questa password. Ti portiamo al login…' : 'Ti riportiamo al login…'}</p>
+                <p className="text-sm text-slate-500">
+                  Il gestionale è a questo indirizzo: salvalo tra i preferiti. Le prossime volte entri con la tua email e questa password.
+                </p>
+                <a href={indirizzo} className="block text-base font-semibold text-blue-700 hover:text-blue-900 break-all">
+                  {indirizzoVisibile}
+                </a>
+                {/* Ricarica intera: il gestionale riparte con l'accesso appena fatto e porta ognuno alla sua pagina. */}
+                <a href="/" className="inline-flex items-center justify-center w-full px-4 py-2.5 rounded-lg text-white text-sm font-semibold"
+                  style={{ background: tenant.accentBg }}>
+                  Entra nel gestionale
+                </a>
+                {/* Computer condiviso o non suo: chiude l'accesso appena aperto (revisore sicurezza, 01/12/2026). */}
+                <button type="button"
+                  onClick={async () => { await supabase.auth.signOut(); navigate('/login', { replace: true }) }}
+                  className="text-xs text-slate-500 hover:text-slate-700 underline">
+                  Non è il tuo dispositivo? Esci
+                </button>
               </div>
             ) : !linkValid ? (
               <div className="text-center space-y-4">

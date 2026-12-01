@@ -23,7 +23,7 @@
 //                    Manda all'utente il link per reimpostare la password.
 //                    Risponde sempre ok, anche se l'email non esiste, per non
 //                    rivelare chi ha un accesso; al massimo una mail al minuto
-//                    per utente.
+//                    per utente. Senza la copia dell'account (dal 01/12/2026).
 //   - "resend_access" → rimanda all'utente l'email per scegliere la password
 //                    (link di recupero: vale anche per chi non e' mai entrato e
 //                    ha l'invito scaduto). Al massimo una al minuto.
@@ -32,7 +32,8 @@
 //   - "draft_access" → testo proposto della mail di accesso (link o password),
 //                    da mostrare e correggere prima dell'invio.
 //   - "send_access_custom" → manda all'account la mail corretta dal Super
-//                    Advisor (destinatario fisso, link messo dal sistema).
+//                    Advisor (destinatario fisso, link messo dal sistema; copia
+//                    solo con con_copia; registro e limite in access_mail_log).
 //   - "set_cc"     → indirizzo in copia a tutte le email di questo account
 //                    (user_profiles.email_cc, migration 338; vuoto = nessuno).
 //   - "set_password" → genera una nuova password (12 caratteri, senza simboli
@@ -109,7 +110,11 @@ Deno.serve(async (req: Request) => {
         return jsonOk({ ok: true });
       }
       const companyName = await getCompanyName(admin, p.company_id ?? null);
-      const cc = await getCc(admin, p.id);
+      // Niente copia nella «password dimenticata» (Patrizio, 01/12/2026): la
+      // puo' chiedere chiunque dalla pagina di login, quindi il link andrebbe
+      // alla copia senza che nessuno l'abbia scelto. Per un account di negozio
+      // il link nuovo lo manda il Super Advisor dalla busta, scegliendo la copia.
+      const cc: string[] = [];
       const saluto = await nomeSaluto(admin, p.id, "");
       const sent = await sendAuthEmail("recovery", u.email, emailLink(redirectTo, link.properties, "recovery"), companyName, redirectTo, saluto, cc);
       if (!sent) console.error("[admin-manage-user] recover: invio Resend non riuscito");
@@ -311,7 +316,8 @@ Deno.serve(async (req: Request) => {
     // ───────── RESEND_ACCESS (rimanda l'email per scegliere la password) ─────────
     // Per chi non ha mai usato l'invito (scaduto o perso) o non ricorda la
     // password. Il link e' di recupero: funziona sia per chi non e' mai entrato
-    // sia per chi ha gia' una password. Copia all'indirizzo dell'account.
+    // sia per chi ha gia' una password. Copia all'indirizzo dell'account, salvo
+    // con_copia: false (dal riquadro della mail di accesso, se la spunta e' tolta).
     if (action === "resend_access") {
       const redirectTo = safeRedirect(body.redirectTo);
       const { data: au } = await admin.auth.admin.getUserById(targetId);
@@ -331,7 +337,7 @@ Deno.serve(async (req: Request) => {
         type: "recovery", email: u.email, ...(redirectTo ? { options: { redirectTo } } : {}),
       });
       if (linkErr || !link?.properties?.action_link) return jsonError(400, `Link non generato: ${linkErr?.message ?? "sconosciuto"}`);
-      const cc = await getCc(admin, targetId);
+      const cc = body.con_copia === false ? [] : await getCc(admin, targetId);
       const companyName = await getCompanyName(admin, myCompany);
       // Chi non e' mai entrato riceve il testo dell'invito, gli altri quello del recupero.
       const kind = u.last_sign_in_at ? "recovery" : "invite";
@@ -394,18 +400,25 @@ Deno.serve(async (req: Request) => {
       }
       const kind = u.last_sign_in_at ? "recovery" : "invite";
       const t = testiAccesso(kind, companyName);
+      // Dove tornare dopo aver scelto la password (Patrizio, 01/12/2026).
+      const sitoLink = safeOrigin(body.redirectTo);
       return jsonOk({
         to: u.email, cc, mode,
         subject: t.subject,
-        text: `${ciao}\n\n${testoSemplice(t.intro)}\n\n${t.button}: {link}\n\n${t.note}`,
+        text: `${ciao}\n\n${testoSemplice(t.intro)}\n\n${t.button}: {link}\n\n${t.note}${sitoLink ? `\n\nIl gestionale è a questo indirizzo, salvalo tra i preferiti: ${sitoLink}` : ""}`,
       });
     }
 
     // ───────── SEND_ACCESS_CUSTOM (manda la mail scritta dal Super Advisor) ─────────
-    // Destinatario fisso: l'email dell'account, con la copia dell'account.
-    // Il testo arriva dalla pagina ed e' trattato come testo semplice.
+    // Destinatario fisso: l'email dell'account. La copia dell'account parte
+    // solo se il Super Advisor la sceglie per questa mail (con_copia: true),
+    // perche' riceve anche il link o la password (revisore sicurezza,
+    // 01/12/2026). Il testo arriva dalla pagina ed e' trattato come testo
+    // semplice. Ogni invio resta in access_mail_log (migration 499), che fa
+    // anche da limite: una mail al minuto per account, in tutte e due le modalita'.
     if (action === "send_access_custom") {
       const mode = body.mode === "password" ? "password" : "link";
+      const conCopia = body.con_copia === true;
       const subject = String(body.subject ?? "").replace(/[\r\n]+/g, " ").trim();
       let text = String(body.text ?? "").replace(/\r\n?/g, "\n").trim();
       if (!subject || subject.length > 200) return jsonError(400, "Scrivi un oggetto (al massimo 200 caratteri).");
@@ -416,24 +429,56 @@ Deno.serve(async (req: Request) => {
       const u = au?.user as { email?: string; recovery_sent_at?: string; banned_until?: string; last_sign_in_at?: string } | undefined;
       if (!u?.email) return jsonError(404, "Utente senza email.");
       if (u.banned_until && new Date(u.banned_until).getTime() > Date.now()) return jsonError(400, "L'accesso è bloccato: sbloccalo prima di mandare la mail.");
-      let link = "";
       if (mode === "link") {
         if (!text.includes("{link}")) return jsonError(400, "Nel testo manca {link}: è il punto dove il sistema mette il link per scegliere la password.");
         if (u.recovery_sent_at && Date.now() - new Date(u.recovery_sent_at).getTime() < 60_000) {
           return jsonError(429, "Email appena mandata: riprova fra un minuto.");
         }
+      }
+      const cc = conCopia ? await getCc(admin, targetId) : [];
+      // Riserva dell'invio nel registro (migration 499), PRIMA di mandare: il
+      // database prende un lock per account, quindi due clic nello stesso
+      // istante non fanno partire due mail. Se la funzione manca (tenant senza
+      // la 499, cioe' il sito Made) limite e registro saltano; un altro errore
+      // ferma l'invio invece di lasciarlo passare senza limite.
+      const { data: riservata, error: risErr } = await admin.rpc("access_mail_riserva", {
+        p_company: myCompany, p_sent_by: callerId, p_target: targetId, p_mode: mode, p_to: u.email, p_cc: cc,
+      });
+      const registroMancante = !!risErr && ["42883", "PGRST202", "42P01", "PGRST205"].includes(String((risErr as { code?: string }).code ?? ""));
+      if (risErr && !registroMancante) {
+        console.error("[admin-manage-user] access_mail_riserva:", risErr.message);
+        return jsonError(503, "Registro degli invii non disponibile: riprova fra poco.");
+      }
+      if (!risErr && !riservata) return jsonError(429, "Email appena mandata a questo utente: riprova fra un minuto.");
+      const rigaId = typeof riservata === "string" ? riservata : null;
+      // Se la mail non parte la riga si toglie, cosi' si puo' riprovare subito.
+      const annullaRiserva = async () => {
+        if (!rigaId) return;
+        const { error: delErr } = await admin.from("access_mail_log").delete().eq("id", rigaId);
+        if (delErr) console.error("[admin-manage-user] access_mail_log annulla:", delErr.message);
+      };
+      let link = "";
+      if (mode === "link") {
         const { data: gl, error: linkErr } = await admin.auth.admin.generateLink({
           type: "recovery", email: u.email, ...(redirectTo ? { options: { redirectTo } } : {}),
         });
-        if (linkErr || !gl?.properties?.action_link) return jsonError(400, `Link non generato: ${linkErr?.message ?? "sconosciuto"}`);
+        if (linkErr || !gl?.properties?.action_link) {
+          await annullaRiserva();
+          return jsonError(400, `Link non generato: ${linkErr?.message ?? "sconosciuto"}`);
+        }
         // Stesso «scopo» della busta: chi non e' mai entrato legge il testo del primo accesso.
         link = emailLink(redirectTo, gl.properties, "recovery", u.last_sign_in_at ? "" : "accesso");
         text = text.split("{link}").join(link);
       }
-      const cc = await getCc(admin, targetId);
       const companyName = await getCompanyName(admin, myCompany);
-      const sent = await sendCustomEmail(u.email, subject, text, link, companyName, redirectTo, cc);
-      if (!sent) return jsonError(502, "Invio dell'email non riuscito: riprova o comunica tu l'accesso.");
+      const sent = await sendCustomEmail(u.email, subject, text, link, companyName, redirectTo, cc).catch((e) => {
+        console.error("[admin-manage-user] sendCustomEmail:", e);
+        return false;
+      });
+      if (!sent) {
+        await annullaRiserva();
+        return jsonError(502, "Invio dell'email non riuscito: riprova o comunica tu l'accesso.");
+      }
       return jsonOk({ ok: true, mail: "sent", to: u.email, cc });
     }
 
@@ -690,6 +735,9 @@ async function sendAuthEmail(
   const from = accessiFrom(baseFrom, companyName);
 
   const site = redirectTo ? new URL(redirectTo).host : "";
+  // Indirizzo del gestionale da salvare (Patrizio, 01/12/2026): solo se il
+  // sito e' uno dei nostri, come per il link.
+  const origin = safeOrigin(redirectTo);
   const name = escapeHtml(companyName);
   const hello = firstName.trim() ? `Ciao ${escapeHtml(firstName.trim())},` : "Ciao,";
   const { subject, intro, button, note } = testiAccesso(kind, companyName);
@@ -707,11 +755,12 @@ async function sendAuthEmail(
 <a href="${escapeHtml(link)}" style="display:inline-block;padding:12px 24px;font-size:15px;font-weight:600;color:#ffffff;text-decoration:none">${button}</a>
 </td></tr></table>
 <p style="margin:24px 0 0;font-size:13px;line-height:1.5;color:#475569">${note}</p>
+${origin ? `<p style="margin:12px 0 0;font-size:13px;line-height:1.5;color:#475569">Il gestionale è a questo indirizzo, salvalo tra i preferiti: <a href="${escapeHtml(origin)}" style="color:#2563eb;font-weight:600">${escapeHtml(site)}</a></p>` : ""}
 <p style="margin:16px 0 0;font-size:12px;line-height:1.5;color:#94a3b8">Se il pulsante non funziona, copia questo indirizzo nel browser:<br><span style="word-break:break-all">${escapeHtml(link)}</span></p>
 </td></tr>
 <tr><td style="padding:16px 28px;border-top:1px solid #e2e8f0;font-size:12px;color:#94a3b8">${site ? escapeHtml(site) + " · " : ""}Email automatica, non rispondere.</td></tr>
 </table></td></tr></table></body></html>`;
-  const text = `${firstName.trim() ? `Ciao ${firstName.trim()},` : "Ciao,"}\n\n${intro.replace(/<[^>]+>/g, "")}\n\n${button}: ${link}\n\n${note}`;
+  const text = `${firstName.trim() ? `Ciao ${firstName.trim()},` : "Ciao,"}\n\n${intro.replace(/<[^>]+>/g, "")}\n\n${button}: ${link}\n\n${note}${origin ? `\n\nIl gestionale è a questo indirizzo, salvalo tra i preferiti: ${origin}` : ""}`;
 
   try {
     const resp = await fetch("https://api.resend.com/emails", {
