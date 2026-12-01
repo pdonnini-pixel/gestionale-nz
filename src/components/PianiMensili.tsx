@@ -1100,6 +1100,15 @@ export default function PianiMensili({ companyId, outletId, nomeNegozio, dati, p
     return Math.max(0, lorde - via);
   };
 
+  // Ferie, permessi e trasferte della settimana nei giorni di questo mese (Patrizio, 01/12/2026: «devi partire
+  // dall'orario settimanale sempre, scalare le ore o i giorni di ferie, ma sempre 30 sono»): si mostrano dentro il
+  // totale, contro il contratto pieno, e non tolte dal contratto. Lo scarto non cambia.
+  const assenzeSettimanaOra = (employeeId: string, lun: string): number => {
+    const giorni = giorniDellaSettimana(lun).filter((d) => d.startsWith(mese));
+    return ferieMese.filter((x) => x.employee_id === employeeId && giorni.includes(x.data)).reduce((a, x) => a + x.ore, 0)
+      + trasferte.filter((x) => x.employeeId === employeeId && giorni.includes(x.data)).reduce((a, x) => a + oreTrasferta(x), 0);
+  };
+
   // Dopo una modifica a mano ai turni del piano lo straordinario «giorno forte» si ricalcola
   // e si riscrive (Patrizio, 12/11/2026). In un pezzo di settimana che finisce nel mese dopo
   // e' straordinario solo quello che supera la settimana intera.
@@ -2423,6 +2432,7 @@ export default function PianiMensili({ companyId, outletId, nomeNegozio, dati, p
                                 const daContratto = riga.nuova ? null : contrattoSettimanaOra(riga.id, lun, riga.oreSett);
                                 const anticipate = riga.nuova ? 0 : anticipoSettimana(riga.id, lun, riga.turni, riga.oreSett);
                                 const fuoriSett = riga.nuova || daContratto == null ? 0 : oreFuoriMese(riga.id, lun);
+                                const assenze = riga.nuova || daContratto == null ? 0 : assenzeSettimanaOra(riga.id, lun);
                                 const scarto = daContratto == null ? 0 : programmate - daContratto - anticipate;
                                 return (
                                   <tr key={riga.id} className={riga.nuova ? 'bg-violet-50/40' : ''}>
@@ -2431,7 +2441,7 @@ export default function PianiMensili({ companyId, outletId, nomeNegozio, dati, p
                                       {riga.nuova && <span className="block text-[10px] font-normal text-violet-700">nuova, solo simulazione</span>}
                                       {daContratto != null ? (
                                         <span className="block text-[11px] font-normal tabular-nums" title={nelMese.length < 7 ? `Settimana a cavallo del mese: ${fmt(riga.oreSett ?? 0)} h in tutta la settimana, qui la parte di questo mese` : undefined}>
-                                          <span className="text-slate-600">{fmt(programmate)} di {fmt(daContratto)} h</span>{' '}
+                                          <span className="text-slate-600">{fmt(programmate + assenze)} di {fmt(daContratto + assenze)} h</span>{' '}
                                           {Math.abs(scarto) <= 0.25 ? <span className="text-emerald-700 font-semibold">in linea</span>
                                             : scarto < 0 ? <span className="text-slate-700 font-semibold">{fmt(-scarto)} h da assegnare</span>
                                               : <span className="text-amber-800 font-semibold">{fmt(scarto)} h in più</span>}
@@ -2456,11 +2466,12 @@ export default function PianiMensili({ companyId, outletId, nomeNegozio, dati, p
                                     })}
                                     {/* Totale della settimana intera, giorni dell'altro mese compresi (27/11/2026) */}
                                     <td className="px-2 py-1.5 text-right align-top border-b border-l border-slate-100 bg-slate-50/60 tabular-nums">
-                                      <span className="block text-sm font-semibold text-slate-900">{fmt(programmate + fuoriSett)} h</span>
+                                      <span className="block text-sm font-semibold text-slate-900">{fmt(programmate + fuoriSett + assenze)} h</span>
+                                      {assenze > 0.25 && <span className="block text-[10px] text-slate-500">di cui {fmt(assenze)} h di ferie o permessi</span>}
                                       {fuoriSett > 0.25 && <span className="block text-[10px] text-slate-500">di cui {fmt(fuoriSett)} h nell'altro mese</span>}
                                       {daContratto != null ? (
                                         <>
-                                          <span className="block text-[10px] text-slate-500">di {fmt(daContratto + fuoriSett)} h da contratto</span>
+                                          <span className="block text-[10px] text-slate-500">di {fmt(daContratto + fuoriSett + assenze)} h da contratto</span>
                                           {Math.abs(scarto) <= 0.25 ? <span className="block text-[10px] text-emerald-700 font-semibold">in linea</span>
                                             : scarto < 0 ? <span className="block text-[10px] text-slate-700 font-semibold">{fmt(-scarto)} h da assegnare</span>
                                               : <span className="block text-[10px] text-amber-800 font-semibold">{fmt(scarto)} h in più</span>}
