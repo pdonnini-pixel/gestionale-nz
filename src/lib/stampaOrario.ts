@@ -4,7 +4,8 @@
 // Libreria pura: riceve i dati già pronti (nessuna lettura dal database) e
 // restituisce il documento jsPDF. La grafica è quella approvata dal cliente:
 // logo a sinistra, periodo a destra, griglia persone x giorni, chi apre e chi
-// chiude in fondo. Nessuna nota su pause, cambi turno o straordinari.
+// chiude in fondo. Nessuna nota su pause, cambi turno o straordinari; lo straordinario
+// si legge nella cella: il pezzo con le sue ore, in rosso (Patrizio, 01/12/2026).
 //
 // jsPDF viene importato qui in modo statico: chi usa questa libreria da una
 // pagina la carichi con `import('../lib/stampaOrario')` al click, come fanno
@@ -159,6 +160,30 @@ function minuti(ora: string): number {
   return Number(p.slice(0, 2)) * 60 + Number(p.slice(3, 5));
 }
 
+function ora(minutiDelGiorno: number): string {
+  const m = Math.max(0, Math.round(minutiDelGiorno));
+  return `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
+}
+
+/**
+ * Il turno diviso in orario normale e straordinario (Patrizio, 01/12/2026: in stampa le ore di
+ * straordinario vanno distinte dall'orario e in rosso). Lo straordinario sta in fondo al turno:
+ * 10:00-20:00 con 1,5 h di straordinario = 10:00-18:30 normale e 18:30-20:00 straordinario.
+ * Se lo straordinario copre tutto il turno, la parte normale è null.
+ */
+export function pezziTurno(turno: TurnoStampa): {
+  normale: { inizio: string; fine: string } | null;
+  straordinario: { inizio: string; fine: string } | null;
+} {
+  const inizio = oraPulita(turno.inizio);
+  const fine = oraPulita(turno.fine);
+  const straord = Math.round((turno.oreStraordinario ?? 0) * 60);
+  if (straord <= 0) return { normale: { inizio, fine }, straordinario: null };
+  const da = minuti(fine) - straord;
+  if (da <= minuti(inizio)) return { normale: null, straordinario: { inizio, fine } };
+  return { normale: { inizio, fine: ora(da) }, straordinario: { inizio: ora(da), fine } };
+}
+
 /** Ore lavorate di un turno: la pausa non è lavoro e non si conta. */
 export function oreTurno(turno: TurnoStampa): number {
   return Math.max(0, minuti(turno.fine) - minuti(turno.inizio) - (turno.pausaMinuti || 0)) / 60;
@@ -187,6 +212,47 @@ export function dettaglioTurno(turno: TurnoStampa): string {
 
 function giornoContato(g: GiornoStampa): boolean {
   return g.nelMese && !g.chiuso;
+}
+
+/**
+ * Straordinario della settimana: le ore oltre il contratto settimanale, come la colonna Ore del piano
+ * a video («x straordinario»). Nei negozi in cui lo straordinario non è scritto sui turni (il conto
+ * «giorno forte» c'è solo con i giorni caldi) la stampa lo ricava da qui e lo mette sugli ultimi
+ * turni della settimana, in fondo al turno (Patrizio, 01/12/2026, Brugnato: 34,5 ore su 30 e niente
+ * in rosso). Lo straordinario già scritto sui turni resta e conta nel totale.
+ */
+export function conStraordinarioDellaSettimana(persona: PersonaStampa, giorni: GiornoStampa[]): PersonaStampa {
+  const contratto = persona.oreSettimana;
+  if (contratto === null || contratto === undefined || !(contratto > 0)) return persona;
+  const validi = giorni.filter((g) => !(g.chiuso && g.nelMese));
+  const tutti = validi.flatMap((g) => persona.turni[g.data] ?? []);
+  // Quello già scritto sui turni resta; si aggiunge solo quanto manca per arrivare alle ore oltre il
+  // contratto, sui turni che non ne hanno (stesso numero della pagina a video).
+  const scritto = tutti.reduce((a, t) => a + (t.oreStraordinario ?? 0), 0);
+  const totale = tutti.reduce((a, t) => a + oreTurno(t), 0);
+  let resto = Math.round((totale - contratto - scritto) * 60) / 60;
+  if (resto <= 0.25) return persona;
+  const turni: Record<string, TurnoStampa[]> = { ...persona.turni };
+  // Dall'ultimo giorno all'indietro, dall'ultimo turno del giorno all'indietro.
+  for (const g of [...validi].sort((a, b) => b.data.localeCompare(a.data))) {
+    if (resto <= 0) break;
+    const delGiorno = (turni[g.data] ?? []).map((t) => ({ ...t }));
+    const ordine = delGiorno.map((_, i) => i).sort((a, b) => minuti(delGiorno[b].inizio) - minuti(delGiorno[a].inizio));
+    for (const i of ordine) {
+      if (resto <= 0) break;
+      if ((delGiorno[i].oreStraordinario ?? 0) > 0) continue;
+      const quota = Math.min(resto, oreTurno(delGiorno[i]));
+      if (quota <= 0) continue;
+      delGiorno[i].oreStraordinario = Math.round(quota * 100) / 100;
+      resto = Math.round((resto - quota) * 60) / 60;
+    }
+    turni[g.data] = delGiorno;
+  }
+  return { ...persona, turni };
+}
+
+function conStraordinari(dati: OrarioStampa): OrarioStampa {
+  return { ...dati, persone: dati.persone.map((p) => conStraordinarioDellaSettimana(p, dati.giorni)) };
 }
 
 /**
@@ -301,8 +367,9 @@ type Rgb = [number, number, number];
 const NERO: Rgb = [0, 0, 0];
 const BIANCO: Rgb = [255, 255, 255];
 const ROSA: Rgb = [255, 0, 102]; // #ff0066
-const ROSA_SCURO: Rgb = [214, 0, 79]; // #d6004f
-const ROSA_CHIARO: Rgb = [255, 240, 246]; // #fff0f6
+// Straordinario: rosso vero, non il rosa del marchio (Patrizio, 01/12/2026).
+const ROSSO: Rgb = [210, 0, 0]; // #d20000
+const ROSSO_CHIARO: Rgb = [255, 236, 236]; // #ffecec
 const GRIGIO: Rgb = [85, 85, 85]; // #555
 const GRIGIO_RIPOSO: Rgb = [154, 154, 154]; // #9a9a9a
 const GRIGIO_FUORI: Rgb = [181, 181, 181]; // #b5b5b5
@@ -521,7 +588,8 @@ function dividiInPagine(altezze: number[], disponibile: number): number[][] {
 }
 
 /** Quante pagine servono per queste persone (stessa regola usata da `creaPdfOrario`). */
-export function pagineOrario(dati: OrarioStampa): number {
+export function pagineOrario(datiIn: OrarioStampa): number {
+  const dati = conStraordinari(datiIn);
   const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' });
   return pianoPagine(doc, dati).gruppi.length;
 }
@@ -635,8 +703,8 @@ function disegnaRigaPersona(
     if (!g.nelMese) {
       riempi(doc, x, y, piano.colL, h, GRIGIO_FONDO);
     } else if (turniDelGiorno(persona, g).some((t) => (t.oreStraordinario ?? 0) > 0)) {
-      riempi(doc, x, y, piano.colL, h, ROSA_CHIARO);
-      riempi(doc, x, y, 0.9, h, ROSA);
+      riempi(doc, x, y, piano.colL, h, ROSSO_CHIARO);
+      riempi(doc, x, y, 0.9, h, ROSSO);
     }
   });
 
@@ -686,14 +754,27 @@ function disegnaRigaPersona(
     }
     let yTurno = y;
     for (const t of turni) {
-      scrivi(doc, `${oraPulita(t.inizio)} ${TRATTINO} ${oraPulita(t.fine)}`, x, yTurno + 6.5 * s, {
-        size: 10.5 * s, bold: true, maxL,
-      });
-      scrivi(doc, dettaglioTurno(t), x, yTurno + 11.1 * s, { size: 7.5 * s, colore: GRIGIO, maxL });
+      // Orario normale in nero; sotto, il pezzo di straordinario con le sue ore, in rosso
+      // (Patrizio, 01/12/2026). Poi le ore del turno e, in rosso, quante sono di straordinario.
+      const pezzi = pezziTurno(t);
       const straord = t.oreStraordinario ?? 0;
+      let yRiga = yTurno + 6.5 * s;
+      if (pezzi.normale) {
+        scrivi(doc, `${pezzi.normale.inizio} ${TRATTINO} ${pezzi.normale.fine}`, x, yRiga, { size: 10.5 * s, bold: true, maxL });
+        yRiga += 4.4 * s;
+      }
+      if (pezzi.straordinario) {
+        const prefisso = pezzi.normale ? '+ ' : '';
+        scrivi(doc, `${prefisso}${pezzi.straordinario.inizio} ${TRATTINO} ${pezzi.straordinario.fine}`, x, yRiga, {
+          size: (pezzi.normale ? 9.5 : 10.5) * s, bold: true, colore: ROSSO, maxL,
+        });
+        yRiga += 4.4 * s;
+      }
+      const lOre = scrivi(doc, dettaglioTurno(t), x, yRiga + (pezzi.straordinario ? -0.2 : 0.2) * s, { size: 7.5 * s, colore: GRIGIO, maxL });
       if (straord > 0) {
-        scrivi(doc, `${formattaOre(straord)}${Math.round(straord * 60) % 30 === 0 ? ' h' : ''} di straordinario`, x, yTurno + 14.9 * s, {
-          size: 7 * s, bold: true, colore: ROSA_SCURO, maxL,
+        // Corto, per restare leggibile accanto alle ore nella colonna del giorno.
+        scrivi(doc, pezzi.normale ? ` · ${formattaOre(straord)} straord.` : ' · tutte straord.', x + lOre, yRiga - 0.2 * s, {
+          size: 7.5 * s, bold: true, colore: ROSSO, maxL: Math.max(4, maxL - lOre),
         });
       }
       yTurno += ((straord > 0 ? BLOCCO_STRAORD_H : BLOCCO_TURNO_H) + STACCO_TURNI) * s;
@@ -706,7 +787,7 @@ function disegnaRigaPersona(
   let yNota = y + 12.5 * s;
   if (totali.straordinario > 0) {
     scrivi(doc, `${formattaOre(totali.straordinario)} straord.`, MARGINE_DX - 2.2, yNota, {
-      size: 7 * s, bold: true, colore: ROSA_SCURO, destra: true,
+      size: 7 * s, bold: true, colore: ROSSO, destra: true,
     });
     yNota += 3.4 * s;
   }
@@ -777,7 +858,8 @@ export function nomeFileOrarioMese(dati: Pick<OrarioStampa, 'negozio'>, mese: st
   return nomeFileOrario({ negozio: dati.negozio, giorni: [{ data: `${mese}-01`, nelMese: true, chiuso: false, apre: null, chiude: null }] } as OrarioStampa).replace(/-\d{2}\.pdf$/, '.pdf');
 }
 
-function disegnaOrario(doc: jsPDF, dati: OrarioStampa, prima: boolean): void {
+function disegnaOrario(doc: jsPDF, datiIn: OrarioStampa, prima: boolean): void {
+  const dati = conStraordinari(datiIn);
   const piano = pianoPagine(doc, dati);
   const unico = orarioUnico(dati.giorni);
   const piede = testoPiede(dati);

@@ -12,10 +12,11 @@
 
 import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 import { AlertTriangle, CalendarClock, FileUp, Plus, Search, UserPlus, UserRound } from 'lucide-react';
+import { Link } from 'react-router-dom';
 import { useAuth } from '../hooks/useAuth';
+import { indirizzoTurni } from '../lib/indirizziTurni';
 import { useToast } from './Toast';
 import { supabase } from '../lib/supabase';
-import { sqlNull } from '../lib/sqlNull';
 import {
   organicoAllaData, decisioniDaPrendere, contaNellOrganico, formattaDataBreve, nomePersona, oggiRoma,
   descriviEvento, ETICHETTE_STATO_OGGI, type PersonaOggi, type TipoEvento,
@@ -153,8 +154,8 @@ export default function OrganicoOggi({ companyId, versione = 0, richiestaNuova =
 
   // Responsabile del negozio (outlets.referente_employee_id, storico nella
   // 337): si sceglie fra chi lavora nel negozio a quella data. Lo leggono anche
-  // Turni, Utenti (account di cassa) e il modulo ferie, quindi cambiandolo qui
-  // si aggiorna dappertutto.
+  // Turni, Utenti (account di cassa) e il modulo ferie. Qui si legge soltanto: si sceglie
+  // in Turni, «Persone e riposi» (Patrizio, 01/12/2026: un posto solo, niente doppioni).
   const responsabileDi = useCallback((outletId: string): InfoResponsabile => {
     const negozio = negozioDi(outletId);
     const id = negozio?.referente_employee_id ?? null;
@@ -168,17 +169,6 @@ export default function OrganicoOggi({ companyId, versione = 0, richiestaNuova =
     const nonCePiu = !!persona && (!contaNellOrganico(persona) || persona.outletId !== outletId);
     return { id, nome: persona ? nomePersona(persona.scheda) : null, dal: dati?.responsabileDal?.[outletId] ?? null, candidati, nonCePiu, viceId: negozio?.vice_referente_employee_id ?? null };
   }, [negozioDi, persone, dati]);
-
-  const impostaResponsabile = async (outletId: string, employeeId: string) => {
-    const { error } = await supabase.rpc('organico_imposta_referente_dal', {
-      p_outlet_id: outletId, p_employee_id: sqlNull(employeeId || null), p_dal: oggiRoma(),
-    });
-    if (error) { toast({ type: 'error', message: `Referente non salvato: ${error.message}` }); return; }
-    const n = nomeNegozio(negozioDi(outletId));
-    const chi = employeeId ? persone.find((p) => p.scheda.id === employeeId) : undefined;
-    toast({ type: 'success', message: chi ? `${nomePersona(chi.scheda)} è referente di ${n} da oggi.` : `${n} è senza referente da oggi.` });
-    await carica();
-  };
 
   const nelOrganico = persone.filter(contaNellOrganico);
   const inServizio = persone.filter((p) => p.stato === 'in_servizio');
@@ -303,7 +293,7 @@ export default function OrganicoOggi({ companyId, versione = 0, richiestaNuova =
                     {gruppi.map((g) => (
                       <GruppoNegozio key={g.id || 'senza'} nome={g.nome} lista={g.lista} puoScrivere={puoScrivere}
                         responsabile={g.id ? responsabileDi(g.id) : null}
-                        onResponsabile={g.id ? (empId) => impostaResponsabile(g.id, empId) : undefined}
+                        outletId={g.id || null}
                         onModifica={(id, tipo) => setModale({ employeeId: id, tipo })} onScheda={onScheda} divise={divise} />
                     ))}
                     {!gruppi.length && (
@@ -389,10 +379,10 @@ type InfoResponsabile = {
   viceId?: string | null;
 };
 
-function GruppoNegozio({ nome, lista, puoScrivere, responsabile, onResponsabile, onModifica, onScheda, divise }: {
+function GruppoNegozio({ nome, lista, puoScrivere, responsabile, outletId, onModifica, onScheda, divise }: {
   nome: string; lista: PersonaOggi[]; puoScrivere: boolean;
   divise?: Map<string, { scaricare: number; addebitare: number }>;
-  responsabile: InfoResponsabile | null; onResponsabile?: (employeeId: string) => void;
+  responsabile: InfoResponsabile | null; outletId: string | null;
   onModifica: (id: string, tipo: TipoEvento | null) => void;
   onScheda?: (id: string, opz?: { modifica?: boolean }) => void;
 }) {
@@ -409,25 +399,23 @@ function GruppoNegozio({ nome, lista, puoScrivere, responsabile, onResponsabile,
               <span className="flex flex-wrap items-center gap-2 text-xs text-slate-600">
                 <UserRound size={14} className="text-slate-400" />
                 <span>Referente</span>
-                {puoScrivere && onResponsabile ? (
-                  <select aria-label={`Referente di ${nome}`} value={responsabile.id ?? ''} onChange={(e) => onResponsabile(e.target.value)}
-                    className="min-h-[32px] rounded-lg border border-slate-300 px-2 text-xs bg-white text-slate-800">
-                    <option value="">nessuno</option>
-                    {responsabile.candidati.map((c) => <option key={c.id} value={c.id}>{c.nome}</option>)}
-                  </select>
-                ) : (
-                  <strong className="text-slate-800">{responsabile.nome ?? 'nessuno'}</strong>
-                )}
+                <strong className="text-slate-800">{responsabile.nome ?? 'nessuno'}</strong>
                 {responsabile.id && responsabile.dal && !responsabile.nonCePiu && (
                   <span className="text-slate-400">dal {formattaDataBreve(responsabile.dal)}</span>
                 )}
                 {responsabile.nonCePiu && (
                   <span className="inline-flex items-center gap-1 text-amber-800 bg-amber-50 border border-amber-200 rounded px-1.5 py-0.5">
-                    <AlertTriangle size={12} /> non lavora più qui: scegli il nuovo
+                    <AlertTriangle size={12} /> non lavora più qui
                   </span>
                 )}
                 {!responsabile.id && (
                   <span className="text-amber-700">da scegliere</span>
+                )}
+                {/* referente e vice si scelgono solo in Turni, «Persone e riposi» (Patrizio, 01/12/2026) */}
+                {puoScrivere && outletId && (
+                  <Link to={`${indirizzoTurni('persone')}?negozio=${encodeURIComponent(outletId)}`} className="text-blue-700 hover:underline">
+                    {responsabile.id && !responsabile.nonCePiu ? 'cambia in Turni' : 'scegli in Turni'}
+                  </Link>
                 )}
               </span>
             )}

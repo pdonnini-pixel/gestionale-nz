@@ -8,6 +8,7 @@ import { ToastProvider } from './components/Toast'
 import { ConfermaProvider } from './components/ui/Conferma'
 import ConfinePagina from './components/ConfinePagina'
 import AvvisoNuovaVersione from './components/AvvisoNuovaVersione'
+import ControlloVersione from './components/ControlloVersione'
 import Layout from './components/Layout'
 import Login from './pages/Login'
 import ResetPassword from './pages/ResetPassword'
@@ -204,6 +205,8 @@ function AppRoutes() {
           <Route path="storico-distinte" element={<StoricoDistinte />} />
           <Route path="banche" element={<Banche />} />
           <Route path="dipendenti" element={<Dipendenti />} />
+          {/* ogni pulsante dei Turni ha il suo indirizzo: vince su dipendenti/:persona perche' il segmento e' fisso */}
+          <Route path="dipendenti/turni/:sottoTurni?" element={<Dipendenti />} />
           <Route path="dipendenti/:persona" element={<SchedaDipendente />} />
           <Route path="dipendenti/:persona/:sezione" element={<SchedaDipendente />} />
           <Route path="conto-economico" element={<ContoEconomico />} />
@@ -260,6 +263,7 @@ export default function App() {
             <PeriodProvider>
               <AppRoutes />
               <AvvisoNuovaVersione />
+              <ControlloVersione />
             </PeriodProvider>
           </BrowserRouter>
         </CompanyProvider>
