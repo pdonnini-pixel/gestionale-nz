@@ -288,8 +288,18 @@ describe('conStraordinarioDellaSettimana: le ore oltre il contratto (Brugnato, 0
   it('dentro il contratto niente straordinario', () => {
     expect(conStraordinarioDellaSettimana({ ...rossini, oreSettimana: 40 }, giorni)).toEqual({ ...rossini, oreSettimana: 40 });
   });
-  it('se lo straordinario è già scritto sui turni vale quello', () => {
+  it('straordinario già scritto in parte: resta, e si aggiunge solo quanto manca', () => {
     const scritto = { ...rossini, turni: { ...rossini.turni, '2026-12-05': [{ inizio: '10:00', fine: '16:00', pausaMinuti: 0, oreStraordinario: 2 }] } };
+    const p = conStraordinarioDellaSettimana(scritto, giorni);
+    expect(p.turni['2026-12-05'][0].oreStraordinario).toBe(2);
+    expect(p.turni['2026-12-06'][0].oreStraordinario).toBe(2.5);
+    expect(totaliPersona(p, giorni).straordinario).toBe(4.5);
+  });
+  it('straordinario già scritto tutto: niente da aggiungere', () => {
+    const scritto = { ...rossini, turni: { ...rossini.turni, '2026-12-05': [{ inizio: '10:00', fine: '16:00', pausaMinuti: 0, oreStraordinario: 4.5 }] } };
     expect(conStraordinarioDellaSettimana(scritto, giorni)).toBe(scritto);
+  });
+  it('un quarto d\'ora esatto oltre il contratto non conta, come a video', () => {
+    expect(conStraordinarioDellaSettimana({ ...rossini, oreSettimana: 34.25 }, giorni)).toEqual({ ...rossini, oreSettimana: 34.25 });
   });
 });

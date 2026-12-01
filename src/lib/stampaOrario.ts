@@ -219,17 +219,19 @@ function giornoContato(g: GiornoStampa): boolean {
  * a video («x straordinario»). Nei negozi in cui lo straordinario non è scritto sui turni (il conto
  * «giorno forte» c'è solo con i giorni caldi) la stampa lo ricava da qui e lo mette sugli ultimi
  * turni della settimana, in fondo al turno (Patrizio, 01/12/2026, Brugnato: 34,5 ore su 30 e niente
- * in rosso). Dove almeno un turno della settimana ha già lo straordinario scritto vale quello.
+ * in rosso). Lo straordinario già scritto sui turni resta e conta nel totale.
  */
 export function conStraordinarioDellaSettimana(persona: PersonaStampa, giorni: GiornoStampa[]): PersonaStampa {
   const contratto = persona.oreSettimana;
   if (contratto === null || contratto === undefined || !(contratto > 0)) return persona;
   const validi = giorni.filter((g) => !(g.chiuso && g.nelMese));
   const tutti = validi.flatMap((g) => persona.turni[g.data] ?? []);
-  if (tutti.some((t) => (t.oreStraordinario ?? 0) > 0)) return persona;
+  // Quello già scritto sui turni resta; si aggiunge solo quanto manca per arrivare alle ore oltre il
+  // contratto, sui turni che non ne hanno (stesso numero della pagina a video).
+  const scritto = tutti.reduce((a, t) => a + (t.oreStraordinario ?? 0), 0);
   const totale = tutti.reduce((a, t) => a + oreTurno(t), 0);
-  let resto = Math.round((totale - contratto) * 60) / 60;
-  if (resto < 0.25) return persona;
+  let resto = Math.round((totale - contratto - scritto) * 60) / 60;
+  if (resto <= 0.25) return persona;
   const turni: Record<string, TurnoStampa[]> = { ...persona.turni };
   // Dall'ultimo giorno all'indietro, dall'ultimo turno del giorno all'indietro.
   for (const g of [...validi].sort((a, b) => b.data.localeCompare(a.data))) {
@@ -238,6 +240,7 @@ export function conStraordinarioDellaSettimana(persona: PersonaStampa, giorni: G
     const ordine = delGiorno.map((_, i) => i).sort((a, b) => minuti(delGiorno[b].inizio) - minuti(delGiorno[a].inizio));
     for (const i of ordine) {
       if (resto <= 0) break;
+      if ((delGiorno[i].oreStraordinario ?? 0) > 0) continue;
       const quota = Math.min(resto, oreTurno(delGiorno[i]));
       if (quota <= 0) continue;
       delGiorno[i].oreStraordinario = Math.round(quota * 100) / 100;
