@@ -3,6 +3,7 @@
 // «Persone e riposi», «Traffico MODA» e «Trasferte»; stessa grafica delle altre schede.
 // Il calendario delle consegne (CalendarioConsegne) lo usa anche la responsabile del negozio
 // dalla sua pagina, passando dalle funzioni che controllano i suoi negozi.
+import Blocco from './ui/Blocco';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Plus, Save, Trash2 } from 'lucide-react';
 import { useToast } from './Toast';
@@ -46,7 +47,7 @@ function RigheServizio({ righe, onCambia, puoScrivere, tipo, persone }: { righe:
   return (
     <div className="space-y-2">
       {righe.map((r, i) => (
-        <div key={r.giorno} className="flex flex-wrap items-end gap-2 py-2 border-t border-slate-100 text-sm">
+        <div key={r.giorno} className="flex flex-wrap items-end gap-2 py-2 border-t border-slate-200 text-sm">
           <label className="text-xs text-slate-600">Giorno<br />
             <select disabled={!puoScrivere} className={inputCls} value={r.giorno} onChange={(e) => cambia(i, { giorno: Number(e.target.value) })}>
               {[r.giorno, ...liberi].sort().map((g) => <option key={g} value={g}>{NOMI_GIORNO[g]}</option>)}
@@ -215,12 +216,10 @@ export default function ServiziNegozi({ companyId, outletId, nomeNegozio, puoScr
 
   return (
     <div className="space-y-4">
-      <h2 className="text-lg font-semibold text-slate-900">Scarico merce e pulizie di {nomeNegozio}</h2>
       <div className="grid grid-cols-1 xl:grid-cols-2 gap-4 items-start">
-        <section className="bg-white border border-slate-200 rounded-xl p-4 min-w-0" aria-label="Scarico merce">
-          <h2 className="text-base font-semibold text-slate-900">Scarico merce</h2>
-          <p className="text-xs text-slate-500 mb-3">Quando arriva la merce. Durante lo scarico in negozio servono almeno quelle persone: se i turni le hanno già non si aggiunge niente, altrimenti la regola le mette, sopra MODA e sopra le fasce. Se la consegna cade all’apertura servono dall’apertura.</p>
-          <div className="flex items-center justify-between gap-3 py-2 border-t border-slate-100 text-sm">
+        <Blocco colore="viola" n={1} titolo="Scarico merce" etichetta="Scarico merce">
+          <p className="text-xs text-slate-600 mb-3">Quando arriva la merce. Durante lo scarico in negozio servono almeno quelle persone: se i turni le hanno già non si aggiunge niente, altrimenti la regola le mette, sopra MODA e sopra le fasce. Se la consegna cade all’apertura servono dall’apertura.</p>
+          <div className="flex items-center justify-between gap-3 py-2 border-t border-slate-200 text-sm">
             <span className="text-slate-700">Il negozio riceve la merce</span>
             <Interruttore acceso={riceve} disabled={!puoScrivere} etichetta="Il negozio riceve la merce" onCambia={(v) => {
               setRiceve(v);
@@ -236,12 +235,11 @@ export default function ServiziNegozi({ companyId, outletId, nomeNegozio, puoScr
                 onTogli={(d) => conCalendario(() => togliConsegna(outletId, d), `Riga del ${dataBreve(d)} tolta: vale la consegna abituale.`)} />
             </>
           )}
-        </section>
+        </Blocco>
 
-        <section className="bg-white border border-slate-200 rounded-xl p-4 min-w-0" aria-label="Pulizie prima dell’apertura">
-          <h2 className="text-base font-semibold text-slate-900">Pulizie prima dell’apertura</h2>
-          <p className="text-xs text-slate-500 mb-3">Il negozio apre per le pulizie, non per la vendita. Sono ore di lavoro e di contratto: il primo turno di quei giorni comincia prima. Non contano nelle ore sotto MODA.</p>
-          <div className="flex items-center justify-between gap-3 py-2 border-t border-slate-100 text-sm">
+        <Blocco colore="azzurro" n={2} titolo="Pulizie prima dell’apertura" etichetta="Pulizie prima dell’apertura">
+          <p className="text-xs text-slate-600 mb-3">Il negozio apre per le pulizie, non per la vendita. Sono ore di lavoro e di contratto: il primo turno di quei giorni comincia prima. Non contano nelle ore sotto MODA.</p>
+          <div className="flex items-center justify-between gap-3 py-2 border-t border-slate-200 text-sm">
             <span className="text-slate-700">Il negozio fa le pulizie prima di aprire</span>
             <Interruttore acceso={fa} disabled={!puoScrivere} etichetta="Il negozio fa le pulizie prima di aprire" onCambia={(v) => {
               setFa(v);
@@ -254,18 +252,17 @@ export default function ServiziNegozi({ companyId, outletId, nomeNegozio, puoScr
               {pulizie.map((p) => `${NOMI_GIORNO[p.giorno]} dalle ${p.dalle}`).join(', ')}: chi apre fa {pulizie.length === 1 ? 'quel giorno' : 'quei giorni'} le ore delle pulizie in più, che entrano nelle ore della settimana.
             </div>
           )}
-        </section>
-        <section className="bg-white border border-slate-200 rounded-xl p-4 min-w-0" aria-label="Persone nella giornata">
-          <h2 className="text-base font-semibold text-slate-900">Persone nella giornata</h2>
-          <p className="text-xs text-slate-500 mb-3">Al massimo tante persone diverse nella giornata: il piano preferisce un turno lungo a due turni corti. Non vale nei giorni caldi, nei festivi, negli eventi e nel lunedì a due persone. Se con queste persone le ore di contratto non bastano, il tetto cede: nei feriali niente straordinari.</p>
-          <div className="flex items-center justify-between gap-3 py-2 border-t border-slate-100 text-sm">
+        </Blocco>
+        <Blocco colore="grigio" n={3} titolo="Persone nella giornata" etichetta="Persone nella giornata">
+          <p className="text-xs text-slate-600 mb-3">Al massimo tante persone diverse nella giornata: il piano preferisce un turno lungo a due turni corti. Non vale nei giorni caldi, nei festivi, negli eventi e nel lunedì a due persone. Se con queste persone le ore di contratto non bastano, il tetto cede: nei feriali niente straordinari.</p>
+          <div className="flex items-center justify-between gap-3 py-2 border-t border-slate-200 text-sm">
             <span className="text-slate-700">Tetto di persone nella giornata</span>
             <Interruttore acceso={!!tetto} disabled={!puoScrivere} etichetta="Tetto di persone nella giornata"
               onCambia={(v) => setTetto(v ? { persone: 2, giorni: [2, 3, 4, 5] } : null)} />
           </div>
           {tetto && (
             <>
-              <div className="flex items-center justify-between gap-3 py-2 border-t border-slate-100 text-sm">
+              <div className="flex items-center justify-between gap-3 py-2 border-t border-slate-200 text-sm">
                 <span className="text-slate-700">Al massimo</span>
                 <span className="flex items-center gap-1.5">
                   <input type="number" min={2} max={10} disabled={!puoScrivere} aria-label="Persone al massimo" className={`${inputCls} w-16`} value={tetto.persone}
@@ -273,7 +270,7 @@ export default function ServiziNegozi({ companyId, outletId, nomeNegozio, puoScr
                   <span className="text-slate-600">persone diverse</span>
                 </span>
               </div>
-              <div className="flex flex-wrap items-center justify-between gap-3 py-2 border-t border-slate-100 text-sm">
+              <div className="flex flex-wrap items-center justify-between gap-3 py-2 border-t border-slate-200 text-sm">
                 <span className="text-slate-700">Nei giorni</span>
                 <span className="flex flex-wrap gap-1">
                   {[1, 2, 3, 4, 5, 6, 7].map((g) => {
@@ -289,7 +286,7 @@ export default function ServiziNegozi({ companyId, outletId, nomeNegozio, puoScr
               {!tetto.giorni.length && <p className="text-xs text-amber-700">Scegli almeno un giorno, altrimenti il tetto non vale.</p>}
             </>
           )}
-        </section>
+        </Blocco>
       </div>
       {puoScrivere && (
         <div className="flex items-center justify-end gap-3">

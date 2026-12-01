@@ -31,6 +31,7 @@ import TrafficoModa from './TrafficoModa';
 import EventiDelNegozio from './EventiDelNegozio';
 import QuandoLavoraNegozio from './QuandoLavoraNegozio';
 import ServiziNegozi from './ServiziNegozi';
+import Blocco from './ui/Blocco';
 import { guidaConRipiego } from '../lib/guidaNegozio';
 
 type Props = {
@@ -316,26 +317,22 @@ export default function TurniNegozi({ companyId, soloNegozi }: Props) {
 
       {scelto && sotto === 'persone' && (
         <div className="grid grid-cols-1 xl:grid-cols-2 gap-4 items-start">
-          <section className="bg-white border border-slate-200 rounded-xl p-4">
-            <h2 className="text-base font-semibold text-slate-900">Referente e vice referente</h2>
-            <p className="text-xs text-slate-500 mb-3">Le sole a fare il versamento. Il lunedì una delle due è in negozio.</p>
+          <Blocco colore="nero" n={1} titolo="Referente e vice referente" sotto="le sole a fare il versamento; il lunedì una delle due è in negozio">
             {selettoriGuida}
-          </section>
-          <section className="bg-white border border-slate-200 rounded-xl p-4 xl:col-span-2">
-            <h2 className="text-base font-semibold text-slate-900">Quando lavora e giorni liberi</h2>
-            <p className="text-xs text-slate-500 mb-3">Per ogni persona: in quali giorni lavora (anche festivi e giorni speciali) e quali giorni liberi preferisce. Per legge c’è sempre almeno un giorno di riposo a settimana; quanti riposi a testa si decide in «Regole dei turni».</p>
+          </Blocco>
+          <Blocco colore="verde" n={2} titolo="Quando lavora e giorni liberi" className="xl:col-span-2">
+            <p className="text-xs text-slate-600 mb-3">Per ogni persona: in quali giorni lavora (anche festivi e giorni speciali) e quali giorni liberi preferisce. Per legge c’è sempre almeno un giorno di riposo a settimana; quanti riposi a testa si decide in «Regole dei turni».</p>
             <QuandoLavoraNegozio key={scelto.id} companyId={companyId} outletId={scelto.id} persone={delNegozio.map((p) => ({ id: p.scheda.id, nome: nomePersona(p.scheda), ore: p.ore ?? null })).sort((a, b) => a.nome.localeCompare(b.nome, 'it'))} puoRiposi={puoScrivere} />
-          </section>
+          </Blocco>
         </div>
       )}
       {scelto && sotto === 'servizi' && (
         <ServiziNegozi key={scelto.id} companyId={companyId} outletId={scelto.id} nomeNegozio={nomeNegozio(scelto)} puoScrivere={puoScrivere} persone={personeDelNegozio} />
       )}
       {sotto === 'servizi' && companyId && dati && (
-        <section>
-          <h2 className="text-base font-semibold text-slate-900 mb-2">Trasferte</h2>
+        <Blocco colore="ambra" n={4} titolo="Trasferte" sotto="chi va a lavorare in un altro negozio">
           <TrasferteNegozi companyId={companyId} dati={dati} puoScrivere={puoScrivere} />
-        </section>
+        </Blocco>
       )}
       {scelto && sotto === 'mese' && (
         <PianiMensili key={`${scelto.id}-${versione}`} companyId={companyId} outletId={scelto.id} nomeNegozio={nomeNegozio(scelto)}
@@ -353,26 +350,25 @@ export default function TurniNegozi({ companyId, soloNegozi }: Props) {
           personeInServizio={delNegozio.length} persone={personeDelNegozio} />
       )}
       {scelto && sotto === 'calendario' && (
-        <section className="bg-white border border-slate-200 rounded-xl p-4">
-          <h2 className="text-base font-semibold text-slate-900 mb-2">Eventi e giorni speciali di {nomeNegozio(scelto)}</h2>
+        <Blocco colore="viola" n={2} titolo="Eventi e giorni speciali" sotto={`di ${nomeNegozio(scelto)}`}>
           <EventiDelNegozio key={`${scelto.id}-${versione}`} companyId={companyId} outletId={scelto.id} nomeNegozio={nomeNegozio(scelto)}
             negozi={negozi.map((n) => ({ id: n.id, nome: nomeNegozio(n) }))} puoScrivere={puoScrivere} puoFabbisogno={puoFabbisogno} onSalvato={() => setVersione((v) => v + 1)} />
-        </section>
+        </Blocco>
       )}
       {sotto === 'calendario' && negozi.length > 1 && (
-        <div>
-          <h2 className="text-base font-semibold text-slate-900 mb-2">Eventi per più negozi insieme</h2>
+        <Blocco colore="grigio" n={3} titolo="Eventi per più negozi insieme">
           <EventiNegozi companyId={companyId} negozi={negozi} puoScrivere={puoScrivere} puoFabbisogno={puoFabbisogno} onSalvato={() => setVersione((v) => v + 1)} />
-        </div>
+        </Blocco>
       )}
 
       {/* Resta montata dopo la prima apertura: un report lungo continua a caricarsi
           e il suo esito (con le eventuali conferme) e' ancora li' quando si torna. */}
       {trafficoVisto && (
-        <section hidden={sotto !== 'fabbisogno'}>
-          <h2 className="text-base font-semibold text-slate-900 mb-2">Traffico MODA</h2>
-          <TrafficoModa companyId={companyId} negozi={dati.negozi} puoScrivere={puoScrivere} soloTabella />
-        </section>
+        <div hidden={sotto !== 'fabbisogno'}>
+          <Blocco colore="azzurro" n={2} titolo="Traffico MODA" sotto="gli ingressi su cui si calcolano le persone">
+            <TrafficoModa companyId={companyId} negozi={dati.negozi} puoScrivere={puoScrivere} soloTabella />
+          </Blocco>
+        </div>
       )}
       <div>
         <h2 className="text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-2">Impostazioni del negozio</h2>

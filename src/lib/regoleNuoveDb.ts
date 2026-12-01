@@ -101,6 +101,8 @@ export interface RiposiPersone {
 }
 
 const feriali = (v: unknown): number[] => [...new Set((Array.isArray(v) ? v : []).map(Number).filter((g) => g >= 1 && g <= 5))].sort();
+/** preferiti: anche sabato e domenica dal 01/12/2026 (migration 506); il motore dei turni li usa solo nei feriali */
+const settimana = (v: unknown): number[] => [...new Set((Array.isArray(v) ? v : []).map(Number).filter((g) => g >= 1 && g <= 7))].sort();
 
 /**
  * I giorni di riposo preferiti e vietati di ogni persona. Dove la tabella non c'e' ancora si
@@ -113,7 +115,7 @@ export async function caricaRiposi(companyId: string): Promise<RiposiPersone> {
   if (!error) {
     const righe = (data as { employee_id: string; preferiti: number[] | null; mai: number[] | null }[]) ?? [];
     return {
-      preferiti: new Map(righe.filter((x) => feriali(x.preferiti).length).map((x) => [x.employee_id, feriali(x.preferiti)])),
+      preferiti: new Map(righe.filter((x) => settimana(x.preferiti).length).map((x) => [x.employee_id, settimana(x.preferiti)])),
       mai: new Map(righe.filter((x) => feriali(x.mai).length).map((x) => [x.employee_id, feriali(x.mai)])),
       disponibile: true,
     };
@@ -129,7 +131,7 @@ export async function caricaRiposi(companyId: string): Promise<RiposiPersone> {
 /** Salva i giorni di riposo preferiti e vietati di una persona. Un giorno non puo' stare in tutte e due le liste: vince «mai». */
 export async function salvaRiposi(companyId: string, employeeId: string, preferiti: number[], mai: number[]): Promise<void> {
   const no = feriali(mai);
-  const si = feriali(preferiti).filter((g) => !no.includes(g));
+  const si = settimana(preferiti).filter((g) => !no.includes(g));
   const { error } = await db.from('employee_riposi').upsert([{ employee_id: employeeId, company_id: companyId, preferiti: si, mai: no, updated_at: new Date().toISOString() }], { onConflict: 'employee_id' });
   if (error) throw error;
 }

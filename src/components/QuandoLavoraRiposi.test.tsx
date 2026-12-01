@@ -50,31 +50,38 @@ async function monta() {
 const bottone = (d: HTMLElement, gruppo: string, testo: string) =>
   [...d.querySelectorAll(`[aria-label="${gruppo}"] button`)].find((b) => b.textContent === testo) as HTMLButtonElement;
 
+const casella = (d: HTMLElement, etichetta: string) => d.querySelector(`button[aria-label="${etichetta}"]`) as HTMLButtonElement;
+
 describe('QuandoLavoraRiposi', () => {
-  it('legge accordo e riposi e li mostra giorno per giorno', async () => {
+  it('legge accordo e giorni liberi e li mostra nei blocchi', async () => {
     const d = await monta();
+    expect([...d.querySelectorAll('section[aria-label]')].map((x) => x.getAttribute('aria-label'))).toEqual(['Quando lavora', 'Giorno libero preferito', 'Accordo e validità']);
     expect(bottone(d, 'Lunedì: lavora', 'Mai').getAttribute('aria-pressed')).toBe('true');
     expect(bottone(d, 'Mercoledì: lavora', 'Solo in certe ore').getAttribute('aria-pressed')).toBe('true');
-    expect(bottone(d, 'Mercoledì: giorno libero', 'Preferito').getAttribute('aria-pressed')).toBe('true');
-    expect(bottone(d, 'Venerdì: giorno libero', 'Mai libero').getAttribute('aria-pressed')).toBe('true');
-    expect(d.textContent).toContain('non lavora');
-    expect(d.textContent).toContain('si lavora: il giorno libero si sceglie nei feriali');
-    expect(d.textContent).not.toContain('Giorno libero fisso');
+    expect(casella(d, 'Preferisce essere libera il mercoledì').getAttribute('aria-pressed')).toBe('true');
+    expect(casella(d, 'Non vuole mai essere libera il venerdì').getAttribute('aria-pressed')).toBe('true');
+    // martedì: preferito salvato, ma oggi non lavora: la casella è spenta e dice perché
+    expect(casella(d, 'Preferisce essere libera il martedì').disabled).toBe(true);
+    expect(casella(d, 'Preferisce essere libera il martedì').textContent).toContain('non lavora');
+    // sabato: si può scegliere come preferito, «mai libera» no
+    expect(casella(d, 'Preferisce essere libera il sabato').disabled).toBe(false);
+    expect(casella(d, 'Non vuole mai essere libera il sabato').disabled).toBe(true);
     const salva = [...d.querySelectorAll('button')].find((b) => b.textContent === 'Salva') as HTMLButtonElement;
-    expect(salva.disabled).toBe(true); // niente cambiato, anche con fasce in secondi e un riposo salvato sul martedì che non lavora
-    expect(d.textContent).not.toContain('modifiche non salvate');
+    expect(salva.disabled).toBe(true); // niente cambiato, anche con fasce in secondi
+    expect(d.textContent).not.toContain('da salvare');
   });
 
-  it('un solo Salva scrive giorni di lavoro e riposi', async () => {
+  it('un solo Salva scrive giorni di lavoro e giorni liberi, sabato compreso', async () => {
     const d = await monta();
     await act(async () => { bottone(d, 'Lunedì: lavora', 'Sempre').click(); });
-    await act(async () => { bottone(d, 'Lunedì: giorno libero', 'Preferito').click(); });
-    expect(d.textContent).toContain('modifiche non salvate');
+    await act(async () => { casella(d, 'Preferisce essere libera il sabato').click(); });
+    expect(d.textContent).toContain('da salvare');
+    expect(d.textContent).toContain('libero preferito');
     const salva = [...d.querySelectorAll('button')].find((b) => b.textContent === 'Salva') as HTMLButtonElement;
     await act(async () => { salva.click(); });
     await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
     const up = scritture.find((s) => s.tabella === 'employee_availability' && s.op === 'upsert');
     expect((up?.valore as { giorni: number[] }[])[0].giorni).toEqual([1, 3, 5, 6, 7]);
-    expect(riposiSalvati).toEqual([{ p: [1, 2, 3], m: [5] }]); // il martedì salvato resta
+    expect(riposiSalvati).toEqual([{ p: [2, 3, 6], m: [5] }]); // il martedì salvato resta, il sabato si aggiunge
   });
 });
