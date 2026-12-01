@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { cambiaBlocco, ferieDellaFotografia, fotografaSettimana, giorniBloccati, lunediBloccati, turniDellaFotografia } from './settimaneBloccate';
+import { cambiaBlocco, ferieDellaFotografia, fotografaSettimana, giorniBloccati, lunediBloccati, riposiDellaFotografia, turniDellaFotografia } from './settimaneBloccate';
 
 describe('settimane bloccate del piano del mese', () => {
   it('senza blocchi salvati: nessun giorno bloccato', () => {
@@ -57,5 +57,16 @@ describe('proposte di ferie nella fotografia (01/12/2026)', () => {
     ];
     expect(ferieDellaFotografia(v, '2026-11-30', '2026-12')).toEqual([{ employeeId: 'a', data: '2026-12-02', voce: 'F01', tipo: 'giornata', ore: 5 }]);
     expect(ferieDellaFotografia({}, '2026-11-30', '2026-12')).toEqual([]);
+  });
+});
+
+describe('riposi nella fotografia (01/12/2026)', () => {
+  it('tiene i riposi dei giorni del mese della settimana, senza doppioni', () => {
+    const v = [
+      { employee_id: 'b', data: '2026-12-03' }, { employee_id: 'a', data: '2026-12-01' },
+      { employee_id: 'a', data: '2026-12-01' }, { employee_id: 'c', data: '2026-11-30' }, { data: '2026-12-02' },
+    ];
+    expect(riposiDellaFotografia(v, '2026-11-30', '2026-12')).toEqual([{ employee_id: 'a', data: '2026-12-01' }, { employee_id: 'b', data: '2026-12-03' }]);
+    expect(riposiDellaFotografia(null, '2026-11-30', '2026-12')).toEqual([]);
   });
 });

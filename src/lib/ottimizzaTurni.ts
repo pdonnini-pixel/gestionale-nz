@@ -39,6 +39,15 @@ import {
 } from './turni';
 import { eFeriale, eLunediFisso, LAVORO_VIETATO_FERIALE_MINUTI, orariDelLunedi, TURNO_MAX_SPECIALI_ORE, TURNO_MAX_WEEKEND_ORE } from './lunediFisso';
 
+/**
+ * «Nel weekend lavorano tutti» (regola 8) vale anche nei festivi (Patrizio, 01/12/2026, Brugnato: il
+ * piano rifatto lasciava a casa due persone su quattro l'8 dicembre, Immacolata, come in un martedì
+ * qualsiasi). Nei negozi con i giorni caldi decidono i giorni caldi, che i festivi li hanno già.
+ */
+export function weekendOFestivo(data: string): boolean {
+  return giornoIso(data) >= 6 || eFestivo(data);
+}
+
 export interface RegoleNuove {
   /** giorno libero fisso di ognuno (1 = lunedi' ... 7 = domenica) */
   giornoLibero?: Map<string, number>;
@@ -205,7 +214,7 @@ export function sceltePerLaSettimana(args: {
   if (conFlag && aperti.some((g) => g.caldo)) {
     // dove i giorni caldi del negozio sono spenti resta «nel weekend lavorano tutti» (regola 8, tutti i
     // negozi): un evento nuovo aggiunge il suo giorno, non toglie sabato e domenica
-    out.giorniPieni = new Set(aperti.filter((g) => g.tutti || (!regole.giorniPieni && giornoIso(g.data) >= 6)).map((g) => g.data));
+    out.giorniPieni = new Set(aperti.filter((g) => g.tutti || (!regole.giorniPieni && weekendOFestivo(g.data))).map((g) => g.data));
     out.giorniStraordinari = new Set(aperti.filter((g) => g.straordinariCaldo).map((g) => g.data));
     out.straordinariWeekend = !args.simulazione && out.giorniStraordinari.size > 0;
     const ids = [args.responsabile, regole.caldiGuidaApreChiude ? args.vice : null].filter((x): x is string => !!x);
@@ -1131,7 +1140,7 @@ function prepara(
     q.vieta = giorni.map((g) => (i >= 0 && !g.chiuso && !g.chiusura && eFeriale(g) ? i * SLOT_MINUTI : -1));
   }
   // sabato, domenica, festivi e giorni di evento: lavorano tutti, la responsabile fa il suo orario
-  q.pieno = giorni.map((g) => (nuove.giorniPieni ? nuove.giorniPieni.has(g.data) : giornoIso(g.data) >= 6));
+  q.pieno = giorni.map((g) => (nuove.giorniPieni ? nuove.giorniPieni.has(g.data) : weekendOFestivo(g.data)));
   q.straordCaldo = giorni.map((g, d) => (nuove.giorniStraordinari ? nuove.giorniStraordinari.has(g.data) : q.pieno[d]));
   q.lunDue = giorni.map((g) => !!g.lunediDue && !g.chiuso);
   q.tettoP = giorni.map((g) => (!g.chiuso && g.tettoPersone ? g.tettoPersone : 0));
@@ -1488,7 +1497,7 @@ export function derogheSettimana(args: {
     }
     // giorni caldi: una fra responsabile e vice fa l'apertura e resta le sue ore; con la regola
     // «una apre, l'altra chiude» l'altra arriva alla chiusura (Patrizio, 11 e 12/11/2026)
-    const pieno = regole.giorniPieni ? giornoPieno(g) : iso >= 6;
+    const pieno = regole.giorniPieni ? giornoPieno(g) : weekendOFestivo(g.data);
     const conGuida = regole.giorniPieni && (g.guida ?? pieno);
     const guide = [args.guida?.responsabile, regole.caldiGuidaApreChiude ? args.guida?.vice : null]
       .map((id) => (id ? args.persone.find((p) => p.id === id) : undefined))
