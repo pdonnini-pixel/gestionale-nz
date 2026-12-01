@@ -163,7 +163,7 @@ export default function FeriePermessiNegozio({ companyId, outletId, nomeNegozio,
     <div className="space-y-4">
       {!salvata && (
         <p className="text-sm text-amber-900 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
-          Questa scheda non è ancora stata salvata per {nomeNegozio}: le richieste funzionano come sempre. Qui sotto c’è una proposta; vale solo dopo «Salva ferie e permessi».
+          Questa scheda non è ancora stata salvata per {nomeNegozio}: le richieste funzionano come sempre. Qui sotto c’è una proposta; vale solo dopo «Salva».
         </p>
       )}
       <div className="grid gap-5 lg:grid-cols-2">
@@ -272,7 +272,7 @@ export default function FeriePermessiNegozio({ companyId, outletId, nomeNegozio,
       {puoScrivere && (
         <div className="flex justify-end">
           <button type="button" onClick={salva} disabled={salvo || (!cambiata && salvata) || bloccanti.length > 0}
-            className="inline-flex items-center gap-1.5 min-h-[44px] px-4 rounded-lg bg-blue-600 text-white font-semibold hover:bg-blue-700 disabled:opacity-50"><Save size={16} /> {salvo ? 'Salvo…' : 'Salva ferie e permessi'}</button>
+            className="inline-flex items-center gap-1.5 min-h-[44px] px-4 rounded-lg bg-blue-600 text-white font-semibold hover:bg-blue-700 disabled:opacity-50"><Save size={16} /> {salvo ? 'Salvo…' : 'Salva'}</button>
         </div>
       )}
     </div>

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { eIndirizzoTurni, indirizzoTurni, sottoDaIndirizzo, INDIRIZZI_TURNI, type SottoTurni } from './indirizziTurni';
+import { eIndirizzoTurni, indirizzoTurni, parolaAttuale, sottoDaIndirizzo, INDIRIZZI_TURNI, type SottoTurni } from './indirizziTurni';
 
 describe('indirizzi dei Turni', () => {
   it('ogni pulsante ha un indirizzo diverso e si torna indietro', () => {
@@ -12,14 +12,23 @@ describe('indirizzi dei Turni', () => {
     }
   });
   it('nomi in chiaro', () => {
-    expect(indirizzoTurni('orari')).toBe('/dipendenti/turni/regole');
+    expect(indirizzoTurni('calendario')).toBe('/dipendenti/turni/orari');
+    expect(indirizzoTurni('regole')).toBe('/dipendenti/turni/regole');
+    expect(indirizzoTurni('ferie')).toBe('/dipendenti/turni/ferie');
     expect(indirizzoTurni('piano')).toBe('/dipendenti/turni/settimana');
     expect(indirizzoTurni('persone')).toBe('/dipendenti/turni/persone');
   });
   it('parola sconosciuta o assente', () => {
     expect(sottoDaIndirizzo(undefined)).toBeNull();
     expect(sottoDaIndirizzo('pippo')).toBeNull();
-    expect(sottoDaIndirizzo('Regole')).toBe('orari');
+    expect(sottoDaIndirizzo('Regole')).toBe('regole');
+  });
+  it('gli indirizzi di prima portano all impostazione nuova', () => {
+    expect(sottoDaIndirizzo('eventi')).toBe('calendario');
+    expect(sottoDaIndirizzo('traffico')).toBe('fabbisogno');
+    expect(sottoDaIndirizzo('trasferte')).toBe('servizi');
+    expect(parolaAttuale('eventi')).toBe(false);
+    expect(parolaAttuale('orari')).toBe(true);
   });
   it('riconosce i percorsi dei Turni', () => {
     expect(eIndirizzoTurni('/dipendenti/turni')).toBe(true);

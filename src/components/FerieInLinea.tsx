@@ -52,7 +52,7 @@ export default function FerieInLinea(props: {
         <div>
           <h3 className="flex items-center gap-2 text-sm font-semibold text-slate-900"><CalendarClock size={16} className="text-violet-600" /> Ferie proposte</h3>
           <p className="text-xs text-slate-600 mt-0.5 max-w-3xl">
-            Il sistema propone solo ferie, mai permessi, e solo nei negozi che hanno scritto la bassa stagione («Regole e orari», scheda 8): lì smaltisce il residuo e il maturato nei giorni più tranquilli di bassa stagione, mai nei giorni caldi né negli eventi. Finché la bassa stagione non è scritta valgono solo le ferie chieste dalle persone.
+            Il sistema propone solo ferie, mai permessi, e solo nei negozi che hanno scritto la bassa stagione («Ferie del negozio», alta e bassa stagione): lì smaltisce il residuo e il maturato nei giorni più tranquilli di bassa stagione, mai nei giorni caldi né negli eventi. Finché la bassa stagione non è scritta valgono solo le ferie chieste dalle persone.
             Le proposte non valgono finché non le approvi: puoi anche spostarle o toglierle, e i turni si ricalcolano.
           </p>
         </div>
