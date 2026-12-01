@@ -127,6 +127,10 @@ a chi deve imparare. I passi vanno anche nel contesto dell'assistente (`buildPag
   più l'accesso e la password dimenticata. Lo scenario usa tre opzioni dello script: `phone: true`
   (schermo da telefono, PDF con schermata a sinistra e passi a destra), `db: true` (backend finto
   con filtri PostgREST, scritture che restano in memoria, RPC, Edge Function e Storage dello
-  scenario) e `now` (data fissa nel browser, così «oggi» e il calendario non cambiano). Le foto degli
-  scontrini sono disegnate dallo script. In sandbox il browser è in
+  scenario) e `now` (data fissa nel browser, così «oggi» e il calendario non cambiano). Le foto
+  caricate nella pagina finta sono tre foto vere mandate da Patrizio, con i dati sensibili già
+  sfocati (`esempio_chiusura.jpg`, `esempio_spesa.jpg`, `esempio_versamento.jpg` nella cartella
+  della guida): lo script non le tocca. `esempio_chiusura.jpg` è anche l'esempio che la pagina
+  Chiusura cassa apre con «Guarda un esempio»; se la si cambia, vanno riviste le zone dei riquadri 5
+  e 6 nello scenario (`rect`, in frazioni della foto). In sandbox il browser è in
   `/opt/pw-browsers/chromium-1243/chrome-linux64/chrome` (la cartella cambia con la versione).

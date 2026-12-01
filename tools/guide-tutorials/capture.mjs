@@ -250,7 +250,13 @@ async function annotate(page, marks) {
           .sort((a, b) => a.textContent.length - b.textContent.length)[0]
       if (!el) throw new Error(`Elemento non trovato per il riquadro ${m.n}: «${m.text ?? m.css}»`)
       for (let i = 0; i < (m.up ?? 0); i++) el = el.parentElement
-      const r = el.getBoundingClientRect()
+      let r = el.getBoundingClientRect()
+      // `rect`: una parte dell'elemento (frazioni x0, y0, x1, y1), per esempio una zona di un'immagine.
+      if (m.rect) {
+        const [x0, y0, x1, y1] = m.rect
+        const left = r.left + x0 * r.width, top = r.top + y0 * r.height, right = r.left + x1 * r.width, bottom = r.top + y1 * r.height
+        r = { left, top, right, bottom, width: right - left, height: bottom - top }
+      }
       // Colonna intera di una tabella (es. «Quadra»): dall'intestazione all'ultima riga.
       const bottom = m.fullColumn ? el.closest('table').getBoundingClientRect().bottom : r.bottom
       const pad = 6
@@ -376,27 +382,21 @@ const SCENARIOS = {
     // punto vendita assegnato: vede solo Chiusura cassa e Profilo.
     phone: true,
     db: true,
-    now: '2026-11-27T20:15:00+01:00',
+    now: '2026-11-04T20:15:00+01:00',
     tables() {
       const OID = '33333333-3333-3333-3333-333333333333'
       const ch = (id, label, kind, sort, tid = null) => ({
         id, outlet_id: OID, company_id: CID, label, kind, bank_account_id: null, terminal_code: null,
         pos_terminal_id: tid, bank_tolerance_pct: 3, counts_in_total: kind !== 'fattura', sort_order: sort, is_active: true,
       })
-      // Novembre 2026: giorni confermati, un giorno di negozio chiuso, uno in bozza e uno mancante.
-      const chiusure = []
-      for (let d = 1; d <= 26; d++) {
-        if (d === 19) continue // mancante: resta rosso nel calendario
-        const date = `2026-11-${String(d).padStart(2, '0')}`
-        const chiuso = d === 10
-        chiusure.push({
-          id: `c-${date}`, company_id: CID, outlet_id: OID, closing_date: date,
-          status: d === 25 ? 'bozza' : 'confermata', is_closed_day: chiuso,
-          total_receipts: chiuso ? 0 : 900 + d * 13, invoices_total: 0, cash_deposit: 0,
-          cash_float_declared: 200, cash_pending_declared: d === 26 ? 450 : 300,
-          closed_by_name: 'Commessa Esempio', notes: null, reopen_reason: null,
-        })
-      }
+      // Novembre 2026 (le foto d'esempio sono del 4): l'1 negozio chiuso, il 2
+      // mancante, il 3 confermato; il 4 diventa bozza alla prima foto.
+      const chiusura = (d, extra) => ({
+        id: `c-2026-11-0${d}`, company_id: CID, outlet_id: OID, closing_date: `2026-11-0${d}`, status: 'confermata',
+        is_closed_day: false, total_receipts: 0, invoices_total: 0, cash_deposit: 0, cash_float_declared: 200,
+        cash_pending_declared: 0, closed_by_name: 'Commessa Esempio', notes: null, reopen_reason: null, ...extra,
+      })
+      const chiusure = [chiusura(1, { is_closed_day: true }), chiusura(3, { total_receipts: 1480.3, cash_pending_declared: 1900 })]
       return {
         ...baseTables(),
         user_profiles: [{ id: UID, company_id: CID, role: 'operatore_cassa', first_name: 'Negozio', last_name: 'Esempio', email: 'negozio@esempio.it', is_active: true }],
@@ -404,9 +404,8 @@ const SCENARIOS = {
         user_outlet_access: [{ id: 'uoa1', user_id: UID, outlet_id: OID, company_id: CID, can_write: true }],
         outlet_payment_channels: [
           ch('ch1', 'Contanti', 'contanti', 1),
-          ch('ch2', 'POS Banca Uno', 'pos', 2, '10000001'),
-          ch('ch3', 'POS Banca Uno Amex', 'pos_amex', 3, '10000002'),
-          ch('ch4', 'POS Banca Due', 'pos', 4, '20000001'),
+          ch('ch2', 'POS Bancomat', 'pos', 2),
+          ch('ch3', 'POS Nexi', 'pos', 3),
           ch('ch5', 'Pay by link', 'paybylink', 5),
           ch('ch6', 'Bonifico', 'bonifico', 6),
           ch('ch7', 'Fatture', 'fattura', 7),
@@ -435,35 +434,28 @@ const SCENARIOS = {
         const a = t.outlet_daily_closing_attachments.find((x) => x.id === attachment_id)
         const extracted = a?.target === 'totale'
           ? {
-              amount: 1250, fiscal_total: 1250, cash: 380, electronic: 870, cancellations_total: 0,
+              amount: 1602.05, fiscal_total: 1602.05, cash: 480.7, electronic: 1121.35, cancellations_total: 0,
               pos_closures: [
-                { terminal_id: '10000001', acquirer: 'Banca Uno', amount: 620, status: 'chiusura' },
-                { terminal_id: '10000002', acquirer: 'American Express', amount: 90, status: 'chiusura' },
-                { terminal_id: '20000001', acquirer: 'Banca Due', amount: 160, status: 'chiusura' },
+                { acquirer: 'Bancomat', amount: 645.9, status: 'chiusura' },
+                { acquirer: 'Nexi', amount: 475.45, status: 'chiusura' },
               ],
             }
           : a?.target === 'spesa'
-            ? { amount: 12.5, merchant: 'Cartoleria Esempio', description: 'Cancelleria' }
-            : { amount: 500, bank: 'Banca Uno' }
+            ? { amount: 11.45, description: 'Cancelleria' }
+            : { amount: 2190, bank: 'MPS' }
         if (a) Object.assign(a, { extraction_status: 'letta', extracted })
         return { data: { status: 'letta', extracted } }
       },
     },
-    // Foto finte (scontrini disegnati al momento, nessun documento vero).
-    async fixture(dir, browser) {
-      const p = await browser.newPage({ viewport: { width: 520, height: 700 } })
-      const slip = (righe) => `<div style="background:#fff;padding:14px 16px;font:15px/1.5 monospace;box-shadow:0 2px 8px #0003;width:200px">${righe.map((r) => `<div>${r}</div>`).join('')}</div>`
-      const foto = async (file, html) => {
-        await p.setContent(`<body style="margin:0;background:#8a7a6a;display:flex;gap:14px;padding:24px;align-items:flex-start">${html}</body>`)
-        await p.screenshot({ path: join(dir, file), type: 'jpeg', quality: 85 })
-        return join(dir, file)
+    // Foto d'esempio (vere, con i dati sensibili già sfocati): sono anche le
+    // immagini caricate nella pagina finta. esempio_chiusura.jpg è l'esempio che
+    // la pagina mostra con «Guarda un esempio». Lo script non le modifica.
+    fixture() {
+      return {
+        totale: join(OUT, 'esempio_chiusura.jpg'),
+        spesa: join(OUT, 'esempio_spesa.jpg'),
+        versamento: join(OUT, 'esempio_versamento.jpg'),
       }
-      const totale = await foto('chiusura.jpg', slip(['NEGOZIO ESEMPIO', 'CHIUSURA GIORNALIERA', '27/11/2026 20:05', '----------------', 'CONTANTI 380,00', 'ELETTRONICO 870,00', '----------------', '<b>TOTALE 1.250,00</b>'])
-        + `<div style="display:flex;flex-direction:column;gap:14px">${slip(['BANCA UNO', 'TML 10000001', 'CHIUSURA', 'TOT 620,00'])}${slip(['AMERICAN EXPRESS', 'TML 10000002', 'TOT 90,00'])}${slip(['BANCA DUE', 'TML 20000001', 'TOT 160,00'])}</div>`)
-      const spesa = await foto('spesa.jpg', slip(['CARTOLERIA ESEMPIO', '27/11/2026', 'CANCELLERIA', '<b>TOTALE 12,50</b>']))
-      const versamento = await foto('versamento.jpg', slip(['BANCA UNO', 'VERSAMENTO CONTANTI', '27/11/2026', '<b>IMPORTO 500,00</b>']))
-      await p.close()
-      return { totale, spesa, versamento }
     },
     async run(page, shot, foto, { loggedOutPage }) {
       const GIORNO = 'div.justify-between.rounded-xl.px-2' // la riga con il giorno e le frecce
@@ -473,104 +465,97 @@ const SCENARIOS = {
         await chooser.setFiles(file)
         await page.waitForTimeout(2000)
       }
-      // L'account di negozio apre il gestionale e finisce da solo su Chiusura cassa.
+      // Pagine fuori dal gestionale (mail di accesso, login): senza il nome dell'azienda,
+      // perché la guida è la stessa per tutte.
+      const acc = await loggedOutPage()
+      const neutra = () => acc.evaluate(() => {
+        document.querySelector('div.h-7')?.remove()
+        const h1 = document.querySelector('h1')
+        if (h1?.textContent?.startsWith('Gestionale')) {
+          h1.textContent = 'Gestionale'
+          h1.previousElementSibling.querySelector('span').textContent = 'G'
+        }
+        document.querySelector('p.text-xs.mt-6')?.remove()
+      })
+      // 1. Primo accesso: il link della mail porta a /reset-password (invito).
+      await acc.goto(BASE + '/reset-password?token_hash=finto&type=invite')
+      await acc.waitForTimeout(1500)
+      await acc.locator('button', { hasText: 'Continua' }).click()
+      await acc.waitForTimeout(1200)
+      await neutra()
+      await acc.locator('input').nth(0).fill('Esempio2026!')
+      await acc.locator('input').nth(1).fill('Esempio2026!')
+      await shot('1_password.png', [{ n: 1, css: 'form', side: 'corner' }], { navigated: false, on: acc })
+      await acc.locator('button', { hasText: 'Salva la password' }).click()
+      await acc.waitForTimeout(1200)
+      await neutra()
+      // L'indirizzo vero è quello del sito dell'azienda: qui uno finto.
+      await acc.evaluate(() => { const a = document.querySelector('a.break-all'); if (a) a.textContent = 'gestionale.esempio.it' })
+      await shot('2_salvata.png', [{ n: 2, css: 'div.text-center.space-y-3', side: 'corner' }], { navigated: false, on: acc })
+      // 2. Le volte dopo: login.
+      await acc.evaluate(() => localStorage.clear())
+      await acc.goto(BASE + '/login')
+      await acc.waitForTimeout(2000)
+      await neutra()
+      await acc.locator('input[type=email]').fill('negozio@esempio.it')
+      await acc.locator('input[type=password]').fill('password')
+      await shot('3_accesso.png', [
+        { n: 3, css: 'form', side: 'corner' },
+        { n: 4, text: 'Password dimenticata', sel: 'button', side: 'cornerleft' },
+      ], { navigated: false, on: acc })
+
+      // 3. Come fare la foto: l'esempio che apre la pagina vera.
       await page.goto(BASE + '/')
-      await shot('1_apri.png', [
-        { n: 1, css: GIORNO, side: 'corner' },
-        { n: 2, text: 'Negozio chiuso', sel: 'label', side: 'corner' },
-      ])
-      await scrollTo(page, 'h2', '1. Incassi del giorno', 'start')
-      await shot('2_foto.png', [{ n: 3, text: 'Foto', sel: 'button', side: 'corner' }], { navigated: false })
+      await page.waitForTimeout(2500)
+      await page.locator('button', { hasText: 'Guarda un esempio' }).click()
+      await page.waitForTimeout(800)
+      const IMG = 'img[src$="esempio_chiusura.jpg"]'
+      await shot('4_foto.png', [
+        // Zone della foto (1200×1600): totali dello scontrino di chiusura, chiusura POS.
+        { n: 5, css: IMG, rect: [330 / 1200, 700 / 1600, 735 / 1200, 945 / 1600], side: 'cornerleft' },
+        { n: 6, css: IMG, rect: [745 / 1200, 555 / 1600, 1060 / 1200, 1060 / 1600], side: 'corner' },
+        { n: 7, text: 'Scontrino di chiusura e chiusure', sel: 'p', side: 'corner' },
+      ], { navigated: false })
+      await page.keyboard.press('Escape')
+      await page.waitForTimeout(400)
 
+      // 4. Cosa fa da solo il gestionale: la foto letta riempie i campi.
       await scatta(sezione('1. Incassi del giorno').locator('button', { hasText: 'Foto' }).first(), foto.totale)
-      await scrollTo(page, 'h2', '1. Incassi del giorno', 'start')
-      await shot('3_totale.png', [
-        { n: 4, text: 'Totale corrispettivi', sel: 'div', side: 'corner' },
-        { n: 5, text: '+ Fatture', sel: 'div', side: 'corner' },
-        { n: 6, text: '= Totale incassato', sel: 'div', side: 'corner' },
-      ], { navigated: false })
-      // La riga «Somma mezzi di pagamento» appena sopra i pulsanti in basso.
-      await scrollTo(page, 'span', 'Somma mezzi di pagamento', 'end')
-      await page.evaluate(() => { const el = [...document.querySelectorAll('span')].find((e) => e.textContent.startsWith('Somma mezzi')); let s = el.parentElement; while (s && s.scrollHeight <= s.clientHeight) s = s.parentElement; (s ?? document.scrollingElement).scrollBy(0, 150) })
-      await page.waitForTimeout(300)
-      await shot('4_mezzi.png', [
-        { n: 7, text: 'Contanti', sel: 'div', side: 'corner' },
-        { n: 8, text: 'Somma mezzi di pagamento', sel: 'div', side: 'corner' },
+      await scrollTo(page, 'p', 'Una sola foto', 'start')
+      await shot('5_dalla_foto.png', [
+        { n: 8, text: 'Totale corrispettivi', sel: 'div', side: 'corner' },
+        { n: 9, text: '= Totale incassato', sel: 'div', side: 'corner' },
       ], { navigated: false })
 
+      // 5. Cosa scrivi tu: spesa con la foto, ricevuta del versamento.
       await sezione('2. Spese cassa').locator('button', { hasText: 'Spesa cassa' }).click()
       await page.waitForTimeout(800)
       await scatta(sezione('2. Spese cassa').locator('button', { hasText: 'Foto' }).first(), foto.spesa)
-      await scrollTo(page, 'h2', '2. Spese cassa', 'start')
-      await shot('5_spese.png', [
-        { n: 9, css: 'section div.grid.grid-cols-2', side: 'corner' },
-        { n: 10, css: 'section div.p-3.space-y-2', side: 'corner' },
-      ], { navigated: false })
-
       await scatta(sezione('3. Versamento').locator('button', { hasText: 'Foto' }).first(), foto.versamento)
-      await scrollTo(page, 'h2', '3. Versamento', 'start')
-      await shot('6_versamento.png', [
+      await scrollTo(page, 'h2', '2. Spese cassa', 'start')
+      await shot('6_scrivi.png', [
+        { n: 10, css: 'section div.grid.grid-cols-2', side: 'corner' },
         { n: 11, css: 'section:nth-of-type(3) > div', index: 1, side: 'corner' },
-        { n: 12, text: 'Ho un altro cedolino', sel: 'button', side: 'corner' },
       ], { navigated: false })
 
+      // 6. I controlli: contanti contati 19,25 € meno di quelli attesi (379,25).
       await sezione('4. Fondo cassa').locator('input').last().fill('200,00')
-      await sezione('5. Contanti ancora da versare').locator('input').first().fill('317,50')
+      await sezione('5. Contanti ancora da versare').locator('input').first().fill('160,00')
       await page.locator('body').click({ position: { x: 5, y: 5 } })
       await scrollTo(page, 'h2', '4. Fondo cassa', 'start')
-      await shot('7_fondo.png', [
-        { n: 13, text: 'Fondo cassa contato stasera', sel: 'div', side: 'corner' },
-        { n: 14, text: 'Gli incassi in contanti', sel: 'div', side: 'corner' },
-        { n: 15, text: 'Oggi in cassa non c', sel: 'label', side: 'corner' },
+      await shot('7_controlli.png', [
+        { n: 12, text: 'Fondo cassa contato stasera', sel: 'div', side: 'corner' },
+        { n: 13, text: 'Contante atteso in cassa', sel: 'div', up: 1, side: 'corner' },
       ], { navigated: false })
-      await scrollTo(page, 'span', 'Contante atteso in cassa', 'center')
-      await shot('8_quadra.png', [{ n: 16, text: 'Contante atteso in cassa', sel: 'div', up: 1, side: 'corner' }], { navigated: false })
 
+      // 7. Conferma, bozza, calendario.
       await page.locator('input[placeholder="Nome"]').fill('Commessa Esempio')
       await scrollTo(page, 'label', 'Chi ha fatto la chiusura', 'start')
-      await shot('9_conferma.png', [
-        { n: 17, text: 'Chi ha fatto la chiusura', sel: 'div', side: 'corner' },
-        { n: 18, text: 'Note', sel: 'div', side: 'corner' },
-        { n: 19, text: 'Salva bozza', sel: 'button', side: 'corner' },
-        { n: 20, text: 'Conferma chiusura', sel: 'button', side: 'corner' },
+      await shot('8_conferma.png', [
+        { n: 14, text: 'Conferma chiusura', sel: 'button', side: 'corner' },
+        { n: 15, text: 'Salva bozza', sel: 'button', side: 'corner' },
+        { n: 16, text: 'Novembre 2026', sel: 'section', side: 'corner' },
       ], { navigated: false })
-
-      await page.locator('button', { hasText: 'Conferma chiusura' }).click()
-      await page.waitForTimeout(1500)
-      await scrollTo(page, 'h1', 'Chiusura cassa', 'start')
-      await shot('10_confermata.png', [
-        { n: 21, css: GIORNO, side: 'corner' },
-        { n: 22, text: 'Chiedi riapertura', sel: 'button', side: 'corner' },
-      ], { navigated: false })
-      await scrollTo(page, 'h2', 'Novembre 2026', 'start')
-      await shot('11_calendario.png', [{ n: 23, text: 'Novembre 2026', sel: 'section', side: 'corner' }], { navigated: false })
-
-      // Come si entra: pagina di accesso, senza i dati dell'azienda (la guida è uguale per tutte).
-      const login = await loggedOutPage()
-      const neutra = () => login.evaluate(() => {
-        document.querySelector('div[title^="Login per il tenant"]')?.remove()
-        const h1 = document.querySelector('h1'); if (h1) h1.textContent = 'Gestionale'
-        if (h1) h1.previousElementSibling.querySelector('span').textContent = 'G'
-        document.querySelector('p.text-xs.mt-6')?.remove()
-      })
-      await login.goto(BASE + '/login')
-      await login.waitForTimeout(2000)
-      await neutra()
-      await login.locator('input[type=email]').fill('negozio@esempio.it')
-      await login.locator('input[type=password]').fill('password')
-      await shot('12_accesso.png', [
-        { n: 24, css: 'form > div', index: 0, side: 'corner' },
-        { n: 25, css: 'input[type=password]', up: 1, side: 'corner' },
-        { n: 26, text: 'Accedi', sel: 'button', side: 'bottom' },
-        { n: 27, text: 'Password dimenticata', sel: 'button', side: 'cornerleft' },
-      ], { navigated: false, on: login })
-      await login.locator('button', { hasText: 'Password dimenticata' }).click()
-      await login.waitForTimeout(500)
-      await login.locator('input[type=email]').fill('negozio@esempio.it')
-      await shot('13_password.png', [
-        { n: 28, css: 'form > div', index: 1, side: 'corner' },
-        { n: 29, text: 'Invia link di reset', sel: 'button', side: 'corner' },
-      ], { navigated: false, on: login })
     },
   },
 }
