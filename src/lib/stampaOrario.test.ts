@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
+  pezziTurno,
   chiApre,
   chiChiude,
   cognomiPerStampa,
@@ -237,5 +238,26 @@ describe('creaPdfOrario', () => {
       }, { ruolo: 'vice', oreSettimana: null, assenze: { '2026-11-25': 'ferie' } }),
     ];
     controlla(orario(persone, giorni), 1);
+  });
+});
+
+describe('pezziTurno: straordinario distinto dall\'orario (01/12/2026)', () => {
+  it('lo straordinario sta in fondo al turno', () => {
+    expect(pezziTurno({ inizio: '10:00', fine: '20:00', pausaMinuti: 30, oreStraordinario: 1.5 })).toEqual({
+      normale: { inizio: '10:00', fine: '18:30' }, straordinario: { inizio: '18:30', fine: '20:00' },
+    });
+  });
+  it('senza straordinario resta tutto normale', () => {
+    expect(pezziTurno({ inizio: '9:00', fine: '13:00', pausaMinuti: 0 })).toEqual({
+      normale: { inizio: '09:00', fine: '13:00' }, straordinario: null,
+    });
+  });
+  it('turno tutto di straordinario', () => {
+    expect(pezziTurno({ inizio: '18:00', fine: '20:00', pausaMinuti: 0, oreStraordinario: 2 })).toEqual({
+      normale: null, straordinario: { inizio: '18:00', fine: '20:00' },
+    });
+  });
+  it('mezz\'ora di straordinario', () => {
+    expect(pezziTurno({ inizio: '10:00', fine: '19:30', pausaMinuti: 30, oreStraordinario: 0.5 }).straordinario).toEqual({ inizio: '19:00', fine: '19:30' });
   });
 });
