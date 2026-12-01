@@ -1,21 +1,25 @@
-// «Quando lavora e riposi» (Patrizio, 01/12/2026: «un solo riquadro»): una riga per giorno con
-// quando la persona lavora e com'è il suo riposo, poi festivi e giorni speciali, l'accordo con
-// le date, il controllo delle ore di contratto e il giorno libero fisso. Un solo «Salva».
-// Sostituisce i tre riquadri di prima della scheda dipendente («Disponibilita' per i turni»,
-// «Giorni di riposo» e il vecchio giorno libero fisso, tolto il 01/12/2026: il giorno libero si chiede come preferenza); lo stesso riquadro sta, persona per persona,
-// in Turni → «Persone e riposi». I dati non cambiano posto: accordi in employee_availability
-// (li cambia solo chi e' HR), riposi in employee_riposi (chi tiene l'organico).
+// «Quando lavora e giorni liberi» (Patrizio, 01/12/2026: «un solo riquadro», poi «dentro non si
+// capisce una sega» e «se clicco su preferito non mi fa scegliere il giorno»): tre blocchi colorati.
+//  1. Quando lavora (verde): una riga per giorno, festivi e giorni speciali. Lo cambia solo chi e' HR.
+//  2. Giorno libero preferito (nero): caselle da lunedi' a domenica per il giorno che la persona
+//     chiede libero (anche sabato e domenica, migration 506: il piano non propone mai riposi nel
+//     weekend, la preferenza la vede chi fa i turni) e caselle «mai libera» nei feriali.
+//  3. Accordo e validita' (blu), con il controllo delle ore di contratto.
+// Un solo «Salva»; accanto si legge cosa si sta per salvare. Lo stesso riquadro sta, persona per
+// persona, in Turni → «Persone». I dati non cambiano posto: accordi in employee_availability (li
+// cambia solo chi e' HR), giorni liberi in employee_riposi (chi tiene l'organico).
 
 import { useEffect, useMemo, useState } from 'react';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { supabase } from '../lib/supabase';
 import { useToast } from './Toast';
+import Blocco from './ui/Blocco';
 import { minuti, regoleDaRiga, REGOLE_DEFAULT, NOMI_GIORNO_BREVI, type RegoleTurni } from '../lib/turni';
 import { orePossibiliSettimana, testoAccordo, type Accordo, type FasciaOraria } from '../lib/accordiOrario';
 import { caricaGiorniLiberi, caricaRiposi, impostaGiornoLibero, salvaRiposi, type GiornoLibero } from '../lib/regoleNuoveDb';
 import {
-  accordoDa, accordoVuoto, chiaveAccordo, eFerialeRiposo, stessiRiposi, erroreRighe, GIORNI_SETTIMANA, NOMI_GIORNI, righeDa, riposiDa,
-  type Lavora, type Riposo, type RigaGiorno, type Righe,
+  accordoDa, accordoVuoto, chiaveAccordo, eFeriale, erroreRighe, GIORNI_SETTIMANA, NOMI_BREVI, NOMI_GIORNI, righeDa, stessiRiposi, testoRiposi,
+  toccaMai, toccaPreferito, type Lavora, type Liberi, type RigaGiorno, type Righe,
 } from '../lib/quandoLavora';
 
 type Props = {
@@ -23,25 +27,25 @@ type Props = {
   employeeId: string;
   outletId: string | null;
   oreSettimanali: number | null;
-  /** chi tiene l'organico: puo' cambiare i riposi (gli accordi solo chi e' HR) */
+  /** chi tiene l'organico: puo' cambiare i giorni liberi (gli accordi solo chi e' HR) */
   puoRiposi: boolean;
-  /** dopo un salvataggio (per aggiornare il riassunto dell'elenco in «Persone e riposi») */
+  /** dopo un salvataggio (per aggiornare il riassunto dell'elenco in «Persone») */
   onSalvato?: () => void;
 };
 
 const db = supabase as unknown as SupabaseClient;
 const fmt = (n: number) => n.toLocaleString('it-IT', { maximumFractionDigits: 1 });
-type Salvato = { accordo: Accordo | null; preferiti: number[]; mai: number[] };
+type Salvato = { accordo: Accordo | null } & Liberi;
 type GL = { disponibile: boolean; giorno: GiornoLibero | null };
 
 function Seg<T extends string>({ valore, scelte, onScegli, disabled, etichetta }: {
-  valore: T; scelte: { v: T; t: string; colore: string }[]; onScegli: (v: T) => void; disabled: boolean; etichetta: string;
+  valore: T; scelte: { v: T; t: string }[]; onScegli: (v: T) => void; disabled: boolean; etichetta: string;
 }) {
   return (
-    <div className="inline-flex rounded-lg border border-slate-300 overflow-hidden text-xs" role="group" aria-label={etichetta}>
+    <div className="inline-flex rounded-lg border border-slate-400 overflow-hidden text-xs" role="group" aria-label={etichetta}>
       {scelte.map((s) => (
         <button key={s.v} type="button" disabled={disabled} aria-pressed={valore === s.v} onClick={() => valore !== s.v && onScegli(s.v)}
-          className={`px-2.5 py-1 border-l first:border-l-0 border-slate-300 disabled:cursor-not-allowed ${valore === s.v ? s.colore : 'bg-white text-slate-500 hover:bg-slate-50'}`}>
+          className={`px-3 py-1.5 border-l first:border-l-0 border-slate-400 disabled:cursor-not-allowed ${valore === s.v ? 'bg-emerald-600 text-white font-semibold' : 'bg-white text-slate-600 hover:bg-slate-50'}`}>
           {s.t}
         </button>
       ))}
@@ -49,22 +53,32 @@ function Seg<T extends string>({ valore, scelte, onScegli, disabled, etichetta }
   );
 }
 
-const SCELTE_LAVORA: { v: Lavora; t: string; colore: string }[] = [
-  { v: 'sempre', t: 'Sempre', colore: 'bg-emerald-50 text-emerald-800 font-semibold' },
-  { v: 'fascia', t: 'Solo in certe ore', colore: 'bg-emerald-50 text-emerald-800 font-semibold' },
-  { v: 'mai', t: 'Mai', colore: 'bg-slate-100 text-slate-900 font-semibold' },
+const SCELTE_LAVORA: { v: Lavora; t: string }[] = [
+  { v: 'sempre', t: 'Sempre' },
+  { v: 'fascia', t: 'Solo in certe ore' },
+  { v: 'mai', t: 'Mai' },
 ];
-const SCELTE_RIPOSO: { v: Riposo; t: string; colore: string }[] = [
-  { v: 'preferito', t: 'Preferito', colore: 'bg-slate-900 text-white font-semibold' },
-  { v: 'mai', t: 'Mai libero', colore: 'bg-pink-100 text-pink-800 font-semibold' },
-  { v: 'piano', t: 'Lo decide l’azienda', colore: 'bg-slate-100 text-slate-900 font-semibold' },
-];
+
+/** Casella di un giorno: accesa (preferito, nera; mai libera, rosa), spenta, o non scegliibile con il motivo sotto. */
+function Casella({ g, acceso, tipo, disabled, motivo, onClick, etichetta }: {
+  g: number; acceso: boolean; tipo: 'preferito' | 'mai'; disabled: boolean; motivo?: string; onClick: () => void; etichetta: string;
+}) {
+  const colore = acceso ? (tipo === 'preferito' ? 'bg-slate-900 border-slate-900 text-white' : 'bg-pink-700 border-pink-700 text-white') : 'bg-white border-slate-300 text-slate-700 hover:border-slate-500';
+  return (
+    <button type="button" aria-pressed={acceso} aria-label={etichetta} disabled={disabled} onClick={onClick}
+      className={`w-[76px] h-[54px] rounded-xl border-2 flex flex-col items-center justify-center text-sm font-semibold disabled:cursor-not-allowed ${colore} ${disabled && !acceso ? 'opacity-40' : ''} ${g >= 6 && tipo === 'preferito' && !acceso ? 'border-dashed' : ''}`}>
+      {NOMI_BREVI[g]}
+      <span className={`text-[10px] font-medium ${acceso ? 'opacity-80' : 'text-slate-500'}`}>{acceso ? (tipo === 'preferito' ? 'preferito' : 'mai libera') : (motivo ?? ' ')}</span>
+    </button>
+  );
+}
 
 export default function QuandoLavoraRiposi({ companyId, employeeId, outletId, oreSettimanali, puoRiposi, onSalvato }: Props) {
   const { toast } = useToast();
   const [letto, setLetto] = useState<'no' | 'si' | 'errore'>('no');
   const [salvato, setSalvato] = useState<Salvato>({ accordo: null, preferiti: [], mai: [] });
-  const [righe, setRighe] = useState<Righe>(() => righeDa(null, [], []));
+  const [righe, setRighe] = useState<Righe>(() => righeDa(null));
+  const [liberi, setLiberi] = useState<Liberi>({ preferiti: [], mai: [] });
   const [nota, setNota] = useState('');
   const [dal, setDal] = useState('');
   const [al, setAl] = useState('');
@@ -99,12 +113,12 @@ export default function QuandoLavoraRiposi({ companyId, employeeId, outletId, or
         if (a.error) throw a.error;
         const x = a.data as { giorni: number[]; fasce: Record<string, FasciaOraria[]> | null; valido_dal: string | null; valido_al: string | null; nota: string | null; festivi?: boolean | null; giorni_speciali?: boolean | null } | null;
         const acc: Accordo | null = x ? { giorni: x.giorni.map(Number), fasce: x.fasce ?? {}, validoDal: x.valido_dal, validoAl: x.valido_al, nota: x.nota, festivi: !!x.festivi, speciali: !!x.giorni_speciali } : null;
-        const preferiti = rp.preferiti.get(employeeId) ?? [];
-        const mai = rp.mai.get(employeeId) ?? [];
+        const l: Liberi = { preferiti: rp.preferiti.get(employeeId) ?? [], mai: rp.mai.get(employeeId) ?? [] };
         setHa494(a.colonne);
         setConRiposi(rp.disponibile);
-        setSalvato({ accordo: acc, preferiti, mai });
-        setRighe(righeDa(acc, preferiti, mai));
+        setSalvato({ accordo: acc, ...l });
+        setRighe(righeDa(acc));
+        setLiberi(l);
         setNota(acc?.nota ?? ''); setDal(acc?.validoDal ?? ''); setAl(acc?.validoAl ?? '');
         setFestivi(!!acc?.festivi); setSpeciali(!!acc?.speciali);
         setEHr(!!hr.data);
@@ -126,12 +140,11 @@ export default function QuandoLavoraRiposi({ companyId, employeeId, outletId, or
 
   const extra = { nota, dal, al, festivi, speciali };
   const bozza = useMemo(() => accordoDa(righe, { nota, dal, al, festivi, speciali }), [righe, nota, dal, al, festivi, speciali]);
-  const riposi = useMemo(() => riposiDa(righe, salvato), [righe, salvato]);
   const vuoto = accordoVuoto(bozza);
-  const prima = salvato.accordo ?? accordoDa(righeDa(null, [], []), { nota: '', dal: '', al: '', festivi: false, speciali: false });
+  const prima = salvato.accordo ?? accordoDa(righeDa(null), { nota: '', dal: '', al: '', festivi: false, speciali: false });
   const accordoCambiato = chiaveAccordo(bozza) !== chiaveAccordo(prima);
-  const riposiCambiati = !stessiRiposi(riposi, salvato);
-  const cambiato = accordoCambiato || riposiCambiati;
+  const liberiCambiati = !stessiRiposi(liberi, salvato);
+  const cambiato = accordoCambiato || liberiCambiati;
   const puoLavoro = eHr && letto === 'si';
   const puoRip = puoRiposi && conRiposi && letto === 'si';
   const haOrario = Object.keys(orario).length > 0;
@@ -140,7 +153,7 @@ export default function QuandoLavoraRiposi({ companyId, employeeId, outletId, or
   const imposta = (g: number, v: Partial<RigaGiorno>) => setRighe((r) => ({ ...r, [g]: { ...r[g], ...v } }));
 
   const salva = async () => {
-    const errore = erroreRighe(righe, extra);
+    const errore = erroreRighe(righe, extra, liberi);
     if (errore) { toast({ type: 'error', message: errore }); return; }
     setBusy(true);
     const fatti: string[] = [];
@@ -161,10 +174,10 @@ export default function QuandoLavoraRiposi({ companyId, employeeId, outletId, or
         setSalvato((s) => ({ ...s, accordo: vuoto ? null : bozza }));
         fatti.push('giorni di lavoro');
       }
-      if (riposiCambiati && puoRip) {
-        await salvaRiposi(companyId, employeeId, riposi.preferiti, riposi.mai);
-        setSalvato((s) => ({ ...s, preferiti: riposi.preferiti, mai: riposi.mai }));
-        fatti.push('riposi');
+      if (liberiCambiati && puoRip) {
+        await salvaRiposi(companyId, employeeId, liberi.preferiti, liberi.mai);
+        setSalvato((s) => ({ ...s, preferiti: liberi.preferiti, mai: liberi.mai }));
+        fatti.push('giorni liberi');
       }
       toast({ type: 'success', message: fatti.length ? `Salvati ${fatti.join(' e ')}: valgono per i prossimi piani dei turni e le simulazioni.` : 'Niente da salvare.' });
       onSalvato?.();
@@ -190,119 +203,122 @@ export default function QuandoLavoraRiposi({ companyId, employeeId, outletId, or
   };
 
   if (letto === 'no') return <p className="text-sm text-slate-400">Caricamento…</p>;
-  if (letto === 'errore') return <p className="text-sm text-red-700">Giorni di lavoro e riposi non letti: riprova ricaricando la pagina. Finché non si leggono non si possono cambiare.</p>;
+  if (letto === 'errore') return <p className="text-sm text-red-700">Giorni di lavoro e giorni liberi non letti: riprova ricaricando la pagina. Finché non si leggono non si possono cambiare.</p>;
 
   const nomeBreve = (g: number) => NOMI_GIORNO_BREVI[g]?.toLowerCase() ?? String(g);
   const inBreve = vuoto ? 'sempre disponibile' : testoAccordo(bozza);
-  const chi = !eHr && !puoRiposi ? ' Li vedi soltanto.' : !eHr ? ' I giorni di lavoro li cambia solo chi è HR; i riposi puoi cambiarli tu.' : !puoRiposi ? ' I riposi li cambia chi tiene l’organico.' : '';
+  const cosaCambia = [accordoCambiato ? `quando lavora: ${inBreve}` : '', liberiCambiati ? testoRiposi(liberi.preferiti, liberi.mai) : ''].filter(Boolean).join(' · ');
 
   return (
-    <div>
-      <div className="flex flex-wrap items-start justify-between gap-2">
-        <p className="text-xs text-slate-500 max-w-2xl">Accordi presi con la persona e giorni liberi che preferisce: poi li gestisce l’azienda con i turni. Il contratto non cambia; li rispettano il piano del mese, il piano settimanale e le simulazioni. Un turno messo a mano può uscirne.{chi}</p>
-        <span className="text-xs text-slate-500 whitespace-nowrap">in breve: <strong className="text-slate-800">{inBreve}</strong></span>
-      </div>
-      <div className="overflow-x-auto mt-2">
-        <table className="w-full text-sm">
-          <thead>
-            <tr className="text-left text-[11px] uppercase tracking-wide text-slate-500 border-b border-slate-200">
-              <th className="py-1.5 pr-2 font-semibold w-28">Giorno</th>
-              <th className="py-1.5 px-2 font-semibold">Lavora</th>
-              {conRiposi && <th className="py-1.5 px-2 font-semibold">Giorno libero</th>}
-            </tr>
-          </thead>
-          <tbody>
-            {GIORNI_SETTIMANA.map((g) => {
-              const r = righe[g];
-              return (
-                <tr key={g} className="border-b border-slate-100">
-                  <td className="py-1.5 pr-2 text-slate-700">{NOMI_GIORNI[g]}</td>
-                  <td className="py-1.5 px-2">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <Seg etichetta={`${NOMI_GIORNI[g]}: lavora`} valore={r.lavora} scelte={SCELTE_LAVORA} disabled={!puoLavoro} onScegli={(v) => imposta(g, { lavora: v })} />
-                      {r.lavora === 'fascia' && (
-                        <span className="inline-flex items-center gap-1">
-                          <input type="time" step={1800} aria-label={`${NOMI_GIORNI[g]} dalle`} value={r.dalle} disabled={!puoLavoro} onChange={(e) => imposta(g, { dalle: e.target.value })}
-                            className="px-2 py-1 rounded border border-slate-300 text-sm" />
-                          <span className="text-slate-400">–</span>
-                          <input type="time" step={1800} aria-label={`${NOMI_GIORNI[g]} alle`} value={r.alle} disabled={!puoLavoro} onChange={(e) => imposta(g, { alle: e.target.value })}
-                            className="px-2 py-1 rounded border border-slate-300 text-sm" />
-                        </span>
-                      )}
-                    </div>
-                  </td>
-                  {conRiposi && (
-                    <td className="py-1.5 px-2">
-                      {r.lavora === 'mai' ? <span className="text-xs text-slate-400">non lavora: è già libero</span>
-                        : !eFerialeRiposo(g) ? <span className="text-xs text-slate-400">si lavora: il giorno libero si sceglie nei feriali</span>
-                          : <Seg etichetta={`${NOMI_GIORNI[g]}: giorno libero`} valore={r.riposo} scelte={SCELTE_RIPOSO} disabled={!puoRip} onScegli={(v) => imposta(g, { riposo: v })} />}
-                    </td>
+    <div className="space-y-3">
+      <Blocco colore="verde" n={1} titolo="Quando lavora" sotto={eHr ? `in breve: ${inBreve}` : `${inBreve} · lo cambia solo chi è HR`}>
+        <div className="divide-y divide-slate-200">
+          {GIORNI_SETTIMANA.map((g) => {
+            const r = righe[g];
+            return (
+              <div key={g} className="grid grid-cols-[110px_1fr] items-center gap-2 py-1.5 even:bg-slate-50 text-sm">
+                <span className="text-slate-800 pl-1">{NOMI_GIORNI[g]}</span>
+                <div className="flex flex-wrap items-center gap-2">
+                  <Seg etichetta={`${NOMI_GIORNI[g]}: lavora`} valore={r.lavora} scelte={SCELTE_LAVORA} disabled={!puoLavoro} onScegli={(v) => imposta(g, { lavora: v })} />
+                  {r.lavora === 'fascia' && (
+                    <span className="inline-flex items-center gap-1">
+                      <input type="time" step={1800} aria-label={`${NOMI_GIORNI[g]} dalle`} value={r.dalle} disabled={!puoLavoro} onChange={(e) => imposta(g, { dalle: e.target.value })}
+                        className="px-2 py-1 rounded border border-slate-400 text-sm" />
+                      <span className="text-slate-400">–</span>
+                      <input type="time" step={1800} aria-label={`${NOMI_GIORNI[g]} alle`} value={r.alle} disabled={!puoLavoro} onChange={(e) => imposta(g, { alle: e.target.value })}
+                        className="px-2 py-1 rounded border border-slate-400 text-sm" />
+                    </span>
                   )}
-                </tr>
+                </div>
+              </div>
+            );
+          })}
+          {ha494 && (
+            <>
+              <label className="grid grid-cols-[110px_1fr] items-center gap-2 py-1.5 text-sm"><span className="pl-1">Festivi</span>
+                <span className="flex items-center gap-2"><input type="checkbox" checked={festivi} disabled={!puoLavoro} onChange={(e) => setFestivi(e.target.checked)} />Lavora anche nei festivi, anche fuori dai suoi giorni</span></label>
+              <label className="grid grid-cols-[110px_1fr] items-center gap-2 py-1.5 text-sm bg-slate-50"><span className="pl-1">Giorni speciali</span>
+                <span className="flex items-center gap-2"><input type="checkbox" checked={speciali} disabled={!puoLavoro} onChange={(e) => setSpeciali(e.target.checked)} />Lavora anche negli eventi e nei giorni speciali del negozio, anche fuori dai suoi giorni</span></label>
+            </>
+          )}
+        </div>
+      </Blocco>
+
+      {conRiposi && (
+        <Blocco colore="nero" n={2} titolo="Giorno libero preferito" sotto={puoRiposi ? 'clicca il giorno che la persona chiede libero; l’azienda lo rispetta quando può' : 'lo cambia chi tiene l’organico'}>
+          <div className="text-sm font-medium text-slate-800 mb-2">Preferisce essere libera il:</div>
+          <div className="flex flex-wrap gap-2">
+            {GIORNI_SETTIMANA.map((g) => {
+              const nonLavora = righe[g].lavora === 'mai';
+              return (
+                <Casella key={g} g={g} tipo="preferito" acceso={!nonLavora && liberi.preferiti.includes(g)} disabled={!puoRip || nonLavora}
+                  motivo={nonLavora ? 'non lavora' : g >= 6 ? 'weekend' : undefined}
+                  etichetta={`Preferisce essere libera il ${NOMI_GIORNI[g].toLowerCase()}`} onClick={() => setLiberi((l) => toccaPreferito(l, g))} />
               );
             })}
-            {ha494 && (
-              <>
-                <tr className="border-b border-slate-100">
-                  <td className="py-1.5 pr-2 text-slate-700">Festivi</td>
-                  <td className="py-1.5 px-2" colSpan={conRiposi ? 2 : 1}>
-                    <label className="flex items-center gap-2"><input type="checkbox" checked={festivi} disabled={!puoLavoro} onChange={(e) => setFestivi(e.target.checked)} />
-                      Lavora anche nei festivi, anche fuori dai suoi giorni</label>
-                  </td>
-                </tr>
-                <tr className="border-b border-slate-100">
-                  <td className="py-1.5 pr-2 text-slate-700">Giorni speciali</td>
-                  <td className="py-1.5 px-2" colSpan={conRiposi ? 2 : 1}>
-                    <label className="flex items-center gap-2"><input type="checkbox" checked={speciali} disabled={!puoLavoro} onChange={(e) => setSpeciali(e.target.checked)} />
-                      Lavora anche negli eventi e nei giorni speciali del negozio, anche fuori dai suoi giorni</label>
-                  </td>
-                </tr>
-              </>
-            )}
-          </tbody>
-        </table>
-      </div>
-      <div className="grid grid-cols-1 sm:grid-cols-4 gap-2 mt-3">
-        <label className="text-xs text-slate-500 sm:col-span-2">Accordo (con chi, perché)
-          <input type="text" value={nota} disabled={!puoLavoro} onChange={(e) => setNota(e.target.value)} placeholder="es. accordo con la referente: il martedì porta il figlio a scuola"
-            className="mt-0.5 w-full px-2 py-1 rounded border border-slate-300 text-sm text-slate-800" />
-        </label>
-        <label className="text-xs text-slate-500">Valido dal
-          <input type="date" value={dal} disabled={!puoLavoro} onChange={(e) => setDal(e.target.value)} className="mt-0.5 w-full px-2 py-1 rounded border border-slate-300 text-sm text-slate-800" />
-        </label>
-        <label className="text-xs text-slate-500">Valido fino al
-          <input type="date" value={al} disabled={!puoLavoro} onChange={(e) => setAl(e.target.value)} className="mt-0.5 w-full px-2 py-1 rounded border border-slate-300 text-sm text-slate-800" />
-        </label>
-      </div>
-      <p className="text-[11px] text-slate-400 mt-0.5">Date vuote: vale sempre.</p>
-      {possibili != null && oreSettimanali != null && oreSettimanali > 0 && (
-        <div className={`mt-3 rounded-lg px-3 py-2 text-xs ${possibili + 1e-9 < oreSettimanali ? 'bg-red-50 border border-red-200 text-red-800' : 'bg-slate-50 border border-slate-200 text-slate-600'}`}>
-          {possibili + 1e-9 < oreSettimanali
-            ? <>Con questi accordi può fare al massimo <strong>{fmt(possibili)} ore</strong> a settimana nell'orario del negozio; il contratto ne prevede <strong>{fmt(oreSettimanali)}</strong>. Le ore che mancano non si possono pianificare.</>
-            : <>Con questi accordi le {fmt(oreSettimanali)} ore settimanali del contratto si possono pianificare tutte.</>}
-        </div>
+          </div>
+          <div className="text-sm font-medium text-slate-800 mt-3 mb-2">Non vuole mai essere libera il:</div>
+          <div className="flex flex-wrap gap-2">
+            {GIORNI_SETTIMANA.map((g) => {
+              const nonLavora = righe[g].lavora === 'mai';
+              return (
+                <Casella key={g} g={g} tipo="mai" acceso={eFeriale(g) && !nonLavora && liberi.mai.includes(g)} disabled={!puoRip || nonLavora || !eFeriale(g)}
+                  motivo={nonLavora ? 'non lavora' : !eFeriale(g) ? 'si lavora' : undefined}
+                  etichetta={`Non vuole mai essere libera il ${NOMI_GIORNI[g].toLowerCase()}`} onClick={() => setLiberi((l) => toccaMai(l, g))} />
+              );
+            })}
+          </div>
+          <div className="mt-3 rounded-lg bg-slate-100 px-3 py-2 text-sm">
+            Scelta di adesso: <strong>{testoRiposi(liberi.preferiti.filter((g) => righe[g].lavora !== 'mai'), liberi.mai.filter((g) => righe[g].lavora !== 'mai'))}</strong>.
+            {' '}Nessun giorno scelto = lo decide l’azienda.
+            {liberi.preferiti.some((g) => g >= 6) && <span className="block text-xs text-slate-600 mt-1">Sabato e domenica: il piano non propone mai un riposo nel weekend; la preferenza resta scritta e la vede chi fa i turni.</span>}
+          </div>
+        </Blocco>
       )}
-      {/* Il giorno libero si chiede come preferenza nella colonna «Giorno libero» e lo gestisce l'azienda con i turni
-          (Patrizio, 01/12/2026). Il vecchio selettore resta solo dove la tabella delle preferenze manca. */}
-      {gl?.disponibile && !conRiposi && (
-        <div className="mt-2 text-sm">
-          <span className="font-medium text-slate-800">Giorno libero preferito: </span>
-          <select disabled={!puoRiposi} value={gl.giorno?.origine === 'manuale' ? gl.giorno.giorno : ''} onChange={(e) => void cambiaGiornoLibero(e.target.value ? Number(e.target.value) : null)}
-            aria-label="Giorno libero preferito" className="rounded border border-slate-200 bg-white px-1.5 py-0.5 text-sm text-slate-700">
-            <option value="">lo decide l’azienda</option>
-            {GIORNI_SETTIMANA.map((g) => <option key={g} value={g}>{nomeBreve(g)}</option>)}
-          </select>
+
+      <Blocco colore="blu" n={conRiposi ? 3 : 2} titolo="Accordo e validità">
+        <div className="grid grid-cols-1 sm:grid-cols-4 gap-2">
+          <label className="text-xs text-slate-600 sm:col-span-2">Accordo (con chi, perché)
+            <input type="text" value={nota} disabled={!puoLavoro} onChange={(e) => setNota(e.target.value)} placeholder="es. accordo con la referente: il martedì porta il figlio a scuola"
+              className="mt-0.5 w-full px-2 py-1.5 rounded border border-slate-400 text-sm text-slate-800" />
+          </label>
+          <label className="text-xs text-slate-600">Valido dal
+            <input type="date" value={dal} disabled={!puoLavoro} onChange={(e) => setDal(e.target.value)} className="mt-0.5 w-full px-2 py-1.5 rounded border border-slate-400 text-sm text-slate-800" />
+          </label>
+          <label className="text-xs text-slate-600">Valido fino al
+            <input type="date" value={al} disabled={!puoLavoro} onChange={(e) => setAl(e.target.value)} className="mt-0.5 w-full px-2 py-1.5 rounded border border-slate-400 text-sm text-slate-800" />
+          </label>
         </div>
-      )}
+        <p className="text-[11px] text-slate-500 mt-0.5">Date vuote: vale sempre.</p>
+        {possibili != null && oreSettimanali != null && oreSettimanali > 0 && (
+          <div className={`mt-3 rounded-lg px-3 py-2 text-sm ${possibili + 1e-9 < oreSettimanali ? 'bg-red-50 border border-red-300 text-red-800' : 'bg-emerald-50 border border-emerald-300 text-emerald-900'}`}>
+            {possibili + 1e-9 < oreSettimanali
+              ? <>Con questi accordi può fare al massimo <strong>{fmt(possibili)} ore</strong> a settimana nell'orario del negozio; il contratto ne prevede <strong>{fmt(oreSettimanali)}</strong>. Le ore che mancano non si possono pianificare.</>
+              : <>✓ Con questi accordi le {fmt(oreSettimanali)} ore settimanali del contratto si possono pianificare tutte.</>}
+          </div>
+        )}
+        {/* il vecchio selettore del giorno libero resta solo dove la tabella delle preferenze manca */}
+        {gl?.disponibile && !conRiposi && (
+          <div className="mt-2 text-sm">
+            <span className="font-medium text-slate-800">Giorno libero preferito: </span>
+            <select disabled={!puoRiposi} value={gl.giorno?.origine === 'manuale' ? gl.giorno.giorno : ''} onChange={(e) => void cambiaGiornoLibero(e.target.value ? Number(e.target.value) : null)}
+              aria-label="Giorno libero preferito" className="rounded border border-slate-300 bg-white px-1.5 py-0.5 text-sm text-slate-700">
+              <option value="">lo decide l’azienda</option>
+              {GIORNI_SETTIMANA.map((g) => <option key={g} value={g}>{nomeBreve(g)}</option>)}
+            </select>
+          </div>
+        )}
+      </Blocco>
+
       {(puoLavoro || puoRip) && (
-        <div className="flex flex-wrap items-center gap-2 mt-3">
+        <div className="flex flex-wrap items-center gap-2 rounded-xl border border-slate-300 bg-slate-50 px-3 py-2.5">
           <button type="button" disabled={busy || !cambiato} onClick={salva}
-            className="px-3 py-1.5 rounded-lg bg-blue-600 text-white text-xs font-semibold hover:bg-blue-700 disabled:opacity-50">{busy ? 'Salvo…' : 'Salva'}</button>
+            className="px-4 py-2 rounded-lg bg-blue-600 text-white text-sm font-semibold hover:bg-blue-700 disabled:opacity-50">{busy ? 'Salvo…' : 'Salva'}</button>
           {puoLavoro && (
             <button type="button" disabled={busy || (bozza.giorni.length === 7 && !Object.keys(bozza.fasce).length && !festivi && !speciali)} onClick={tuttoSempre}
-              className="px-3 py-1.5 rounded-lg border border-slate-300 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50">Sempre disponibile</button>
+              className="px-3 py-2 rounded-lg border border-slate-400 text-sm font-semibold text-slate-700 hover:bg-white disabled:opacity-50">Sempre disponibile</button>
           )}
-          {cambiato && !busy && <span className="text-xs text-amber-700">modifiche non salvate</span>}
+          {cambiato && !busy && <span className="text-sm text-amber-700 font-medium">● da salvare: {cosaCambia}</span>}
         </div>
       )}
     </div>

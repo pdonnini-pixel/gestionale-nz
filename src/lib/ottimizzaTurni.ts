@@ -1217,7 +1217,9 @@ function prepara(
   q.settimanaIntera = giorni.length >= 7;
   q.blocco = persone.map(() => giorni.map(() => false));
   const bit = (lista: number[] | undefined) => (lista ?? []).reduce((a, g) => (g >= 1 && g <= 7 ? a | (1 << g) : a), 0);
-  q.preferiti = persone.map((p) => bit(nuove.riposi?.preferiti?.get(p.id)));
+  // giorni preferiti solo nei feriali: sabato e domenica preferiti (506) restano scritti, ma il piano
+  // non propone mai un riposo nel weekend (Patrizio, 01/12/2026): li vede chi fa i turni
+  q.preferiti = persone.map((p) => bit(nuove.riposi?.preferiti?.get(p.id)?.filter((g) => g >= 1 && g <= 5)));
   q.mai = persone.map((p) => bit(nuove.riposi?.mai?.get(p.id)));
   q.pari = !!nuove.straordinariPari;
   q.libero = persone.map((p) => nuove.giornoLibero?.get(p.id) ?? 0);
@@ -1621,7 +1623,7 @@ export function derogheSettimana(args: {
       if (pieno && !suo.length && p.ore >= regole.turnoMinOre && !p.nonDisponibile.has(g.data)) {
         out.push({ regola: 'weekend', data: g.data, employeeId: p.id, testo: `${p.nome} non lavora ${giornoTesto(g.data)}: nel weekend lavorano tutti` });
       }
-      const pref = args.riposi?.preferiti?.get(p.id) ?? [];
+      const pref = (args.riposi?.preferiti?.get(p.id) ?? []).filter((g) => g >= 1 && g <= 5);
       // il giorno del sistema si segnala solo se la preferenza non e' stata accolta in nessun giorno della settimana
       const prefMancata = !pref.length || !args.giorni.some((x) => !x.chiuso && pref.includes(giornoIso(x.data)) && !args.turni.some((t) => t.employeeId === p.id && t.data === x.data));
       if (suo.length && ((args.giornoLibero?.get(p.id) === iso && prefMancata) || pref.includes(iso))) {

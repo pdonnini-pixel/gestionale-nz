@@ -1,30 +1,31 @@
-// «Quando lavora e riposi» (Patrizio, 01/12/2026): un solo riquadro, una riga per giorno, al
-// posto di «Disponibilita' per i turni», «Giorni di riposo» e il vecchio «Giorno libero fisso» (tolto: il giorno libero si chiede come preferenza).
-// I dati restano dove sono: gli accordi in employee_availability (322, 494), i riposi in
-// employee_riposi (405). Qui si passa dalle righe del riquadro a quei due dati e ritorno.
+// «Quando lavora e riposi» (Patrizio, 01/12/2026): un solo riquadro diviso in blocchi.
+//  1. Quando lavora: una riga per giorno (Sempre / Solo in certe ore / Mai), festivi e giorni speciali.
+//  2. Giorno libero preferito: caselle da lunedi' a domenica (anche sabato e domenica, migration
+//     506, scelta «B»: il piano non propone mai riposi nel weekend, la preferenza la vede chi fa i
+//     turni) e caselle «mai libera» solo nei feriali.
+//  3. Accordo e validita'.
+// I dati restano dove sono: gli accordi in employee_availability (322, 494), i giorni liberi in
+// employee_riposi (405, 506). Qui si passa dalle scelte del riquadro a quei due dati e ritorno.
 
 import type { Accordo } from './accordiOrario';
 
 export type Lavora = 'sempre' | 'fascia' | 'mai';
-/** riposo di un feriale lavorato: di preferenza, mai di riposo, oppure lo decide il piano */
-export type Riposo = 'preferito' | 'mai' | 'piano';
-
-export type RigaGiorno = { lavora: Lavora; dalle: string; alle: string; riposo: Riposo };
+export type RigaGiorno = { lavora: Lavora; dalle: string; alle: string };
 export type Righe = Record<number, RigaGiorno>;
+export type Liberi = { preferiti: number[]; mai: number[] };
 
 export const GIORNI_SETTIMANA = [1, 2, 3, 4, 5, 6, 7] as const;
 export const NOMI_GIORNI = ['', 'Lunedì', 'Martedì', 'Mercoledì', 'Giovedì', 'Venerdì', 'Sabato', 'Domenica'];
+export const NOMI_BREVI = ['', 'Lun', 'Mar', 'Mer', 'Gio', 'Ven', 'Sab', 'Dom'];
 
-/** Il riposo per persona si sceglie solo nei feriali (sabato e domenica si lavora: migration 405). */
-export const eFerialeRiposo = (g: number): boolean => g >= 1 && g <= 5;
+/** «Mai libera» si sceglie solo nei feriali: sabato e domenica si lavora comunque. */
+export const eFeriale = (g: number): boolean => g >= 1 && g <= 5;
 
-export function righeDa(accordo: Accordo | null, preferiti: number[], mai: number[]): Righe {
+export function righeDa(accordo: Accordo | null): Righe {
   return Object.fromEntries(GIORNI_SETTIMANA.map((g) => {
     const f = accordo?.fasce[String(g)]?.[0];
     const lavora: Lavora = accordo && !accordo.giorni.includes(g) ? 'mai' : f ? 'fascia' : 'sempre';
-    // anche nei giorni che oggi non lavora si ricorda il riposo salvato: se il giorno torna lavorato ricompare
-    const riposo: Riposo = !eFerialeRiposo(g) ? 'piano' : mai.includes(g) ? 'mai' : preferiti.includes(g) ? 'preferito' : 'piano';
-    return [g, { lavora, dalle: f?.dalle?.slice(0, 5) ?? '', alle: f?.alle?.slice(0, 5) ?? '', riposo }];
+    return [g, { lavora, dalle: f?.dalle?.slice(0, 5) ?? '', alle: f?.alle?.slice(0, 5) ?? '' }];
   })) as Righe;
 }
 
@@ -46,23 +47,24 @@ export function accordoDa(righe: Righe, x: Extra): Accordo {
 export const accordoVuoto = (a: Accordo): boolean =>
   a.giorni.length === 7 && !Object.keys(a.fasce).length && !a.nota && !a.validoDal && !a.validoAl && !a.festivi && !a.speciali;
 
-/**
- * I riposi come li scrive il salvataggio: nei feriali lavorati quelli scelti nelle righe; nei
- * feriali in cui oggi non lavora restano quelli gia' salvati (revisore, 01/12/2026: altrimenti un
- * «Salva» qualsiasi cancellava una preferenza messa a mano quando lavorava quel giorno).
- */
-export function riposiDa(righe: Righe, salvati: { preferiti: number[]; mai: number[] } = { preferiti: [], mai: [] }): { preferiti: number[]; mai: number[] } {
-  const feriali = GIORNI_SETTIMANA.filter((g) => eFerialeRiposo(g));
-  const lavora = (g: number) => righe[g].lavora !== 'mai';
-  return {
-    preferiti: feriali.filter((g) => (lavora(g) ? righe[g].riposo === 'preferito' : salvati.preferiti.includes(g))),
-    mai: feriali.filter((g) => (lavora(g) ? righe[g].riposo === 'mai' : salvati.mai.includes(g))),
-  };
+const ordina = (v: number[]) => [...new Set(v)].sort((a, b) => a - b);
+
+/** Clic su una casella «preferito»: accende o spegne il giorno; un giorno preferito non puo' essere anche «mai libera». */
+export function toccaPreferito(l: Liberi, g: number): Liberi {
+  const si = l.preferiti.includes(g);
+  return { preferiti: ordina(si ? l.preferiti.filter((x) => x !== g) : [...l.preferiti, g]), mai: si ? l.mai : l.mai.filter((x) => x !== g) };
 }
 
-/** Stessi riposi? (ordine e doppioni non contano) */
-export const stessiRiposi = (a: { preferiti: number[]; mai: number[] }, b: { preferiti: number[]; mai: number[] }): boolean => {
-  const k = (v: number[]) => [...new Set(v)].sort().join(',');
+/** Clic su una casella «mai libera» (solo feriali): accende o spegne; toglie il giorno dai preferiti. */
+export function toccaMai(l: Liberi, g: number): Liberi {
+  if (!eFeriale(g)) return l;
+  const si = l.mai.includes(g);
+  return { mai: ordina(si ? l.mai.filter((x) => x !== g) : [...l.mai, g]), preferiti: si ? l.preferiti : l.preferiti.filter((x) => x !== g) };
+}
+
+/** Stessi giorni liberi? (ordine e doppioni non contano) */
+export const stessiRiposi = (a: Liberi, b: Liberi): boolean => {
+  const k = (v: number[]) => ordina(v).join(',');
   return k(a.preferiti) === k(b.preferiti) && k(a.mai) === k(b.mai);
 };
 
@@ -77,21 +79,23 @@ export function chiaveAccordo(a: Accordo): string {
 }
 
 /** Il primo errore che ferma il salvataggio, in parole semplici; null se si puo' salvare. */
-export function erroreRighe(righe: Righe, x: Pick<Extra, 'dal' | 'al'>): string | null {
+export function erroreRighe(righe: Righe, x: Pick<Extra, 'dal' | 'al'>, liberi?: Liberi): string | null {
   if (!GIORNI_SETTIMANA.some((g) => righe[g].lavora !== 'mai')) return 'Serve almeno un giorno in cui può lavorare.';
   const errata = GIORNI_SETTIMANA.find((g) => righe[g].lavora === 'fascia' && (!righe[g].dalle || !righe[g].alle || righe[g].alle <= righe[g].dalle));
   if (errata) return `${NOMI_GIORNI[errata]}: scrivi dalle e alle, con «alle» dopo «dalle».`;
   if (x.dal && x.al && x.al < x.dal) return 'La data di fine viene prima di quella di inizio.';
-  // per legge almeno un giorno di riposo a settimana: se lavora tutti i feriali, non possono essere tutti «mai di riposo»
-  if (GIORNI_SETTIMANA.filter((g) => eFerialeRiposo(g) && righe[g].lavora !== 'mai' && righe[g].riposo === 'mai').length === 5) return 'Almeno un giorno feriale deve restare libero per il riposo: per legge c’è almeno un giorno di riposo a settimana.';
+  // per legge almeno un giorno di riposo a settimana: se lavora tutti i feriali, non possono essere tutti «mai libera»
+  if (liberi && GIORNI_SETTIMANA.filter((g) => eFeriale(g) && righe[g].lavora !== 'mai' && liberi.mai.includes(g)).length === 5) {
+    return 'Almeno un giorno feriale deve restare libero per il riposo: per legge c’è almeno un giorno di riposo a settimana.';
+  }
   return null;
 }
 
-/** Riassunto dei riposi per l'elenco delle persone: «riposa di preferenza mar · mai sab». */
+/** Riassunto dei giorni liberi per l'elenco delle persone: «libero preferito mar · mai libero ven». */
 export function testoRiposi(preferiti: number[], mai: number[]): string {
   const brevi = ['', 'lun', 'mar', 'mer', 'gio', 'ven', 'sab', 'dom'];
   const parti: string[] = [];
-  if (preferiti.length) parti.push(`libero preferito ${preferiti.map((g) => brevi[g]).join(', ')}`);
-  if (mai.length) parti.push(`mai libero ${mai.map((g) => brevi[g]).join(', ')}`);
+  if (preferiti.length) parti.push(`libero preferito ${ordina(preferiti).map((g) => brevi[g]).join(', ')}`);
+  if (mai.length) parti.push(`mai libero ${ordina(mai).map((g) => brevi[g]).join(', ')}`);
   return parti.join(' · ') || 'giorno libero deciso dall’azienda';
 }

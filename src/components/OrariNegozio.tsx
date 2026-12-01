@@ -23,6 +23,7 @@ import StagioniFerie from './StagioniFerie';
 import FeriePermessiNegozio from './FeriePermessiNegozio';
 import { useToast } from './Toast';
 import { Modal } from './ui/Modal';
+import Blocco, { type ColoreBlocco } from './ui/Blocco';
 import { supabase } from '../lib/supabase';
 import {
   NOMI_GIORNO, REGOLE_DEFAULT, RIPOSO_LEGALE, costruisciGiorni, regoleDaRiga, giorniDellaSettimana, lunediDi, oreDaCoprire, minuti,
@@ -764,27 +765,33 @@ export default function OrariNegozio({ companyId, outletId, nomeNegozio, puoScri
 
 const btnPiccolo = 'inline-flex items-center gap-1 text-xs font-semibold px-3 py-2 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 disabled:opacity-50';
 
-function Scheda({ n, titolo, sotto, azione, lucchetto, children }: { n?: number; titolo: string; sotto: string; azione?: ReactNode; lucchetto?: boolean; children: ReactNode }) {
+// Ogni scheda e' un blocco colorato con numero (Patrizio, 01/12/2026: «non si capiscono le aree»).
+// Colore e numero dipendono dalla scheda, uguali ovunque compaia.
+const STILE_SCHEDA: Record<string, { colore: ColoreBlocco; n: number }> = {
+  'Orario del negozio': { colore: 'blu', n: 1 },
+  'Persone in negozio': { colore: 'verde', n: 1 },
+  'Giorni caldi': { colore: 'rosa', n: 1 },
+  'Pause': { colore: 'azzurro', n: 2 },
+  'Riposi': { colore: 'verde', n: 3 },
+  'Ore e straordinari': { colore: 'viola', n: 4 },
+  'Chi approva e quando si chiedono': { colore: 'blu', n: 1 },
+  'Stagioni per le ferie': { colore: 'ambra', n: 2 },
+};
+
+function Scheda({ titolo, sotto, azione, lucchetto, children }: { n?: number; titolo: string; sotto: string; azione?: ReactNode; lucchetto?: boolean; children: ReactNode }) {
+  const st = STILE_SCHEDA[titolo] ?? { colore: 'grigio' as ColoreBlocco, n: undefined };
   return (
-    <section className="bg-white border border-slate-200 rounded-xl p-4 min-w-0" aria-label={titolo}>
-      <div className="flex items-start justify-between gap-3">
-        <div>
-          <h3 className="text-base font-semibold text-slate-900 flex items-center gap-2">
-            {n != null && <span className="inline-flex w-6 h-6 rounded-full bg-slate-900 text-white text-xs items-center justify-center shrink-0">{n}</span>}
-            {titolo} {lucchetto && <Lock size={13} className="text-slate-400" />}
-          </h3>
-          {sotto && <p className="text-xs text-slate-500 mt-0.5">{sotto}</p>}
-        </div>
-        {azione}
-      </div>
-      <div className="mt-3 overflow-x-auto">{children}</div>
-    </section>
+    <Blocco colore={st.colore} n={st.n} etichetta={titolo} azione={azione}
+      titolo={<span className="inline-flex items-center gap-1.5">{titolo}{lucchetto && <Lock size={13} className="opacity-70" />}</span>}>
+      {sotto && <p className="text-xs text-slate-600 -mt-1 mb-2">{sotto}</p>}
+      {children}
+    </Blocco>
   );
 }
 
 function Riga({ etichetta, children }: { etichetta: string; children: ReactNode }) {
   return (
-    <div className="flex items-center justify-between gap-3 py-2 border-t border-slate-100 text-sm">
+    <div className="flex items-center justify-between gap-3 py-2 border-t border-slate-200 text-sm">
       <span className="text-slate-700">{etichetta}</span>
       <span className="shrink-0">{children}</span>
     </div>
