@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import { pezziTurno,
+import {
+  pezziTurno,
   chiApre,
   chiChiude,
   cognomiPerStampa,

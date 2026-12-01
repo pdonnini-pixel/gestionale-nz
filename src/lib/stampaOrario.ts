@@ -730,8 +730,8 @@ function disegnaRigaPersona(
       }
       const lOre = scrivi(doc, dettaglioTurno(t), x, yRiga + (pezzi.straordinario ? -0.2 : 0.2) * s, { size: 7.5 * s, colore: GRIGIO, maxL });
       if (straord > 0) {
-        const oreS = `${formattaOre(straord)}${Math.round(straord * 60) % 30 === 0 ? ' h' : ''}`;
-        scrivi(doc, ` · ${pezzi.normale ? 'di cui ' : 'tutte '}${oreS} straord.`, x + lOre, yRiga - 0.2 * s, {
+        // Corto, per restare leggibile accanto alle ore nella colonna del giorno.
+        scrivi(doc, pezzi.normale ? ` · ${formattaOre(straord)} straord.` : ' · tutte straord.', x + lOre, yRiga - 0.2 * s, {
           size: 7.5 * s, bold: true, colore: ROSSO, maxL: Math.max(4, maxL - lOre),
         });
       }
