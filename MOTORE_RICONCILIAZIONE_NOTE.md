@@ -76,6 +76,28 @@ Si chiuderanno dalla scorciatoia, appena i cinque effetti cumulativi saranno com
 5. **blocco di riga** sul movimento (`FOR UPDATE`), perché cron e persona non
    scrivano due volte.
 
+**Il tetto sbagliato, e la lezione (510).** Il tetto di 2.000.000 combinazioni che
+avevo messo con la 508 **spegneva proprio il caso per cui il motore è nato**: nella
+distinta del 27/11 gli effetti del 30/11 sono 30 e un addebito ne chiede 10, cioè
+C(30,10) = 30.045.015, quindi la funzione avrebbe risposto «troppe combinazioni» e
+sarebbe tornata alla strada vecchia. Sembrava funzionare solo perché la prova l'avevo
+fatta **dopo** aver chiuso il primo blocco, con 20 effetti liberi: C(20,10) = 184.756,
+sotto la soglia. Trovato dal revisore del database, verificato sui dati.
+
+Il punto è che **il tetto misurava la cosa sbagliata**. Il rischio di esplosione non
+viene dal numero di effetti, viene dagli effetti dello **stesso importo**: solo lì ogni
+sottoinsieme passa i due tagli. Con importi tutti diversi i tagli chiudono presto i rami,
+e contare le combinazioni non dice niente. Misura su quella distinta: 30 effetti, **30
+importi distinti**, nessuna ripetizione. La 510 applica il tetto solo quando gli importi
+distinti sono meno dell'80% degli effetti liberi, con motivo `troppi_effetti_uguali`, e
+distingue il caso «meno effetti liberi di quelli richiesti» (`effetti_liberi_insufficienti`:
+di combinazioni non ce n'è nessuna, non troppe). Impronta dopo la 510, uguale sui due
+tenant: `ab05bdb9f6fd8c12ff8c50b7908dc475`.
+
+Due lezioni, non una: **una protezione va misurata sul caso che deve proteggere, non su
+un numero che le somiglia**; e **una prova fatta sullo stato di dopo non prova niente sullo
+stato di prima** (il primo blocco era già chiuso, e questo nascondeva il difetto).
+
 **Il numero.** Applicata su NZ e Zago come 505, poi rinumerata 507 nel repo perché
 nel frattempo il 505 è stato preso su main da `settimane_bloccate_riposi`. I testi
 dentro il corpo e le note scritte sulle rate dicono «505»: non si toccano, per non

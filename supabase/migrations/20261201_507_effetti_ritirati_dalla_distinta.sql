@@ -83,7 +83,7 @@
 --     quella degli effetti: se i due conti non coincidono non si scrive.
 --   * se due distinte dello stesso conto hanno effetti nella finestra, si rinuncia.
 --
--- Rollback: 20261201_505_effetti_ritirati_dalla_distinta_ROLLBACK.sql
+-- Rollback: 20261201_507_effetti_ritirati_dalla_distinta_ROLLBACK.sql
 -- =============================================================================
 
 BEGIN;
