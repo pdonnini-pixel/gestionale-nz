@@ -125,6 +125,44 @@
 > pero' la differenza di 4.313,92 fra l'effetto e le rate vive al 30/11, e nessun documento
 > registrato la spiega: vedi la sezione sull'accorpamento qui sotto.
 >
+> ### S.B.A.: la nota di credito 142 divisa a metà, e il limite che resta (01/12/2026)
+>
+> Patrizio, 01/12/2026: «c funziona così», cioè confermato che S.B.A. spalma una nota di
+> credito su più effetti. Migration `NZ_ONLY_20261201_509` (con ROLLBACK e backup in
+> `_bkp_sba_nc142_20261201`).
+>
+> L'effetto da 16.679,35 € della distinta 139611727 («872FV-890FV-142NC») torna esatto solo
+> così:
+>
+> | | |
+> |---|---|
+> | 872FV2026 rata 2 | 10.591,55 |
+> | 890FV2026 rata 1 | 6.334,85 |
+> | 142NC2026 **metà** | −247,05 |
+> | **totale** | **16.679,35** = l'effetto |
+>
+> La nota vale 494,10 € e il fornitore ne ha scalata la metà qui; l'altra metà resta per il
+> prossimo effetto. La differenza di 247,05 che il motore segnalava era esattamente quella
+> metà. La 509 porta la rata unica della nota a rata 1 di 2 con metà importo e crea la rata 2
+> con l'altra metà: le metà sono esatte (494,10 / 2 = 247,05, 405,00 / 2 = 202,50,
+> 89,10 / 2 = 44,55), il debito verso S.B.A. non cambia di un centesimo, e `acube_uuid` resta
+> sulla rata 1 perché l'identificativo A-Cube è uno per documento. Stessa tecnica della 488
+> sulla fattura 1128: i valori vanno scritti **dentro** l'INSERT, perché gli indici unici
+> rifiutano una copia con lo stesso numero di rata.
+>
+> **Il limite che resta, da sapere.** Dividere la nota non basta perché il motore proponga il
+> gruppo giusto: `riba_gruppo_proposto` raccoglie **tutte** le rate della nota citata in
+> causale, quindi somma le due metà e dice ancora «note di credito citate per 494,10 €,
+> mancano 247,05 €». Per fargli trovare il gruppo da sé servirebbe fargli provare anche un
+> **sottoinsieme** delle rate di una nota di credito, non solo tutte. Non fatto il 01/12:
+> l'effetto si compone dal modale, scegliendo le tre righe della tabella qui sopra (il
+> controllo sulla somma le accetta, perché il totale torna al centesimo).
+>
+> **Da ricordare**: `rpc_confirm_riba_distinta_line` pretende il ruolo di contabile o super
+> advisor e **non** esenta il service role, quindi una composizione non si può fare da una
+> migration. È giusto così: comporre un effetto a mano è un atto di chi tiene
+> l'amministrazione, non di uno script.
+>
 > ### Le note delle righe di distinta invecchiano, e nessuno le aggiorna (01/12/2026)
 >
 > Patrizio: «fai il merge e riscrivi anche la nota». Migration `20261201_502` (NZ+Zago, la
