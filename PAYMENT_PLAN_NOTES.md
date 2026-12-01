@@ -125,6 +125,41 @@
 > pero' la differenza di 4.313,92 fra l'effetto e le rate vive al 30/11, e nessun documento
 > registrato la spiega: vedi la sezione sull'accorpamento qui sotto.
 >
+> ### Le note delle righe di distinta invecchiano, e nessuno le aggiorna (01/12/2026)
+>
+> Patrizio: «fai il merge e riscrivi anche la nota». Migration `20261201_502` (NZ+Zago, la
+> concordanza del verbo) e `NZ_ONLY_20261201_503` (le 5 note, con ROLLBACK e backup in
+> `_bkp_note_distinta_20261201`).
+>
+> `fn_bank_doc_ask` non riscrive una domanda che esiste gia', e fa bene (e' il motivo della
+> 493). Ma la **nota sulla riga di distinta** resta quella del giorno del caricamento, e i
+> dati sotto cambiano: il 30/11 S.B.A. e' tornata a due rate, il 01/12 SHINE a una rata per
+> fattura. Risultato, misurato sulle 5 righe non abbinate della distinta del 27/11: **quattro
+> note su cinque citavano numeri che non esistevano piu'**.
+>
+> | riga | la nota diceva | oggi |
+> |---|---|---|
+> | S.B.A. | 4 rate per 27.516,25 €, differenza -10.836,90 € | 2 rate per 16.926,40 €, mancano 247,05 € |
+> | MIAN | 16 rate per 48.143,03 € | 16 rate per 48.664,58 €, mancano 232,20 € |
+> | GRUPPO F.B. | «1 rate» per 12.115,27 € | una rata per 17.904,11 €, mancano 3.805,79 € |
+> | SHINE | 6 rate per 7.949,52 € | 2 rate per 8.091,65 €, mancano 4.313,92 € |
+> | TANESINI | 21 rate per 6.603,86 € | uguale, testo piu' chiaro |
+>
+> La 503 non scrive un testo a mano: chiede a `riba_gruppo_proposto` quello che il motore
+> dice adesso, passandole le rate che le righe abbinate hanno gia' consumato, come fa il
+> caricamento vero. Se il testo torna vuoto la nota si lascia com'e': una nota sbagliata e'
+> meglio di una nota cancellata. Solo il campo `note`, nessun importo, nessun aggancio.
+>
+> **Da ricordare per il futuro**: un testo salvato che spiega dei numeri invecchia appena i
+> numeri cambiano, e nessuno se ne accorge perche' sembra ancora sensato. Dopo ogni migration
+> che sposta rate o scadenze, le note delle righe di distinta ancora aperte vanno rilette.
+>
+> La 502 sistema anche una concordanza che si leggeva male: «ha una rata che **scadono** il
+> 30/11» e «2 rate che **scade** il 30/11 torna esatta». Il verbo adesso entra nel ramo
+> singolare o plurale insieme al soggetto. Le tre funzioni `riba_*` della 489 e della 490
+> sono SECURITY INVOKER, quindi la guardia della 380 non le riguarda: la RLS delle tabelle
+> sotto si applica da se'.
+>
 > ### SHINE: le tre rate sulla stessa data accorpate in una (01/12/2026)
 >
 > Patrizio: «accorpa le tre rate in una come hai fatto per S.B.A.». Migration
