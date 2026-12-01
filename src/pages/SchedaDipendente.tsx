@@ -372,11 +372,6 @@ export default function SchedaDipendente() {
   );
 }
 
-// ── Giorno libero fisso (employee_giorno_libero, migration 395) ─────────────────────
-// Stesse regole del piano settimanale (PianoTurni): il selettore c'e' solo dove manca la
-// tabella dei riposi preferiti (employee_riposi, 405); altrove il giorno scelto dal sistema si
-// mostra e i riposi si decidono qui sopra. Dove il negozio ha i riposi minimi scritti il giorno
-// fisso non si usa. Dove la tabella manca (Made) non si vede niente.
 // ── Contratto in lettura (quello che mostrava la finestra «Scheda») ──────────────────
 function ContrattoLettura({ emp, outletName }: { emp: Employee; outletName: string | null }) {
   const pct = campo(emp, 'part_time_pct');

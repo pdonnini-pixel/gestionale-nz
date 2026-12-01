@@ -45,13 +45,34 @@ export function accordoDa(righe: Righe, x: Extra): Accordo {
 export const accordoVuoto = (a: Accordo): boolean =>
   a.giorni.length === 7 && !Object.keys(a.fasce).length && !a.nota && !a.validoDal && !a.validoAl && !a.festivi && !a.speciali;
 
-/** I riposi come li scrive il salvataggio: solo feriali lavorati (un giorno senza lavoro e' gia' riposo). */
-export function riposiDa(righe: Righe): { preferiti: number[]; mai: number[] } {
-  const feriali = GIORNI_SETTIMANA.filter((g) => eFerialeRiposo(g) && righe[g].lavora !== 'mai');
+/**
+ * I riposi come li scrive il salvataggio: nei feriali lavorati quelli scelti nelle righe; nei
+ * feriali in cui oggi non lavora restano quelli gia' salvati (revisore, 01/12/2026: altrimenti un
+ * «Salva» qualsiasi cancellava una preferenza messa a mano quando lavorava quel giorno).
+ */
+export function riposiDa(righe: Righe, salvati: { preferiti: number[]; mai: number[] } = { preferiti: [], mai: [] }): { preferiti: number[]; mai: number[] } {
+  const feriali = GIORNI_SETTIMANA.filter((g) => eFerialeRiposo(g));
+  const lavora = (g: number) => righe[g].lavora !== 'mai';
   return {
-    preferiti: feriali.filter((g) => righe[g].riposo === 'preferito'),
-    mai: feriali.filter((g) => righe[g].riposo === 'mai'),
+    preferiti: feriali.filter((g) => (lavora(g) ? righe[g].riposo === 'preferito' : salvati.preferiti.includes(g))),
+    mai: feriali.filter((g) => (lavora(g) ? righe[g].riposo === 'mai' : salvati.mai.includes(g))),
   };
+}
+
+/** Stessi riposi? (ordine e doppioni non contano) */
+export const stessiRiposi = (a: { preferiti: number[]; mai: number[] }, b: { preferiti: number[]; mai: number[] }): boolean => {
+  const k = (v: number[]) => [...new Set(v)].sort().join(',');
+  return k(a.preferiti) === k(b.preferiti) && k(a.mai) === k(b.mai);
+};
+
+/**
+ * Chiave di confronto di un accordo, indipendente da come lo restituisce il database: orari
+ * tagliati a ore:minuti («14:00:00» = «14:00»), giorni in ordine, chiavi delle fasce in ordine.
+ */
+export function chiaveAccordo(a: Accordo): string {
+  const fasce = Object.keys(a.fasce).filter((g) => (a.fasce[g] ?? []).length).sort()
+    .map((g) => `${g}=${(a.fasce[g] ?? []).map((f) => `${f.dalle.slice(0, 5)}-${f.alle.slice(0, 5)}`).join('+')}`);
+  return JSON.stringify([[...a.giorni].map(Number).sort(), fasce, a.validoDal ?? null, a.validoAl ?? null, (a.nota ?? '').trim() || null, !!a.festivi, !!a.speciali]);
 }
 
 /** Il primo errore che ferma il salvataggio, in parole semplici; null se si puo' salvare. */
@@ -61,7 +82,7 @@ export function erroreRighe(righe: Righe, x: Pick<Extra, 'dal' | 'al'>): string 
   if (errata) return `${NOMI_GIORNI[errata]}: scrivi dalle e alle, con «alle» dopo «dalle».`;
   if (x.dal && x.al && x.al < x.dal) return 'La data di fine viene prima di quella di inizio.';
   // per legge almeno un giorno di riposo a settimana: se lavora tutti i feriali, non possono essere tutti «mai di riposo»
-  if (riposiDa(righe).mai.length === 5) return 'Almeno un giorno feriale deve restare libero per il riposo: per legge c’è almeno un giorno di riposo a settimana.';
+  if (GIORNI_SETTIMANA.filter((g) => eFerialeRiposo(g) && righe[g].lavora !== 'mai' && righe[g].riposo === 'mai').length === 5) return 'Almeno un giorno feriale deve restare libero per il riposo: per legge c’è almeno un giorno di riposo a settimana.';
   return null;
 }
 

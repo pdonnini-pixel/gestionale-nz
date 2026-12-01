@@ -1,8 +1,8 @@
 // «Quando lavora e riposi» (Patrizio, 01/12/2026: «un solo riquadro»): una riga per giorno con
 // quando la persona lavora e com'è il suo riposo, poi festivi e giorni speciali, l'accordo con
 // le date, il controllo delle ore di contratto e il giorno libero fisso. Un solo «Salva».
-// Sostituisce «Disponibilita' per i turni» (AccordiOrario), «Giorni di riposo» (RiposiNegozio)
-// e «Giorno libero fisso» della scheda dipendente; lo stesso riquadro sta, persona per persona,
+// Sostituisce i tre riquadri di prima della scheda dipendente («Disponibilita' per i turni»,
+// «Giorni di riposo» e «Giorno libero fisso»); lo stesso riquadro sta, persona per persona,
 // in Turni → «Persone e riposi». I dati non cambiano posto: accordi in employee_availability
 // (li cambia solo chi e' HR), riposi in employee_riposi (chi tiene l'organico).
 
@@ -14,7 +14,7 @@ import { minuti, regoleDaRiga, REGOLE_DEFAULT, NOMI_GIORNO_BREVI, type RegoleTur
 import { orePossibiliSettimana, testoAccordo, type Accordo, type FasciaOraria } from '../lib/accordiOrario';
 import { caricaGiorniLiberi, caricaRiposi, impostaGiornoLibero, salvaRiposi, type GiornoLibero } from '../lib/regoleNuoveDb';
 import {
-  accordoDa, accordoVuoto, eFerialeRiposo, erroreRighe, GIORNI_SETTIMANA, NOMI_GIORNI, righeDa, riposiDa,
+  accordoDa, accordoVuoto, chiaveAccordo, eFerialeRiposo, stessiRiposi, erroreRighe, GIORNI_SETTIMANA, NOMI_GIORNI, righeDa, riposiDa,
   type Lavora, type Riposo, type RigaGiorno, type Righe,
 } from '../lib/quandoLavora';
 
@@ -127,11 +127,11 @@ export default function QuandoLavoraRiposi({ companyId, employeeId, outletId, or
 
   const extra = { nota, dal, al, festivi, speciali };
   const bozza = useMemo(() => accordoDa(righe, { nota, dal, al, festivi, speciali }), [righe, nota, dal, al, festivi, speciali]);
-  const riposi = useMemo(() => riposiDa(righe), [righe]);
+  const riposi = useMemo(() => riposiDa(righe, salvato), [righe, salvato]);
   const vuoto = accordoVuoto(bozza);
   const prima = salvato.accordo ?? accordoDa(righeDa(null, [], []), { nota: '', dal: '', al: '', festivi: false, speciali: false });
-  const accordoCambiato = JSON.stringify(bozza) !== JSON.stringify(prima);
-  const riposiCambiati = JSON.stringify(riposi) !== JSON.stringify({ preferiti: salvato.preferiti, mai: salvato.mai });
+  const accordoCambiato = chiaveAccordo(bozza) !== chiaveAccordo(prima);
+  const riposiCambiati = !stessiRiposi(riposi, salvato);
   const cambiato = accordoCambiato || riposiCambiati;
   const puoLavoro = eHr && letto === 'si';
   const puoRip = puoRiposi && conRiposi && letto === 'si';

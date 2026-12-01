@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { accordoDa, accordoVuoto, erroreRighe, righeDa, riposiDa, testoRiposi } from './quandoLavora';
+import { accordoDa, accordoVuoto, chiaveAccordo, erroreRighe, righeDa, riposiDa, stessiRiposi, testoRiposi } from './quandoLavora';
 import type { Accordo } from './accordiOrario';
 
 const extra = { nota: '', dal: '', al: '', festivi: false, speciali: false };
@@ -44,5 +44,21 @@ describe('quando lavora e riposi', () => {
   it('riassunto dei riposi', () => {
     expect(testoRiposi([], [])).toBe('riposi decisi dal piano');
     expect(testoRiposi([2], [5])).toBe('riposa di preferenza mar · mai di riposo ven');
+  });
+
+  it('un riposo salvato su un giorno che ora non lavora resta (revisore, 01/12/2026)', () => {
+    const a: Accordo = { giorni: [1, 3, 4, 5, 6, 7], fasce: {}, validoDal: null, validoAl: null, nota: null, festivi: false, speciali: false };
+    const salvati = { preferiti: [2], mai: [] as number[] }; // martedì preferito, messo quando lavorava il martedì
+    const r = righeDa(a, salvati.preferiti, salvati.mai);
+    expect(stessiRiposi(riposiDa(r, salvati), salvati)).toBe(true); // all'apertura niente da salvare
+    r[4].riposo = 'preferito';
+    expect(riposiDa(r, salvati)).toEqual({ preferiti: [2, 4], mai: [] });
+  });
+
+  it('il confronto degli accordi non guarda secondi e ordine delle chiavi', () => {
+    const base: Accordo = { giorni: [3, 5], fasce: { '3': [{ dalle: '14:00', alle: '20:00' }] }, validoDal: null, validoAl: null, nota: null, festivi: false, speciali: false };
+    const dalDb = { ...base, giorni: [5, 3], fasce: { '3': [JSON.parse('{"alle":"20:00:00","dalle":"14:00:00"}')] } } as Accordo;
+    expect(chiaveAccordo(dalDb)).toBe(chiaveAccordo(base));
+    expect(chiaveAccordo({ ...base, nota: 'x' })).not.toBe(chiaveAccordo(base));
   });
 });

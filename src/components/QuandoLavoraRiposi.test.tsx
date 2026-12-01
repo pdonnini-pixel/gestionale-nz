@@ -11,7 +11,7 @@ const riposiSalvati: unknown[] = [];
 vi.mock('../lib/supabase', () => {
   const risposta = (tabella: string) => {
     const dati: Record<string, unknown> = {
-      employee_availability: { giorni: [3, 5, 6, 7], fasce: { '3': [{ dalle: '14:00', alle: '20:00' }] }, valido_dal: null, valido_al: null, nota: 'studia', festivi: true, giorni_speciali: false },
+      employee_availability: { giorni: [3, 5, 6, 7], fasce: { '3': [{ alle: '20:00:00', dalle: '14:00:00' }] }, valido_dal: null, valido_al: null, nota: 'studia', festivi: true, giorni_speciali: false },
       outlet_opening_hours: [1, 2, 3, 4, 5, 6, 7].map((g) => ({ giorno: g, chiuso: false, apre: '10:00', chiude: '20:00' })),
       outlet_shift_rules: null,
     };
@@ -27,7 +27,7 @@ vi.mock('../lib/supabase', () => {
   return { supabase: { from: risposta, rpc: () => Promise.resolve({ data: true, error: null }) } };
 });
 vi.mock('../lib/regoleNuoveDb', () => ({
-  caricaRiposi: () => Promise.resolve({ preferiti: new Map([['e1', [3]]]), mai: new Map([['e1', [5]]]), disponibile: true }),
+  caricaRiposi: () => Promise.resolve({ preferiti: new Map([['e1', [2, 3]]]), mai: new Map([['e1', [5]]]), disponibile: true }),
   caricaGiorniLiberi: () => Promise.resolve({ mappa: new Map(), disponibile: true }),
   impostaGiornoLibero: () => Promise.resolve(),
   salvaRiposi: (_c: string, _e: string, p: number[], m: number[]) => { riposiSalvati.push({ p, m }); return Promise.resolve(); },
@@ -60,7 +60,8 @@ describe('QuandoLavoraRiposi', () => {
     expect(d.textContent).toContain('non lavora');
     expect(d.textContent).toContain('si lavora: il riposo si sceglie nei feriali');
     const salva = [...d.querySelectorAll('button')].find((b) => b.textContent === 'Salva') as HTMLButtonElement;
-    expect(salva.disabled).toBe(true); // niente cambiato
+    expect(salva.disabled).toBe(true); // niente cambiato, anche con fasce in secondi e un riposo salvato sul martedì che non lavora
+    expect(d.textContent).not.toContain('modifiche non salvate');
   });
 
   it('un solo Salva scrive giorni di lavoro e riposi', async () => {
@@ -73,6 +74,6 @@ describe('QuandoLavoraRiposi', () => {
     await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
     const up = scritture.find((s) => s.tabella === 'employee_availability' && s.op === 'upsert');
     expect((up?.valore as { giorni: number[] }[])[0].giorni).toEqual([1, 3, 5, 6, 7]);
-    expect(riposiSalvati).toEqual([{ p: [1, 3], m: [5] }]);
+    expect(riposiSalvati).toEqual([{ p: [1, 2, 3], m: [5] }]); // il martedì salvato resta
   });
 });
