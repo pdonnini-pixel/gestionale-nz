@@ -1,5 +1,5 @@
 // «Quando lavora e riposi» (Patrizio, 01/12/2026): un solo riquadro, una riga per giorno, al
-// posto di «Disponibilita' per i turni», «Giorni di riposo» e «Giorno libero fisso» separati.
+// posto di «Disponibilita' per i turni», «Giorni di riposo» e il vecchio «Giorno libero fisso» (tolto: il giorno libero si chiede come preferenza).
 // I dati restano dove sono: gli accordi in employee_availability (322, 494), i riposi in
 // employee_riposi (405). Qui si passa dalle righe del riquadro a quei due dati e ritorno.
 

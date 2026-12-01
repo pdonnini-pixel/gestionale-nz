@@ -2,7 +2,7 @@
 // quando la persona lavora e com'è il suo riposo, poi festivi e giorni speciali, l'accordo con
 // le date, il controllo delle ore di contratto e il giorno libero fisso. Un solo «Salva».
 // Sostituisce i tre riquadri di prima della scheda dipendente («Disponibilita' per i turni»,
-// «Giorni di riposo» e «Giorno libero fisso»); lo stesso riquadro sta, persona per persona,
+// «Giorni di riposo» e il vecchio giorno libero fisso, tolto il 01/12/2026: il giorno libero si chiede come preferenza); lo stesso riquadro sta, persona per persona,
 // in Turni → «Persone e riposi». I dati non cambiano posto: accordi in employee_availability
 // (li cambia solo chi e' HR), riposi in employee_riposi (chi tiene l'organico).
 
@@ -113,8 +113,7 @@ export default function QuandoLavoraRiposi({ companyId, employeeId, outletId, or
           oo[y.giorno] = y.chiuso || !y.apre || !y.chiude ? null : { apre: minuti(y.apre), chiude: minuti(y.chiude) };
         }
         setOrario(oo);
-        const regola = r.data as (Parameters<typeof regoleDaRiga>[0] & { riposi_min_settimana?: number | null }) | null;
-        setRegole(regoleDaRiga(regola));
+        setRegole(regoleDaRiga(r.data as Parameters<typeof regoleDaRiga>[0] | null));
         setGl({ disponibile: gli.disponibile, giorno: gli.mappa.get(employeeId) ?? null });
         setLetto('si');
       } catch {

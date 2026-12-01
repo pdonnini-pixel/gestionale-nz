@@ -698,7 +698,7 @@ export default function OrariNegozio({ companyId, outletId, nomeNegozio, puoScri
             </>
           )}
           {/* i giorni di ognuno (quando lavora, riposi preferiti e vietati) stanno solo in «Persone e riposi» (Patrizio, 30/11/2026: lo stesso modulo due volte non serve) */}
-          <p className="text-xs text-slate-500">Quando lavora ogni persona e i giorni in cui riposa di preferenza o non riposa mai si scelgono in «Persone e riposi», in fondo alla pagina Turni.</p>
+          <p className="text-xs text-slate-500">Quando lavora ogni persona e i giorni liberi che preferisce si scelgono in «Persone e riposi», in fondo alla pagina Turni.</p>
         </Scheda>
 
         <Scheda n={6} titolo="Ore e straordinari" sotto="Il contratto è a settimana, da lunedì a domenica.">
