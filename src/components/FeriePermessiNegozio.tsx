@@ -1,4 +1,4 @@
-// Scheda 9 di «Regole e orari»: ferie e permessi del negozio (Patrizio, 12/11/2026).
+// Scheda 7 di «Regole e orari»: ferie e permessi del negozio (Patrizio, 12/11/2026).
 //
 // Chi approva (referente del negozio, HR, o una qualsiasi delle due: l'approvazione e' sempre una sola), in quali
 // giorni si possono chiedere dall'app, evento per evento, e chi e' HR (elenco che cambia solo il

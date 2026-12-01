@@ -9,6 +9,8 @@
 // MODA» si caricano i report degli ingressi per ora, da cui viene il fabbisogno.
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { indirizzoTurni, sottoDaIndirizzo, type SottoTurni } from '../lib/indirizziTurni';
 import { Clock, Sparkles } from 'lucide-react';
 import { supabase } from '../lib/supabase';
 import { sqlNull } from '../lib/sqlNull';
@@ -43,7 +45,16 @@ export default function TurniNegozi({ companyId, soloNegozi }: Props) {
 
   const [dati, setDati] = useState<DatiOrganico | null>(null);
   const [negozio, setNegozio] = useState('');
-  const [sotto, setSotto] = useState<'mese' | 'piano' | 'pubblica' | 'orari' | 'eventi' | 'persone' | 'trasferte' | 'traffico' | 'servizi'>('mese');
+  // Il pulsante aperto sta nell'indirizzo (/dipendenti/turni/<pulsante>, Patrizio 01/12/2026):
+  // il link si può mandare e il «indietro» del browser torna al pulsante di prima.
+  const { sottoTurni } = useParams();
+  const naviga = useNavigate();
+  const sotto: SottoTurni = sottoDaIndirizzo(sottoTurni) ?? 'mese';
+  const setSotto = useCallback((k: SottoTurni) => naviga(indirizzoTurni(k)), [naviga]);
+  // /dipendenti/turni senza pulsante, o con una parola che non esiste: si va sul mese, con il suo indirizzo.
+  useEffect(() => {
+    if (!sottoDaIndirizzo(sottoTurni)) naviga(indirizzoTurni('mese'), { replace: true });
+  }, [sottoTurni, naviga]);
   const [versione, setVersione] = useState(0);
   // «Regole e orari» con modifiche non salvate: prima di cambiare negozio
   // o scheda si chiede (salva, lascia perdere, resta).
@@ -82,10 +93,15 @@ export default function TurniNegozi({ companyId, soloNegozi }: Props) {
     .filter((n) => n.is_active !== false && (!soloNegozi || soloNegozi.includes(n.id)))
     .map((n) => ({ ...n, persone: persone.filter((p) => p.outletId === n.id && p.stato === 'in_servizio').length })), [dati, persone, soloNegozi]);
 
-  // Si parte dal negozio con piu' persone.
+  // Si parte dal negozio dell'indirizzo (?negozio=<id>, per esempio dal link «cambia in Turni»
+  // di Organico), altrimenti da quello con piu' persone.
+  const [cerca] = useSearchParams();
+  const negozioLink = cerca.get('negozio');
   useEffect(() => {
-    if (!negozio && negozi.length) setNegozio([...negozi].sort((a, b) => b.persone - a.persone)[0].id);
-  }, [negozi, negozio]);
+    if (negozio || !negozi.length) return;
+    const dalLink = negozioLink ? negozi.find((n) => n.id === negozioLink) : undefined;
+    setNegozio(dalLink?.id ?? [...negozi].sort((a, b) => b.persone - a.persone)[0].id);
+  }, [negozi, negozio, negozioLink]);
 
   // Orari (e, per Patrizio, fabbisogno) stimati dai dati per tutti i negozi
   // che non li hanno ancora: si scrivono solo dove manca tutto, con
@@ -339,8 +355,7 @@ export default function TurniNegozi({ companyId, soloNegozi }: Props) {
         <OrariNegozio key={`${scelto.id}-${versione}`} companyId={companyId} outletId={scelto.id} nomeNegozio={nomeNegozio(scelto)}
           puoScrivere={puoScrivere} puoFabbisogno={puoFabbisogno} oreContratto={oreContratto} guardia={guardiaOrari}
           altriNegozi={negozi.filter((n) => n.id !== scelto.id).map((n) => ({ id: n.id, nome: nomeNegozio(n) }))}
-          personeInServizio={delNegozio.length} persone={personeDelNegozio} guida={selettoriGuida}
-          onVaiEventi={negozi.length > 1 ? () => seSiPuo(() => setSotto('eventi')) : undefined} />
+          personeInServizio={delNegozio.length} persone={personeDelNegozio} />
       )}
 
       <div>

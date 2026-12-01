@@ -1,4 +1,4 @@
-// Ferie e permessi: le scelte del negozio (scheda 9 di «Regole e orari», Patrizio 12/11/2026).
+// Ferie e permessi: le scelte del negozio (scheda 7 di «Regole e orari», Patrizio 12/11/2026).
 //
 // Chi approva (referente del negozio, HR, o una qualsiasi delle due) e in quali giorni si possono
 // chiedere. L'approvazione e' sempre una sola: chi e' autorizzato approva, sotto la sua
