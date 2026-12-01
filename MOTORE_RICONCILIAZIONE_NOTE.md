@@ -1,3 +1,115 @@
+## «EFFETTI RITIRATI»: i candidati sono gli effetti della distinta (01/12/2026)
+
+Migration `20261201_507` (NZ + Zago, impronta del corpo identica al byte fra repo e
+vivo: `d68670263a1dba66b7b17ede6d6fa385`). **Applicata come 505**: i testi dentro la
+funzione e le note scritte sulle rate dicono «migration 505», perche' nel frattempo il
+505 e' stato preso su main da `settimane_bloccate_riposi` e nel repo questa e' la 507.
+I corpi non si toccano, per non perdere l'allineamento al byte.
+
+**Il caso.** La banca ha addebitato i 30 effetti della distinta 139611727 con scadenza
+30/11 in **tre movimenti**, e ognuno dice quanti effetti contiene:
+
+```
+EFFETTI RITIRATI - NUM.EFFETTI: 10 RIF.OP. 2611270023997     3.050,91
+EFFETTI RITIRATI - NUM.EFFETTI: 10 RIF.OP. 2611270023998    84.612,17
+EFFETTI RITIRATI - NUM.EFFETTI: 10 RIF.OP. 2611270023999    49.330,83
+```
+
+136.981,91 di effetti + 12,00 di commissioni (0,40 x 30) = 136.993,91 addebitati, al
+centesimo.
+
+**Il difetto.** `try_match_riba_effetti_bank_transaction` (438, tetto della 439) leggeva
+già «NUM.EFFETTI» e toglieva le commissioni, ma cercava le combinazioni fra **tutte le
+rate dell'azienda scadute nei cinque giorni prima**: 70 candidati, sopra il tetto di 25,
+quindi `troppi_candidati` su tutti e tre e niente agganciato.
+
+**L'errore di prospettiva, che è la cosa da ricordare.** «NUM.EFFETTI: 10» non conta
+rate, conta **effetti**, e gli effetti sono le righe della distinta, con il loro importo.
+Cercare fra le rate è cercare nel posto sbagliato: sono più numerose e un effetto
+cumulativo ne contiene parecchie, quindi «10 effetti» non sono mai «10 rate». Quando un
+documento dice un numero, prima di cercare va capito **che cosa conta**.
+
+**La correzione.** `try_match_riba_effetti_da_distinta`, provata prima della vecchia: 30
+candidati invece di 70, e una scorciatoia che evita del tutto la ricerca quando gli
+effetti ancora liberi sono esattamente N e sommano il totale atteso. Se non conclude, si
+prosegue come prima.
+
+**Esito.** L'addebito da 3.050,91 si è chiuso da sé: 10 effetti, 10 rate (AXET, sette BRT
+e DHL), somma 3.046,91 più 4,00. Le stesse dieci che una ricerca indipendente in Python
+aveva trovato partizionando i 30 effetti in tre blocchi: due strade diverse, stesso
+risultato.
+
+**Cosa resta fuori.** Un blocco preso **da solo** può avere più di una combinazione
+valida: i due addebiti grossi danno «due soluzioni» e la funzione non tocca niente,
+giustamente, perché l'unicità della partizione si vede solo risolvendo i tre insieme.
+Si chiuderanno dalla scorciatoia, appena i cinque effetti cumulativi saranno composti.
+
+**I rilievi dei revisori, recepiti con la 508** (NZ + Zago, impronta
+`610c20f10137d6cc4a64966d4bcc0e83`), e tutti e cinque validi:
+
+1. **le rate devono essere in regola** (sicurezza): prendevo le rate da
+   `matched_payable_ids` senza nessun filtro, mentre il motore vecchio scartava
+   segnaposto, stati fuori dal giro e rate con una nota di credito ancora da
+   applicare. Il quadrare della somma non dice niente sullo stato: una rata
+   annullata passava. Controllato sui dati che le dieci già chiuse erano tutte in
+   regola, poi aggiunto il filtro (stati ammessi: da_pagare, in_scadenza, scaduto,
+   pagato, parziale, nota_credito);
+2. **la data di pagamento non si sovrascrive** (database): le rate su cui lavora
+   la funzione sono spesso già chiuse dalla conferma della distinta, che scrive
+   `payment_date`; l'UPDATE la buttava via. Contro la regola «si riempiono solo i
+   campi vuoti»;
+3. **tetto alle combinazioni** (database): i due tagli valgono solo con importi
+   diversi fra loro. Con molti effetti dello stesso importo (canoni fissi) ogni
+   sottoinsieme li passa, e Postgres tiene in memoria un livello intero della
+   ricorsione: con 40 candidati e N=12 oltre 10^8 stati. Siccome la
+   riconciliazione notturna gira su tutti i movimenti, un caso del genere
+   fermerebbe anche gli altri. Ora le combinazioni si contano prima e sopra due
+   milioni si rinuncia. Un `statement_timeout` dentro la funzione non servirebbe:
+   non riavvia il timer dello statement in corso;
+4. **i candidati escludono gli effetti già legati a un movimento** (database): la
+   scorciatoia li escludeva, la ricerca no. Questo ha avuto un effetto che non mi
+   aspettavo e che vale più della correzione stessa: **i due addebiti grossi non
+   sono più ambigui**. Ora la prova a vuoto risponde «2 effetti su 10 da comporre»
+   per gli 84.612,17 (S.B.A. e MIAN) e «3 su 10» per i 49.330,83 (TANESINI,
+   GRUPPO F.B., SHINE), cioè esattamente la partizione che la ricerca in Python
+   aveva trovato: il motore adesso la trova da sé;
+5. **blocco di riga** sul movimento (`FOR UPDATE`), perché cron e persona non
+   scrivano due volte.
+
+**Il tetto sbagliato, e la lezione (510).** Il tetto di 2.000.000 combinazioni che
+avevo messo con la 508 **spegneva proprio il caso per cui il motore è nato**: nella
+distinta del 27/11 gli effetti del 30/11 sono 30 e un addebito ne chiede 10, cioè
+C(30,10) = 30.045.015, quindi la funzione avrebbe risposto «troppe combinazioni» e
+sarebbe tornata alla strada vecchia. Sembrava funzionare solo perché la prova l'avevo
+fatta **dopo** aver chiuso il primo blocco, con 20 effetti liberi: C(20,10) = 184.756,
+sotto la soglia. Trovato dal revisore del database, verificato sui dati.
+
+Il punto è che **il tetto misurava la cosa sbagliata**. Il rischio di esplosione non
+viene dal numero di effetti, viene dagli effetti dello **stesso importo**: solo lì ogni
+sottoinsieme passa i due tagli. Con importi tutti diversi i tagli chiudono presto i rami,
+e contare le combinazioni non dice niente. Misura su quella distinta: 30 effetti, **30
+importi distinti**, nessuna ripetizione. La 510 applica il tetto solo quando gli importi
+distinti sono meno dell'80% degli effetti liberi, con motivo `troppi_effetti_uguali`, e
+distingue il caso «meno effetti liberi di quelli richiesti» (`effetti_liberi_insufficienti`:
+di combinazioni non ce n'è nessuna, non troppe). Impronta dopo la 510, uguale sui due
+tenant: `ab05bdb9f6fd8c12ff8c50b7908dc475`.
+
+Due lezioni, non una: **una protezione va misurata sul caso che deve proteggere, non su
+un numero che le somiglia**; e **una prova fatta sullo stato di dopo non prova niente sullo
+stato di prima** (il primo blocco era già chiuso, e questo nascondeva il difetto).
+
+**Il numero.** Applicata su NZ e Zago come 505, poi rinumerata 507 nel repo perché
+nel frattempo il 505 è stato preso su main da `settimane_bloccate_riposi`. I testi
+dentro il corpo e le note scritte sulle rate dicono «505»: non si toccano, per non
+perdere l'allineamento al byte. Lezione: **il numero va riletto da `origin/main`
+subito prima del commit**, non quando si comincia a scrivere.
+
+**Tre errori trovati scrivendola**, tutti dalla prova a vuoto prima di toccare un dato:
+`min()` non esiste sugli uuid; in una CTE ricorsiva il primo ramo deve avere lo stesso
+tipo del secondo (`numeric(14,2)` contro `numeric`); e il confronto fra rate e totale
+atteso va fatto sul **lordo**, perché le rate già confermate dalla distinta hanno
+residuo zero e col residuo il conto dava 0 contro 3.046,91.
+
 # Il gate di identità del motore: com'è caduto e com'è stato rimesso in piedi
 
 > ## 30/11/2026 — Distinta Ri.Ba.: il fornitore per codice fiscale, gli effetti cumulativi, i tre addebiti
