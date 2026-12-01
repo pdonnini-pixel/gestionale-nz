@@ -1680,7 +1680,7 @@ export default function PianiMensili({ companyId, outletId, nomeNegozio, dati, p
       <section className="bg-white border border-slate-200 rounded-xl">
         <div className="flex flex-wrap items-center justify-between gap-2 px-4 pt-3">
           <h3 className="text-sm font-semibold text-slate-800">Chi lavora a {NOMI_MESE[Number(mese.slice(5))]}</h3>
-          <span className="text-xs text-slate-500">Gli accordi di ognuno (giorni e fasce orarie) si cambiano nella scheda del dipendente, riquadro «Disponibilità per i turni».</span>
+          <span className="text-xs text-slate-500">Gli accordi di ognuno (giorni e fasce orarie) si cambiano nella scheda del dipendente, riquadro «Quando lavora e riposi», o qui nei Turni in «Persone e riposi».</span>
         </div>
         <div className="flex flex-wrap gap-2 px-4 py-3">
           {persone.map(({ scheda, perGiorno }) => {
