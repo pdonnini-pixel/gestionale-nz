@@ -465,7 +465,10 @@ Deno.serve(async (req: Request) => {
         text = text.split("{link}").join(link);
       }
       const companyName = await getCompanyName(admin, myCompany);
-      const sent = await sendCustomEmail(u.email, subject, text, link, companyName, redirectTo, cc);
+      const sent = await sendCustomEmail(u.email, subject, text, link, companyName, redirectTo, cc).catch((e) => {
+        console.error("[admin-manage-user] sendCustomEmail:", e);
+        return false;
+      });
       if (!sent) {
         await annullaRiserva();
         return jsonError(502, "Invio dell'email non riuscito: riprova o comunica tu l'accesso.");

@@ -31753,11 +31753,11 @@ export type Database = {
           p_cc: string[]
           p_company: string
           p_mode: string
-          p_sent_by: string
+          p_sent_by: string | null
           p_target: string
           p_to: string
         }
-        Returns: string
+        Returns: string | null
       }
       dipendenti_demo_ids: { Args: never; Returns: string[] }
       richieste_ferie_demo_ids: { Args: never; Returns: string[] }
