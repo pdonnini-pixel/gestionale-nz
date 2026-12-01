@@ -16,6 +16,8 @@ describe('riposi: ferie di una collega e ordine dei pesi (01/12/2026)', () => {
     expect(PESI.scoperta).toBeGreaterThan(PESI.straordinario);
     expect(PESI.straordinario).toBeGreaterThan(PESI.riposoMancante);
     expect(PESI.weekendLibero).toBeGreaterThan(PESI.riposoGiornoFerie);
+    // Patrizio, 01/12/2026: fra festivo di un feriale e giorno di ferie di una collega vince la regola delle ferie
+    expect(PESI.riposoGiornoFerie).toBeGreaterThan(PESI.festivoLibero);
   });
 
   it('nel giorno di ferie di una collega le altre lavorano tutte', () => {

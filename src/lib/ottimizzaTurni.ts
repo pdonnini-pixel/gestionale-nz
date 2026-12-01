@@ -270,6 +270,11 @@ export const PESI = {
   // delle fasce, che non si perde per questa regola (misura del 01/12 su Brugnato 7-13/12: con il peso del
   // weekend restavano 4 ore sotto le fasce nei feriali), sopra MODA, straordinario e riposi.
   riposoGiornoFerie: 50_000,
+  // Festivo che cade in un feriale (Immacolata, Natale di venerdi'...): lavorano tutte, ma la regola delle
+  // ferie vince (Patrizio, 01/12/2026: «vince la regola delle ferie: le ferie approvate restano, ma il riposo
+  // non viene dato» nei giorni di ferie di una collega). Se una deve riposare, il riposo va sul festivo e non
+  // in un giorno di ferie di una collega. Sabato e domenica restano a weekendLibero.
+  festivoLibero: 20_000,
   sottoMinimo: 100_000,     // persona che manca al minimo delle fasce, per mezz'ora
   scoperta: 10_000,         // persona che manca al traffico MODA, per mezz'ora
   scopertaEsatta: 1_000,    // lo stesso senza arrotondare, per mezz'ora di persona
@@ -349,6 +354,8 @@ interface Quadro {
   pieno: boolean[];
   /** giorni in cui lavorano tutte: sabato, domenica, festivi (pieno) e giorni di ferie di una collega */
   tutti: boolean[];
+  /** giorni in cui una collega e' in ferie a giornata */
+  ferieQui: boolean[];
   /** giorni in cui le ore possono andare oltre il contratto perche' caldi */
   straordCaldo: boolean[];
   /** riposi: minimo del negozio (0 = regola spenta), giorni della settimana, preferiti e vietati per persona (bit per giorno 1-7) */
@@ -549,7 +556,11 @@ function costo(q: Quadro, st: Stato): number {
     }
     // chi non riposa mai in questo giorno della settimana e non ha un turno
     if (iso <= 5) for (let p = 0; p < P; p++) if ((q.mai[p] >> iso) & 1 && !st[p][riga] && q.puo[p][d]) c += PESI.riposoVietato;
-    if (q.tutti[d]) for (let p = 0; p < P; p++) if (!st[p][riga] && q.weekendDovuto[p][d]) c += q.pieno[d] ? PESI.weekendLibero : PESI.riposoGiornoFerie;
+    if (q.tutti[d]) {
+      // sabato e domenica: weekend; poi i giorni di ferie di una collega; poi il festivo di un feriale
+      const peso = q.pieno[d] && q.iso[d] >= 6 ? PESI.weekendLibero : q.ferieQui[d] ? PESI.riposoGiornoFerie : PESI.festivoLibero;
+      for (let p = 0; p < P; p++) if (!st[p][riga] && q.weekendDovuto[p][d]) c += peso;
+    }
     if (!q.pieno[d]) {
       for (let i = 0; i < quanti; i++) for (let j = i + 1; j < quanti; j++) {
         const a = st[inTurno[i]][riga]!; const b = st[inTurno[j]][riga]!;
@@ -1163,7 +1174,8 @@ function prepara(
   }
   // sabato, domenica, festivi e giorni di evento: lavorano tutti, la responsabile fa il suo orario
   q.pieno = giorni.map((g) => (nuove.giorniPieni ? nuove.giorniPieni.has(g.data) : weekendOFestivo(g.data)));
-  q.tutti = giorni.map((g, d) => q.pieno[d] || !!nuove.giorniFerie?.has(g.data));
+  q.ferieQui = giorni.map((g) => !!nuove.giorniFerie?.has(g.data));
+  q.tutti = giorni.map((g, d) => q.pieno[d] || q.ferieQui[d]);
   q.straordCaldo = giorni.map((g, d) => (nuove.giorniStraordinari ? nuove.giorniStraordinari.has(g.data) : q.pieno[d]));
   q.lunDue = giorni.map((g) => !!g.lunediDue && !g.chiuso);
   q.tettoP = giorni.map((g) => (!g.chiuso && g.tettoPersone ? g.tettoPersone : 0));
@@ -1334,6 +1346,69 @@ export function riequilibraRiposi(
           const l = limitiPersona(b, g);
           if (minuti(t.inizio) < l.apre || minuti(t.fine) > l.chiude) continue;
           const prova = lista.map((x) => (x === t ? { ...t, employeeId: b.id } : x));
+          const c = contoSettimana(giorni, prova, persone, regole, nuove, fissi);
+          if (c < (meglio?.conto ?? conto) - 1e-6) meglio = { lista: prova, conto: c };
+        }
+      }
+    }
+    if (!meglio) break;
+    lista = meglio.lista; conto = meglio.conto;
+  }
+  return lista;
+}
+
+/**
+ * Nessun riposo nei giorni di ferie di una collega (Patrizio, 01/12/2026: «vince la regola delle ferie: le ferie
+ * approvate restano, ma il riposo non viene dato»). Ultimo passo dopo l'ottimizzatore, che da solo a volte si
+ * ferma prima: a chi riposa in un giorno di ferie di una collega e potrebbe lavorare si prova a dare un turno
+ * (spostando uno dei suoi turni della settimana, oppure con un turno nuovo di 4 ore in apertura o in chiusura, o
+ * con l'orario di un suo turno). Si tiene solo se il conto della settimana scende: le regole sopra (negozio
+ * coperto, fasce, weekend, riposo di legge) restano tutte.
+ */
+export function nienteRiposoInFerie(
+  giorni: GiornoPiano[], turni: Turno[], persone: PersonaTurni[], regole: RegoleTurni = REGOLE_DEFAULT,
+  nuove: RegoleNuove = {}, fissi: Turno[] = [],
+): Turno[] {
+  if (!nuove.giorniFerie?.size) return turni;
+  // primo giro, poi l'ottimizzatore riparte dalla settimana nuova (le ore si ridistribuiscono), poi un secondo giro
+  const primo = daiTurniNeiGiorniDiFerie(giorni, turni, persone, regole, nuove, fissi);
+  if (primo === turni) return turni;
+  return daiTurniNeiGiorniDiFerie(giorni, ottimizzaSettimana(giorni, primo, persone, regole, nuove, fissi), persone, regole, nuove, fissi);
+}
+
+function daiTurniNeiGiorniDiFerie(
+  giorni: GiornoPiano[], turni: Turno[], persone: PersonaTurni[], regole: RegoleTurni,
+  nuove: RegoleNuove, fissi: Turno[],
+): Turno[] {
+  if (!nuove.giorniFerie?.size) return turni;
+  let lista = turni;
+  let conto = contoSettimana(giorni, lista, persone, regole, nuove, fissi);
+  if (!Number.isFinite(conto)) return turni;
+  const durata = regole.turnoMinOre * 60;
+  for (let giro = 0; giro < 20; giro++) {
+    let meglio: { lista: Turno[]; conto: number } | null = null;
+    for (const g of giorni) {
+      if (g.chiuso || !nuove.giorniFerie.has(g.data)) continue;
+      for (const p of persone) {
+        if (p.nonDisponibile.has(g.data) || p.ore < regole.turnoMinOre) continue;
+        if ([...lista, ...fissi].some((t) => t.employeeId === p.id && t.data === g.data)) continue;
+        const l = limitiPersona(p, g);
+        const suoi = lista.filter((t) => t.employeeId === p.id);
+        const orari = [
+          ...suoi.map((t) => [minuti(t.inizio), minuti(t.fine)] as [number, number]),
+          [l.apre, l.apre + durata] as [number, number], [l.chiude - durata, l.chiude] as [number, number],
+        ].filter(([a, b]) => a >= l.apre && b <= l.chiude && b - a >= durata);
+        const prove: Turno[][] = [];
+        for (const [a, b] of orari) {
+          const nuovo: Turno = { employeeId: p.id, data: g.data, inizio: hhmm(a), fine: hhmm(b), pausaMinuti: pausaDelTurno(g, a, b, regole) };
+          prove.push([...lista, nuovo]);
+          // oppure si sposta qui un suo turno di un giorno che non e' weekend, festivo o ferie di una collega
+          for (const t of suoi) {
+            if (weekendOFestivo(t.data) || nuove.giorniFerie.has(t.data)) continue;
+            prove.push([...lista.filter((x) => x !== t), nuovo]);
+          }
+        }
+        for (const prova of prove) {
           const c = contoSettimana(giorni, prova, persone, regole, nuove, fissi);
           if (c < (meglio?.conto ?? conto) - 1e-6) meglio = { lista: prova, conto: c };
         }
