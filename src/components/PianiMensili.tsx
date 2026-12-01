@@ -2288,7 +2288,8 @@ export default function PianiMensili({ companyId, outletId, nomeNegozio, dati, p
               if (!riga.liberi.has(d)) {
                 if (!riga.inServizio(d) || !puoLavorareIl(disponibilita, riga.id, d, specialeIl)) return null;
                 const bis = pianoAperto.riepilogo.bisogno;
-                if (bis && !bis[d]) return null; // negozio chiuso quel giorno
+                // negozio chiuso quel giorno; nei piani senza il fabbisogno salvato non si scrive niente
+                if (!bis || !bis[d]) return null;
               }
               return riposiPreferiti.get(riga.id)?.includes(giornoIso(d)) ? 'riposo preferito' : 'riposo aziendale';
             };
