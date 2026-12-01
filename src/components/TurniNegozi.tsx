@@ -57,7 +57,7 @@ export default function TurniNegozi({ companyId, soloNegozi }: Props) {
   // Gli indirizzi di prima (/eventi, /traffico, /trasferte) si riscrivono con quello dell'impostazione che li contiene.
   useEffect(() => {
     if (!sottoDaIndirizzo(sottoTurni)) naviga(indirizzoTurni('mese'), { replace: true });
-    else if (!parolaAttuale(sottoTurni)) naviga(indirizzoTurni(sottoDaIndirizzo(sottoTurni)!), { replace: true });
+    else if (!parolaAttuale(sottoTurni)) naviga({ pathname: indirizzoTurni(sottoDaIndirizzo(sottoTurni)!), search: window.location.search }, { replace: true });
   }, [sottoTurni, naviga]);
   const [versione, setVersione] = useState(0);
   // le impostazioni che stanno in OrariNegozio: un componente solo, che si ricarica solo dopo la stima

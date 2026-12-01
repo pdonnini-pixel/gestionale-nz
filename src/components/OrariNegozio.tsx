@@ -363,7 +363,7 @@ export default function OrariNegozio({ companyId, outletId, nomeNegozio, puoScri
         chiedo = false;
         if (esce) { togli(); window.history.back(); }
       });
-    });
+    }, () => sezione != null && /^\/dipendenti\/turni\/(orari|fabbisogno|regole|ferie)\/?$/i.test(window.location.pathname));
     return () => togli();
   }, [aperte.length]);
   const rispondiUscita = async (scelta: 'salva' | 'scarta' | 'resta') => {
@@ -495,13 +495,13 @@ export default function OrariNegozio({ companyId, outletId, nomeNegozio, puoScri
           </button>
         </div>
       )}
-      {proposta && (
+      {proposta && (vedi('calendario') || vedi('fabbisogno')) && (
         <div className="rounded-xl border border-blue-200 bg-blue-50 p-4 text-sm text-blue-900">
           <strong>Proposta dai dati, non ancora salvata.</strong> Controlla e salva {puoFabbisogno ? 'orari e fabbisogno' : 'gli orari (il fabbisogno lo decide la direzione, profilo Super Advisor)'}.
           <ul className="list-disc pl-5 mt-1 space-y-0.5">{proposta.map((r) => <li key={r}>{r}</li>)}</ul>
         </div>
       )}
-      {!proposta && (stimaSalvata.orari || stimaSalvata.fasce) && (
+      {!proposta && (stimaSalvata.orari || stimaSalvata.fasce) && (vedi('calendario') || vedi('fabbisogno')) && (
         <div className="rounded-xl border border-blue-200 bg-blue-50 p-3 text-sm text-blue-900">
           {stimaSalvata.orari && stimaSalvata.fasce ? 'Orari e fabbisogno' : stimaSalvata.orari ? 'Gli orari' : 'Il fabbisogno'} di {nomeNegozio} sono stimati dai dati e non ancora confermati: controlla e salva per confermarli.
         </div>
