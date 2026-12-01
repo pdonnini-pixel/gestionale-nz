@@ -3,7 +3,10 @@
 // Flusso: l'utente clicca il link nella mail di reset → Supabase riporta qui con
 // un token di recupero nell'URL. Il client Supabase (detectSessionInUrl) crea una
 // sessione temporanea di recupero ed emette l'evento PASSWORD_RECOVERY. Qui
-// l'utente imposta la nuova password (updateUser), poi lo rimandiamo al login.
+// l'utente imposta la nuova password (updateUser), poi resta dentro: vede
+// l'indirizzo del gestionale e «Entra nel gestionale», oppure «Esci» se non e'
+// il suo dispositivo (dal 01/12/2026; prima si chiudeva la sessione e si
+// tornava al login).
 //
 // Link nuovi (mail di admin-manage-user): arrivano qui con ?token_hash=…&type=…
 // e il token si verifica (verifyOtp) solo quando la persona preme «Continua».
@@ -138,6 +141,12 @@ export default function ResetPassword() {
                   style={{ background: tenant.accentBg }}>
                   Entra nel gestionale
                 </a>
+                {/* Computer condiviso o non suo: chiude l'accesso appena aperto (revisore sicurezza, 01/12/2026). */}
+                <button type="button"
+                  onClick={async () => { await supabase.auth.signOut(); navigate('/login', { replace: true }) }}
+                  className="text-xs text-slate-500 hover:text-slate-700 underline">
+                  Non è il tuo dispositivo? Esci
+                </button>
               </div>
             ) : !linkValid ? (
               <div className="text-center space-y-4">
