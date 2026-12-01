@@ -91,7 +91,7 @@ export function erroreRighe(righe: Righe, x: Pick<Extra, 'dal' | 'al'>): string 
 export function testoRiposi(preferiti: number[], mai: number[]): string {
   const brevi = ['', 'lun', 'mar', 'mer', 'gio', 'ven', 'sab', 'dom'];
   const parti: string[] = [];
-  if (preferiti.length) parti.push(`riposa di preferenza ${preferiti.map((g) => brevi[g]).join(', ')}`);
-  if (mai.length) parti.push(`mai di riposo ${mai.map((g) => brevi[g]).join(', ')}`);
-  return parti.join(' · ') || 'riposi decisi dal piano';
+  if (preferiti.length) parti.push(`libero preferito ${preferiti.map((g) => brevi[g]).join(', ')}`);
+  if (mai.length) parti.push(`mai libero ${mai.map((g) => brevi[g]).join(', ')}`);
+  return parti.join(' · ') || 'giorno libero deciso dall’azienda';
 }

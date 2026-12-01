@@ -55,7 +55,7 @@ export default function QuandoLavoraNegozio({ companyId, outletId, persone, puoR
           </details>
         );
       })}
-      <p className="text-xs text-slate-500">Apri una persona per vedere e cambiare quando lavora e i suoi riposi: è lo stesso riquadro della scheda dipendente. Il sistema rispetta le preferenze di riposo il più possibile; se per coprire il negozio non può, lo segna fra le cose da guardare nella settimana.</p>
+      <p className="text-xs text-slate-500">Apri una persona per vedere e cambiare quando lavora e i giorni liberi che preferisce: è lo stesso riquadro della scheda dipendente. Le preferenze le gestisce l’azienda con i turni: il sistema le rispetta il più possibile e, se per coprire il negozio non può, lo segna fra le cose da guardare nella settimana.</p>
     </div>
   );
 }

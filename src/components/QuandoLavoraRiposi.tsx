@@ -32,7 +32,7 @@ type Props = {
 const db = supabase as unknown as SupabaseClient;
 const fmt = (n: number) => n.toLocaleString('it-IT', { maximumFractionDigits: 1 });
 type Salvato = { accordo: Accordo | null; preferiti: number[]; mai: number[] };
-type GL = { disponibile: boolean; giorno: GiornoLibero | null; turnazione: boolean };
+type GL = { disponibile: boolean; giorno: GiornoLibero | null };
 
 function Seg<T extends string>({ valore, scelte, onScegli, disabled, etichetta }: {
   valore: T; scelte: { v: T; t: string; colore: string }[]; onScegli: (v: T) => void; disabled: boolean; etichetta: string;
@@ -55,9 +55,9 @@ const SCELTE_LAVORA: { v: Lavora; t: string; colore: string }[] = [
   { v: 'mai', t: 'Mai', colore: 'bg-slate-100 text-slate-900 font-semibold' },
 ];
 const SCELTE_RIPOSO: { v: Riposo; t: string; colore: string }[] = [
-  { v: 'preferito', t: 'Di preferenza', colore: 'bg-slate-900 text-white font-semibold' },
-  { v: 'mai', t: 'Mai', colore: 'bg-pink-100 text-pink-800 font-semibold' },
-  { v: 'piano', t: 'Decide il piano', colore: 'bg-slate-100 text-slate-900 font-semibold' },
+  { v: 'preferito', t: 'Preferito', colore: 'bg-slate-900 text-white font-semibold' },
+  { v: 'mai', t: 'Mai libero', colore: 'bg-pink-100 text-pink-800 font-semibold' },
+  { v: 'piano', t: 'Lo decide l’azienda', colore: 'bg-slate-100 text-slate-900 font-semibold' },
 ];
 
 export default function QuandoLavoraRiposi({ companyId, employeeId, outletId, oreSettimanali, puoRiposi, onSalvato }: Props) {
@@ -115,7 +115,7 @@ export default function QuandoLavoraRiposi({ companyId, employeeId, outletId, or
         setOrario(oo);
         const regola = r.data as (Parameters<typeof regoleDaRiga>[0] & { riposi_min_settimana?: number | null }) | null;
         setRegole(regoleDaRiga(regola));
-        setGl({ disponibile: gli.disponibile, giorno: gli.mappa.get(employeeId) ?? null, turnazione: regola?.riposi_min_settimana != null });
+        setGl({ disponibile: gli.disponibile, giorno: gli.mappa.get(employeeId) ?? null });
         setLetto('si');
       } catch {
         // con una lettura fallita non si fa modificare niente: un salvataggio riscriverebbe i dati veri
@@ -200,7 +200,7 @@ export default function QuandoLavoraRiposi({ companyId, employeeId, outletId, or
   return (
     <div>
       <div className="flex flex-wrap items-start justify-between gap-2">
-        <p className="text-xs text-slate-500 max-w-2xl">Accordi presi con la persona e preferenze di riposo. Il contratto non cambia; li rispettano il piano del mese, il piano settimanale e le simulazioni. Un turno messo a mano può uscirne.{chi}</p>
+        <p className="text-xs text-slate-500 max-w-2xl">Accordi presi con la persona e giorni liberi che preferisce: poi li gestisce l’azienda con i turni. Il contratto non cambia; li rispettano il piano del mese, il piano settimanale e le simulazioni. Un turno messo a mano può uscirne.{chi}</p>
         <span className="text-xs text-slate-500 whitespace-nowrap">in breve: <strong className="text-slate-800">{inBreve}</strong></span>
       </div>
       <div className="overflow-x-auto mt-2">
@@ -209,7 +209,7 @@ export default function QuandoLavoraRiposi({ companyId, employeeId, outletId, or
             <tr className="text-left text-[11px] uppercase tracking-wide text-slate-500 border-b border-slate-200">
               <th className="py-1.5 pr-2 font-semibold w-28">Giorno</th>
               <th className="py-1.5 px-2 font-semibold">Lavora</th>
-              {conRiposi && <th className="py-1.5 px-2 font-semibold">Riposo</th>}
+              {conRiposi && <th className="py-1.5 px-2 font-semibold">Giorno libero</th>}
             </tr>
           </thead>
           <tbody>
@@ -234,9 +234,9 @@ export default function QuandoLavoraRiposi({ companyId, employeeId, outletId, or
                   </td>
                   {conRiposi && (
                     <td className="py-1.5 px-2">
-                      {r.lavora === 'mai' ? <span className="text-xs text-slate-400">non lavora</span>
-                        : !eFerialeRiposo(g) ? <span className="text-xs text-slate-400">si lavora: il riposo si sceglie nei feriali</span>
-                          : <Seg etichetta={`${NOMI_GIORNI[g]}: riposo`} valore={r.riposo} scelte={SCELTE_RIPOSO} disabled={!puoRip} onScegli={(v) => imposta(g, { riposo: v })} />}
+                      {r.lavora === 'mai' ? <span className="text-xs text-slate-400">non lavora: è già libero</span>
+                        : !eFerialeRiposo(g) ? <span className="text-xs text-slate-400">si lavora: il giorno libero si sceglie nei feriali</span>
+                          : <Seg etichetta={`${NOMI_GIORNI[g]}: giorno libero`} valore={r.riposo} scelte={SCELTE_RIPOSO} disabled={!puoRip} onScegli={(v) => imposta(g, { riposo: v })} />}
                     </td>
                   )}
                 </tr>
@@ -283,22 +283,16 @@ export default function QuandoLavoraRiposi({ companyId, employeeId, outletId, or
             : <>Con questi accordi le {fmt(oreSettimanali)} ore settimanali del contratto si possono pianificare tutte.</>}
         </div>
       )}
-      {gl?.disponibile && (
+      {/* Il giorno libero si chiede come preferenza nella colonna «Giorno libero» e lo gestisce l'azienda con i turni
+          (Patrizio, 01/12/2026). Il vecchio selettore resta solo dove la tabella delle preferenze manca. */}
+      {gl?.disponibile && !conRiposi && (
         <div className="mt-2 text-sm">
-          <span className="font-medium text-slate-800">Giorno libero fisso: </span>
-          {gl.turnazione ? (
-            <span className="text-slate-500">in questo negozio i riposi li decide la turnazione, con i riposi scelti qui sopra: il giorno libero fisso non si usa.</span>
-          ) : !conRiposi ? (
-            <select disabled={!puoRiposi} value={gl.giorno?.giorno ?? ''} onChange={(e) => void cambiaGiornoLibero(e.target.value ? Number(e.target.value) : null)}
-              aria-label="Giorno libero fisso" className="rounded border border-slate-200 bg-white px-1.5 py-0.5 text-sm text-slate-700">
-              <option value="">da scegliere</option>
-              {GIORNI_SETTIMANA.map((g) => <option key={g} value={g}>{nomeBreve(g)}</option>)}
-            </select>
-          ) : gl.giorno ? (
-            <span className="text-slate-600">{nomeBreve(gl.giorno.giorno)} <span className="text-slate-400">({gl.giorno.origine === 'manuale' ? 'deciso a mano' : 'scelto dal sistema'})</span></span>
-          ) : (
-            <span className="text-slate-500">non ancora scelto: lo sceglie il sistema alla prima proposta dei turni.</span>
-          )}
+          <span className="font-medium text-slate-800">Giorno libero preferito: </span>
+          <select disabled={!puoRiposi} value={gl.giorno?.origine === 'manuale' ? gl.giorno.giorno : ''} onChange={(e) => void cambiaGiornoLibero(e.target.value ? Number(e.target.value) : null)}
+            aria-label="Giorno libero preferito" className="rounded border border-slate-200 bg-white px-1.5 py-0.5 text-sm text-slate-700">
+            <option value="">lo decide l’azienda</option>
+            {GIORNI_SETTIMANA.map((g) => <option key={g} value={g}>{nomeBreve(g)}</option>)}
+          </select>
         </div>
       )}
       {(puoLavoro || puoRip) && (
