@@ -1035,7 +1035,7 @@ function riempiOre(q: Quadro, st: Stato): void {
         for (const fine of [true, false]) {
           for (const d of ordine) {
             if ((giornoIso(q.giorni[d].data) >= 5) !== fine || st[p][d] || q.giorni[d].chiuso) continue;
-            if (!q.preferiti[p] && q.nuove.giornoLibero?.get(q.persone[p].id) === giornoIso(q.giorni[d].data)) continue;
+            if (q.prefPresenti[p] === 0 && q.nuove.giornoLibero?.get(q.persone[p].id) === giornoIso(q.giorni[d].data)) continue;
             for (const n of possibili(q, p, d, 60, [q.minLavoro])) {
               st[p][d] = n;
               const c = costo(q, st);
