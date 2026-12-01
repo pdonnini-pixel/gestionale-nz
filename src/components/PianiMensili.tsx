@@ -38,7 +38,7 @@ import {
   REGOLE_DEFAULT, minuti, copertura, mancanza, type EventoNegozio, type GiornoPiano, type RegoleTurni, type Turno,
 } from '../lib/turni';
 import { turniCheValgono, quotaSettimanaDelMese, type PianoDelMese } from '../lib/turniFuoriMese';
-import { cambiaBlocco, ferieDellaFotografia, fotografaSettimana, giorniBloccati, lunediBloccati, turniDellaFotografia, type FerieFotografata, type TurnoFotografato } from '../lib/settimaneBloccate';
+import { cambiaBlocco, ferieDellaFotografia, fotografaSettimana, giorniBloccati, lunediBloccati, riposiDellaFotografia, turniDellaFotografia, type FerieFotografata, type RiposoFotografato, type TurnoFotografato } from '../lib/settimaneBloccate';
 import { chiHaChiuso } from '../lib/lunediFisso';
 import {
   quadroPersona, scegliGiorni, rifinisciProposte, misuraPiano, maturaIlMese, messaggioDopoModifica, quotaDelMese, inBassaStagione, type StagioneFerie, type VoceFerie, type GiornoFerieEsistente, type PropostaFerie, type RateoPersona, type RestoFerie,
@@ -163,7 +163,7 @@ type BaseMese = {
    * Settimane bloccate da rimettere uguali nel piano che si sta creando (01/12/2026, migration 501):
    * i loro turni sono fissi per il motore e nei loro giorni il motore non scrive niente.
    */
-  bloccate?: { lunedi: string[]; giorni: Set<string>; turni: TurnoDb[]; ferie: FerieFotografata[] };
+  bloccate?: { lunedi: string[]; giorni: Set<string>; turni: TurnoDb[]; ferie: FerieFotografata[]; riposi: RiposoFotografato[] };
 };
 const ID_NUOVA = 'nuova-';
 type TurnoDb = { id: string; employee_id: string; data: string; inizio: string; fine: string; pausa_minuti: number; stato: string; origine: string; straordinario?: boolean; ore_straordinario?: number; straordinario_a_mano?: boolean | null; straordinario_motivo?: string | null };
@@ -855,7 +855,11 @@ export default function PianiMensili({ companyId, outletId, nomeNegozio, dati, p
         })));
         if (error) throw error;
       }
-      const liberi = [...esito.weekendLiberi].filter(([data]) => !giorniFermi.has(data)).flatMap(([data, ids]) => ids.filter((id) => !id.startsWith(ID_NUOVA)).map((id) => ({ plan_id: planId, company_id: companyId, employee_id: id, data })));
+      const liberi = [
+        ...[...esito.weekendLiberi].filter(([data]) => !giorniFermi.has(data)).flatMap(([data, ids]) => ids.filter((id) => !id.startsWith(ID_NUOVA)).map((id) => ({ plan_id: planId, company_id: companyId, employee_id: id, data }))),
+        // i riposi delle settimane bloccate tornano com'erano
+        ...(b.bloccate?.riposi ?? []).map((x) => ({ plan_id: planId, company_id: companyId, employee_id: x.employee_id, data: x.data })),
+      ];
       if (liberi.length) {
         const { error } = await supabase.from('shift_plan_weekend_off').insert(liberi);
         if (error) throw error;
@@ -1144,14 +1148,19 @@ export default function PianiMensili({ companyId, outletId, nomeNegozio, dati, p
   const tabellaBloccate = () => (supabase as unknown as SupabaseClient).from('shift_settimane_bloccate');
   const senzaTabella = (e: { code?: string; message?: string } | null) => !!e && (e.code === '42P01' || e.code === 'PGRST205' || /shift_settimane_bloccate/.test(e.message ?? ''));
   const caricaSettimaneBloccate = async (): Promise<BaseMese['bloccate'] | null> => {
-    const { data, error } = await tabellaBloccate().select('lunedi, turni, ferie').eq('outlet_id', outletId).eq('mese', `${mese}-01`);
+    // i riposi (505) dove la colonna non c'è ancora si leggono come nessuno
+    const leggi = (campi: string) => tabellaBloccate().select(campi).eq('outlet_id', outletId).eq('mese', `${mese}-01`);
+    let r = await leggi('lunedi, turni, ferie, riposi');
+    if (r.error && /riposi/.test(r.error.message ?? '')) r = await leggi('lunedi, turni, ferie');
+    const { data, error } = r;
     if (error) { if (senzaTabella(error)) return null; throw error; }
-    const righe = (data as { lunedi: string; turni: unknown; ferie: unknown }[] | null) ?? [];
+    const righe = (data as unknown as { lunedi: string; turni: unknown; ferie: unknown; riposi?: unknown }[] | null) ?? [];
     const lunedi = lunediBloccati(righe.map((r) => r.lunedi));
     const turni: TurnoDb[] = righe.flatMap((r) => turniDellaFotografia(r.turni, r.lunedi, mese))
       .map((t: TurnoFotografato, i) => ({ id: `bloccato-${i}`, stato: 'bozza', ...t }));
     const ferie = righe.flatMap((r) => ferieDellaFotografia(r.ferie, r.lunedi, mese));
-    return { lunedi, giorni: giorniBloccati(lunedi), turni, ferie };
+    const riposi = righe.flatMap((x) => riposiDellaFotografia(x.riposi, x.lunedi, mese));
+    return { lunedi, giorni: giorniBloccati(lunedi), turni, ferie, riposi };
   };
   /** Scrive (o riscrive) la fotografia della settimana bloccata con i turni del piano di adesso. false = tabella assente. */
   const salvaFotografia = async (planId: string, lun: string): Promise<boolean> => {
@@ -1164,9 +1173,13 @@ export default function PianiMensili({ companyId, outletId, nomeNegozio, dati, p
     const gv = giorniSett.length ? await caricaGiorniConVoce(companyId, giorniSett[0], giorniSett[giorniSett.length - 1]) : { ha411: false, giorni: [] };
     const ferie: FerieFotografata[] = gv.giorni.filter((g) => eProposta(g) && g.plan_id === planId && giorniSett.includes(g.data))
       .map((g) => ({ employeeId: g.employee_id, data: g.data, voce: g.voce, tipo: g.tipo === 'ore' ? 'ore' : 'giornata', ore: Number(g.ore) }));
+    // i riposi scelti (anche a mano) della settimana: tornano anche loro (01/12/2026, 505)
+    const wo = await supabase.from('shift_plan_weekend_off').select('employee_id, data').eq('plan_id', planId);
+    if (wo.error) throw wo.error;
+    const riposi = riposiDellaFotografia(wo.data ?? [], lun, mese);
     const { data: u } = await supabase.auth.getUser();
     const { error } = await tabellaBloccate().upsert({
-      company_id: companyId, outlet_id: outletId, mese: `${mese}-01`, lunedi: lunediDi(lun), turni, ferie,
+      company_id: companyId, outlet_id: outletId, mese: `${mese}-01`, lunedi: lunediDi(lun), turni, ferie, riposi,
       bloccata_da: u.user?.id ?? null, aggiornata_il: new Date().toISOString(),
     }, { onConflict: 'outlet_id,mese,lunedi' });
     if (error) { if (senzaTabella(error)) return false; throw error; }
