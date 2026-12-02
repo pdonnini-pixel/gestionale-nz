@@ -248,6 +248,11 @@ Deno.serve(async (req: Request) => {
       const payer: string | null = t.payer ?? null;
       const payee: string | null = t.payee ?? null;
       const status: string = (t.status ?? "BOOKED").toString().toUpperCase();
+      // La copia acube_transactions accetta solo 'posted' o 'pending'
+      // (acube_transactions_status_check). A-Cube manda «BOOKED»: scritto cosi' ogni
+      // blocco veniva rifiutato e la copia era ferma, su NZ dal 26/05/2026 e su Zago
+      // da sempre (02/12/2026). Lo stato in bank_transactions resta quello di prima.
+      const stagingStatus: string = status === "PENDING" ? "pending" : "posted";
       const hash = dedupHash(accountUuid, txid, madeOn, amount);
 
       if (knownAcubeAccounts.has(accountUuid)) {
@@ -262,7 +267,7 @@ Deno.serve(async (req: Request) => {
           description,
           payer,
           payee,
-          status,
+          status: stagingStatus,
           category: t.category ?? null,
           categorization_confidence: t.categorizationConfidence ?? t.categorization_confidence ?? null,
           mcc: t.mcc ?? null,
