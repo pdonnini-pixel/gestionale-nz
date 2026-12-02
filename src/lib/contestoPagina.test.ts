@@ -90,4 +90,11 @@ describe("assistente: contesto della pagina esatta (01/12/2026)", () => {
     }
     expect(contestoPerAssistente({ guida: dip, percorso: '/dipendenti/mario-rossi', ricerca: '', aVideo: null }).titolo).toBe('Scheda del dipendente');
   });
+
+  it('da Organico l\'assistente riceve anche la domanda frequente sull\'importazione', () => {
+    const c = contestoPerAssistente({ guida: dip, percorso: '/dipendenti/organico', ricerca: '', aVideo: null });
+    expect(c.testo).toContain('Come importo i dati nella sezione Dipendenti?');
+    expect(c.testo).toContain('Le presenze non si importano');
+    expect(c.testo.length).toBeLessThanOrEqual(20000);
+  });
 });
