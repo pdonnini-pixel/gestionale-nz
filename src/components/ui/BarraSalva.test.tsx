@@ -45,6 +45,13 @@ describe('barra Salva', () => {
     expect(salvati).toEqual(['ferie']);
   });
 
+  it('sempre visibile: senza modifiche «Salva» c’è ma è spento', () => {
+    const el = monta(h(BarraSalvaProvider, { sempreVisibile: true, dove: 'Valdichiana' }, h(Blocco, { id: 'pause', sporco: false })));
+    expect(el.textContent).toContain('Nessuna modifica da salvare per Valdichiana');
+    const b = [...el.querySelectorAll('button')].find((x) => x.textContent?.includes('Salva'))!;
+    expect(b.disabled).toBe(true);
+  });
+
   it('senza barra (scheda dipendente) il blocco tiene il suo pulsante', () => {
     const el = monta(h(Blocco, { id: 'persona', sporco: true }));
     expect(el.textContent).toBe('persona: pulsante suo');
