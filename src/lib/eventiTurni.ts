@@ -48,6 +48,15 @@ export function leggiRegoleEvento(json: unknown): RegoleEvento | null {
   return out;
 }
 
+/**
+ * Un giorno singolo vale come un sabato: delle sue regole contano solo ferie e permessi, se
+ * scritti (dalla finestra del giorno o da una circolare dei village, migration 526). Null se mancano.
+ */
+function soloFeriePermessi(r: RegoleEvento | null): RegoleEvento | null {
+  if (!r || (typeof r.ferie !== 'boolean' && typeof r.permessi !== 'boolean')) return null;
+  return { ...(typeof r.ferie === 'boolean' ? { ferie: r.ferie } : {}), ...(typeof r.permessi === 'boolean' ? { permessi: r.permessi } : {}) };
+}
+
 /** Una riga di outlet_events come arriva dal database, con le regole gia' controllate. */
 export function eventoDaRiga(r: Record<string, unknown>): EventoNegozio {
   const tipo = r.tipo === 'giorno' || r.tipo === 'periodo' ? r.tipo : null;
@@ -62,7 +71,7 @@ export function eventoDaRiga(r: Record<string, unknown>): EventoNegozio {
     blocca_ferie: !!r.blocca_ferie,
     straordinari: !!r.straordinari,
     nota: (r.nota as string) ?? null,
-    ...(tipo ? { tipo, regole: tipo === 'periodo' ? leggiRegoleEvento(r.regole) : null, regole_origine: origine } : {}),
+    ...(tipo ? { tipo, regole: tipo === 'periodo' ? leggiRegoleEvento(r.regole) : soloFeriePermessi(leggiRegoleEvento(r.regole)), regole_origine: origine } : {}),
   };
 }
 

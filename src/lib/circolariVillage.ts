@@ -255,7 +255,9 @@ export function pianoCircolare(ing: IngressoPiano): PianoCircolare {
       data_dal: dal,
       data_al: al,
       tipo: dal === al ? 'giorno' : 'periodo',
-      regole: dal === al ? null : regoleDellaPromozione(ing.regoleNegozio, forte),
+      // un giorno singolo vale come un sabato, ma ferie e permessi si scrivono lo stesso: senza, il
+      // database lo tratterebbe come giorno speciale e seguirebbe la scelta del negozio sui festivi
+      regole: dal === al ? { ferie: !forte, permessi: !forte } : regoleDellaPromozione(ing.regoleNegozio, forte),
       regole_origine: 'sabato',
       blocca_ferie: forte,
       straordinari: forte,

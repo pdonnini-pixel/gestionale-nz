@@ -93,7 +93,7 @@ describe('il piano di una circolare', () => {
     expect(carico.outlet_id).toBe(VDC);
     expect(carico.promozioni.map((p) => p.esito)).toEqual(['creata', 'creata', 'creata', 'creata']);
     const flash = carico.promozioni[2].nuovi[0];
-    expect(flash).toMatchObject({ tipo: 'giorno', regole: null, data_dal: '2027-05-08', blocca_ferie: false, straordinari: false });
+    expect(flash).toMatchObject({ tipo: 'giorno', regole: { ferie: true, permessi: true }, data_dal: '2027-05-08', blocca_ferie: false, straordinari: false });
     const black = carico.promozioni[3].nuovi[0];
     expect(black).toMatchObject({ tipo: 'periodo', regole_origine: 'sabato', regole: { ferie: true, permessi: true } });
     expect(black.nota).toContain('Circolare 50/2026 Valdichiana Designer Village');

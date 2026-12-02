@@ -27,6 +27,8 @@ describe('regole di un periodo speciale', () => {
     expect(periodo).toMatchObject({ tipo: 'periodo', regole: { riposi_min: 1, guida: false }, regole_origine: 'manuale', outlet_ids: ['n1'] });
     // un giorno singolo non ha regole proprie: vale come un sabato
     expect(eventoDaRiga({ nome: 'Immacolata', data_dal: '2026-12-08', data_al: '2026-12-08', tipo: 'giorno', regole: { tutti: false } }).regole).toBeNull();
+    // ma ferie e permessi scritti sul giorno contano (circolari dei village, migration 526)
+    expect(eventoDaRiga({ nome: 'Flash Day', data_dal: '2027-05-08', data_al: '2027-05-08', tipo: 'giorno', regole: { ferie: true, permessi: true, tutti: false } }).regole).toEqual({ ferie: true, permessi: true });
   });
 
   it('regole di partenza: come un sabato o una domenica, copiate da un altro evento, a mano', () => {
