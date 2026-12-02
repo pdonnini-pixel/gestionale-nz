@@ -85,7 +85,8 @@ export default function TurniNegozi({ companyId, soloNegozi }: Props) {
     fai();
   };
   const [uscita, setUscita] = useState<{ cosa: string; risolvi: (r: 'resta' | 'scarta' | 'salva') => void } | null>(null);
-  const chiediUscita = (cosa: string) => new Promise<'resta' | 'scarta' | 'salva'>((risolvi) => setUscita({ cosa, risolvi }));
+  // una domanda alla volta: se ne arriva un'altra mentre e' aperta, la prima si chiude con «resta»
+  const chiediUscita = (cosa: string) => new Promise<'resta' | 'scarta' | 'salva'>((risolvi) => setUscita((prima) => { prima?.risolvi('resta'); return { cosa, risolvi }; }));
   const rispondi = (r: 'resta' | 'scarta' | 'salva') => {
     if (!uscita) return;
     setUscita(null);
@@ -229,7 +230,7 @@ export default function TurniNegozi({ companyId, soloNegozi }: Props) {
   const TITOLO: Partial<Record<SottoTurni, string>> = { calendario: 'Orari e calendario', fabbisogno: 'Fabbisogno e traffico', regole: 'Regole dei turni', ferie: 'Ferie del negozio', persone: 'Persone', servizi: 'Servizi e trasferte' };
 
   return (
-    <BarraSalvaProvider apiRef={barra} dove={scelto ? nomeNegozio(scelto) : undefined} sempreVisibile={!!scelto && RESTO.some((r) => r.k === sotto)}>
+    <BarraSalvaProvider apiRef={barra} dove={scelto ? nomeNegozio(scelto) : undefined} sempreVisibile={!!scelto && puoScrivere && RESTO.some((r) => r.k === sotto)}>
     <div className="space-y-4">
       <Modal open={uscita !== null} onClose={() => rispondi('resta')} title="Modifiche non salvate" closeOnBackdrop={false}>
         <p className="text-sm text-slate-700">{scelto ? `Per ${nomeNegozio(scelto)} hai` : 'Hai'} cambiato {uscita?.cosa} senza salvare. Se esci senza salvare queste modifiche si perdono.</p>
