@@ -1,3 +1,41 @@
+> ## Una nota di credito non si paga, si scala: il controllo RiBa non vale per lei (02/12/2026)
+>
+> Migration `20261202_519` su **NZ e Zago**, impronta di `rpc_confirm_riba_distinta_line`
+> `3c45a61c9421946e4e4992f6b2a2e080` su tutti e due. Trovata componendo gli effetti della
+> distinta 139611727: la funzione rispondeva «NON_RIBA: una o piu' scadenze non sono a ricevuta
+> bancaria», e la scadenza incriminata era sempre una **nota di credito**.
+>
+> `fn_payable_is_riba` legge `payables.payment_method` della riga e guarda il fornitore solo se
+> e' NULL. Le note di credito arrivano quasi sempre con `payment_method = 'bonifico_ordinario'`
+> scritto sulla riga, anche da fornitori che pagano a RiBa e anche quando la nota porta il
+> codice **MP12**, che e' proprio la ricevuta bancaria. Misura del 02/12 sulle note citate dagli
+> effetti del 30/11: **11 righe su 12** risultavano «non RiBa». Significa che quegli effetti non
+> li avrebbe potuti comporre nessuno, nemmeno dalla pagina: non era un problema della sessione
+> tecnica, era un difetto del prodotto.
+>
+> Ora nel conteggio delle scadenze non-RiBa entrano solo le righe positive. Una nota non si
+> **paga**, si **scala** dentro l'effetto: che metodo di pagamento porti scritto non conta.
+> Le fatture restano controllate come prima, e tutto il resto della funzione e' identico
+> (guardia della migration 380 compresa): l'innesto e' stato fatto sul testo vivo con
+> `pg_get_functiondef` + `replace`, verificando che la riga vecchia sparisca e che la guardia
+> resti.
+>
+> **I cinque effetti composti** (`NZ_ONLY_20261202_518`): righe 2 (TANESINI 6.561,77), 3 (S.B.A.
+> 16.679,35), 5 (MIAN 48.375,23), 14 (GRUPPO FB 15.921,06) e 17 (SHINE 12.263,44). La migration
+> rifa' le stesse scritture di `rpc_confirm_riba_distinta_line` con le stesse guardie, perche'
+> la funzione pretende `auth.uid()` con ruolo contabile o super_advisor e da una sessione
+> tecnica quell'utente non esiste: meglio una migration tracciata che impersonare una persona.
+> `created_by` dei collegamenti delle note resta NULL e in `payable_actions` c'e' scritto che
+> a comporre e' stata la 518. Le rate non si scelgono per id scritti a mano ma con un criterio
+> leggibile (fornitore, scadenza, stato, nessun movimento bancario), e la migration si ferma se
+> la somma non fa l'importo dell'effetto.
+>
+> **Esito sulla distinta 139611727**: 31 righe `confirmed` e una `matched`, zero da comporre;
+> i tre addebiti della banca (3.050,91 / 49.330,83 / 84.612,17) agganciati da
+> `riba_distinta_addebiti`, 75 rate in tutto; nessuna domanda aperta (`NZ_ONLY_20261202_520`).
+> Quadratura finale: fatture agganciate 138.108,59, meno 1.126,68 di note compensate, fa
+> 136.981,91 di effetti, piu' 12,00 di commissioni = **136.993,91**, l'addebito della banca.
+
 > ## I fornitori scalano le note di credito a pezzi, e il loro scadenzario comanda (02/12/2026)
 >
 > Il 01/12 abbiamo chiesto a Sabrina il dettaglio dei quattro effetti della distinta 139611727
