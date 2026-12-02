@@ -11,6 +11,7 @@ import {
 } from 'lucide-react'
 import { PAGE_GUIDES, type PageGuide } from '../data/pageGuides'
 import { TUTORIAL_BY_ID, tutorialFile, tutorialAsText, type GuideTutorial } from '../data/guideTutorials'
+import { righeChat } from '../lib/testoChat'
 import { contestoPerAssistente, leggiAVideo, ricercaUtile, sottopaginaDa } from '../lib/contestoPagina'
 import { useAuth } from '../hooks/useAuth'
 import { useCompanyLabels } from '../hooks/useCompanyLabels'
@@ -83,7 +84,12 @@ function Bubble({ role, content }: ChatMsg) {
             : 'bg-slate-100 text-slate-700 rounded-bl-sm'
         }`}
       >
-        {content}
+        {role === 'user' ? content : righeChat(content).map((r, i, tutte) => (
+          <span key={i} className={r.titolo ? 'block font-semibold text-slate-800' : undefined}>
+            {r.pezzi.map((p, j) => (p.neretto ? <strong key={j} className="font-semibold text-slate-800">{p.testo}</strong> : p.testo))}
+            {!r.titolo && i < tutte.length - 1 ? '\n' : null}
+          </span>
+        ))}
       </div>
     </div>
   )
