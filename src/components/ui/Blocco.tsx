@@ -30,9 +30,13 @@ type Props = {
   etichetta?: string;
   className?: string;
   children?: ReactNode;
+  /** come si salva (Patrizio, 02/12/2026): «subito» per gli elenchi, «salva» per i moduli con la barra in fondo */
+  salvataggio?: 'subito' | 'salva';
+  /** il blocco vale per piu' negozi, non solo per quello scelto */
+  piuNegozi?: boolean;
 };
 
-export default function Blocco({ colore, titolo, n, sotto, azione, etichetta, className = '', children }: Props) {
+export default function Blocco({ colore, titolo, n, sotto, azione, etichetta, className = '', children, salvataggio, piuNegozi }: Props) {
   const c = COLORI[colore];
   return (
     <section aria-label={etichetta ?? (typeof titolo === 'string' ? titolo : undefined)}
@@ -43,7 +47,11 @@ export default function Blocco({ colore, titolo, n, sotto, azione, etichetta, cl
           <h3 className="font-bold text-sm">{titolo}</h3>
           {sotto && <span className="text-xs font-normal opacity-90">{sotto}</span>}
         </div>
-        {azione}
+        <div className="flex flex-wrap items-center gap-1.5">
+          {piuNegozi && <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full border border-current bg-white/70">vale per più negozi</span>}
+          {salvataggio && <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full border border-current bg-white/70">{salvataggio === 'subito' ? 'si salva subito' : 'si salva con «Salva»'}</span>}
+          {azione}
+        </div>
       </div>
       {children != null && <div className="px-3.5 py-3 overflow-x-auto">{children}</div>}
     </section>

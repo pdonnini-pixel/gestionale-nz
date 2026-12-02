@@ -11,15 +11,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { indirizzoTurni, parolaAttuale, sottoDaIndirizzo, type SottoTurni } from '../lib/indirizziTurni';
-import { Clock, Sparkles } from 'lucide-react';
+import { Clock } from 'lucide-react';
 import { supabase } from '../lib/supabase';
 import { sqlNull } from '../lib/sqlNull';
-import { stimaOrariEFabbisogno } from '../lib/stimaNegozio';
 import { riassuntoOrari, type OrarioGiornoTipo } from '../lib/turni';
 import { useAuth } from '../hooks/useAuth';
 import { useToast } from './Toast';
 import { organicoAllaData, oggiRoma, nomePersona } from '../lib/organico';
-import { caricaChiusurePerStima, caricaOrganico, nomeNegozio, puoDecidereFabbisogno, puoTenereOrganico, type DatiOrganico } from '../lib/organicoDati';
+import { caricaOrganico, nomeNegozio, puoDecidereFabbisogno, puoTenereOrganico, type DatiOrganico } from '../lib/organicoDati';
 import PianoTurni from './PianoTurni';
 import OrariNegozio, { type SezioneTurni } from './OrariNegozio';
 
@@ -32,6 +31,8 @@ import CaricaCircolareVillage from './CaricaCircolareVillage';
 import QuandoLavoraNegozio from './QuandoLavoraNegozio';
 import ServiziNegozi from './ServiziNegozi';
 import Blocco from './ui/Blocco';
+import { BarraSalvaProvider, type ApiBarraSalva } from './ui/BarraSalva';
+import { useConferma } from './ui/Conferma';
 import { guidaConRipiego } from '../lib/guidaNegozio';
 
 type Props = {
@@ -67,12 +68,20 @@ export default function TurniNegozi({ companyId, soloNegozi }: Props) {
   // Impostazioni con modifiche non salvate: prima di cambiare negozio o pulsante si chiede (salva,
   // lascia perdere, resta). Fra le quattro impostazioni di OrariNegozio no: le modifiche restano li'.
   const guardiaOrari = useRef<(() => Promise<boolean>) | null>(null);
+  // la barra «Salva» in fondo alla pagina: chi cambia impostazione o negozio con modifiche aperte se lo sente chiedere
+  const barra = useRef<ApiBarraSalva | null>(null);
+  const { conferma } = useConferma();
   const seSiPuo = async (fai: () => void, verso?: SottoTurni) => {
     if (verso && SEZIONI_ORARI.includes(sotto as SezioneTurni) && SEZIONI_ORARI.includes(verso as SezioneTurni)) { fai(); return; }
     if (guardiaOrari.current && !(await guardiaOrari.current())) return;
+    const aperte = (barra.current?.voci() ?? []).filter((v) => !v.guardiaPropria);
+    if (aperte.length) {
+      const ok = await conferma({ titolo: 'Modifiche non salvate', testo: <>Hai cambiato {aperte.map((v) => v.etichetta).join(', ')} senza salvare. Salvo prima di cambiare pagina?</>, ok: 'Salva e continua' });
+      // orari, fasce e regole hanno gia' avuto la loro domanda: salvati o scartati, qui non si riscrivono
+      if (!ok || !(await barra.current!.salvaTutto({ senzaGuardiaPropria: true }))) return;
+    }
     fai();
   };
-  const [stimo, setStimo] = useState(false);
   const [viceSpento, setViceSpento] = useState(false);
   const [trafficoVisto, setTrafficoVisto] = useState(false);
   useEffect(() => { if (sotto === 'fabbisogno') setTrafficoVisto(true); }, [sotto]);
@@ -112,61 +121,9 @@ export default function TurniNegozi({ companyId, soloNegozi }: Props) {
     setNegozio(dalLink?.id ?? [...negozi].sort((a, b) => b.persone - a.persone)[0].id);
   }, [negozi, negozio, negozioLink]);
 
-  // Orari (e, per Patrizio, fabbisogno) stimati dai dati per tutti i negozi
-  // che non li hanno ancora: si scrivono solo dove manca tutto, con
-  // origine = 'stima', e restano da confermare. I negozi senza chiusure di
-  // cassa (sede, negozi non ancora aperti) restano fuori: li si inserisce a mano.
-  const stimaTutti = async () => {
-    if (!companyId) return;
-    if (guardiaOrari.current && !(await guardiaOrari.current())) return;
-    setStimo(true);
-    try {
-      const [chiusure, conOrari, conFasce] = await Promise.all([
-        caricaChiusurePerStima(companyId),
-        supabase.from('outlet_opening_hours').select('outlet_id').eq('company_id', companyId),
-        supabase.from('outlet_staffing_needs').select('outlet_id').eq('company_id', companyId),
-      ]);
-      const haOrari = new Set(((conOrari.data as { outlet_id: string }[]) ?? []).map((r) => r.outlet_id));
-      const haFasce = new Set(((conFasce.data as { outlet_id: string }[]) ?? []).map((r) => r.outlet_id));
-      const fatti: string[] = [];
-      const saltati: string[] = [];
-      for (const n of negozi) {
-        const ch = chiusure.filter((c) => c.outlet_id === n.id);
-        const lavorano = persone.filter((p) => p.outletId === n.id && p.stato === 'in_servizio');
-        const scriviOrari = !haOrari.has(n.id);
-        const scriviFasce = puoFabbisogno && !haFasce.has(n.id);
-        if (!scriviOrari && !scriviFasce) continue;
-        if (!ch.length) { saltati.push(nomeNegozio(n)); continue; }
-        const st = stimaOrariEFabbisogno(ch, lavorano.reduce((s, p) => s + (p.ore ?? 0), 0), lavorano.length);
-        if (scriviOrari) {
-          const { error } = await supabase.from('outlet_opening_hours').insert(st.orari.map((o) => ({
-            company_id: companyId, outlet_id: n.id, giorno: o.giorno, chiuso: o.chiuso, apre: o.apre, chiude: o.chiude, origine: 'stima',
-          })));
-          if (error) throw error;
-        }
-        if (scriviFasce && st.fasce.length) {
-          const { error } = await supabase.from('outlet_staffing_needs').insert(st.fasce.map((f) => ({
-            company_id: companyId, outlet_id: n.id, giorno: f.giorno, dalle: f.dalle, alle: f.alle, persone: f.persone, origine: 'stima',
-          })));
-          if (error) throw error;
-        }
-        fatti.push(nomeNegozio(n));
-      }
-      toast({
-        type: fatti.length ? 'success' : 'info',
-        message: fatti.length
-          ? `Stima fatta per ${fatti.join(', ')}: da controllare e confermare in «Orari e calendario» e «Fabbisogno e traffico».${saltati.length ? ` Senza chiusure di cassa, da inserire a mano: ${saltati.join(', ')}.` : ''}`
-          : saltati.length ? `Nessuna stima possibile: senza chiusure di cassa ${saltati.join(', ')}.` : 'Tutti i negozi hanno già orari e fabbisogno.',
-        duration: 12000,
-      });
-      setVersione((v) => v + 1);
-      setVersioneOrari((v) => v + 1);
-    } catch (e) {
-      toast({ type: 'error', message: e instanceof Error ? e.message : 'Stima non riuscita.' });
-    } finally {
-      setStimo(false);
-    }
-  };
+  // «Stima i negozi vuoti dai dati» tolta il 02/12/2026 (Patrizio: «quei due meccanismi lassù non servono più?»):
+  // su NZ tutti i negozi hanno gia' orario e fasce scritti a mano. Un negozio nuovo usa «Proponi dai dati»
+  // dentro il suo blocco vuoto, in «Orari e calendario» e «Fabbisogno e traffico».
 
   if (!companyId) return null;
   if (!dati) return <div className="text-slate-400 py-12 text-center">Caricamento…</div>;
@@ -263,6 +220,7 @@ export default function TurniNegozi({ companyId, soloNegozi }: Props) {
   const TITOLO: Partial<Record<SottoTurni, string>> = { calendario: 'Orari e calendario', fabbisogno: 'Fabbisogno e traffico', regole: 'Regole dei turni', ferie: 'Ferie del negozio', persone: 'Persone', servizi: 'Servizi e trasferte' };
 
   return (
+    <BarraSalvaProvider apiRef={barra} dove={scelto ? nomeNegozio(scelto) : undefined}>
     <div className="space-y-4">
       {/* Si parte dal negozio (Patrizio, 12/11/2026): chi ne vede uno solo trova subito il suo. */}
       <div className="bg-white border border-slate-200 rounded-xl p-4 flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
@@ -304,23 +262,32 @@ export default function TurniNegozi({ companyId, soloNegozi }: Props) {
         ))}
       </nav>
 
+      <div>
+        <h2 className="text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-2">Impostazioni del negozio</h2>
+        <nav className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-2.5" aria-label="Impostazioni del negozio">
+          {RESTO.map((r) => (
+            <button key={r.k} type="button" onClick={() => { if (r.k !== sotto) seSiPuo(() => setSotto(r.k), r.k); }} aria-current={sotto === r.k ? 'page' : undefined}
+              className={`text-left rounded-xl border p-3 bg-white ${sotto === r.k ? 'border-slate-900 ring-1 ring-slate-900' : 'border-slate-200 hover:border-slate-400'}`}>
+              <span className="block font-semibold text-sm text-slate-900">{r.t}</span>
+              <span className="block text-xs text-slate-500">{r.d}</span>
+            </button>
+          ))}
+        </nav>
+      </div>
+
       {TITOLO[sotto] && (
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="text-lg font-semibold text-slate-900">{TITOLO[sotto]}{scelto ? ` di ${nomeNegozio(scelto)}` : ''}</h2>
-          {puoScrivere && (sotto === 'calendario' || sotto === 'fabbisogno') && <button type="button" onClick={stimaTutti} disabled={stimo}
-            title={puoFabbisogno ? 'Orari e fabbisogno stimati dai dati, solo per i negozi che non li hanno' : 'Orari stimati dai dati, solo per i negozi che non li hanno (il fabbisogno lo decide la direzione, profilo Super Advisor)'}
-            className="inline-flex items-center gap-1.5 text-sm px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 disabled:opacity-50">
-            <Sparkles size={14} /> {stimo ? 'Stimo…' : 'Stima i negozi vuoti dai dati'}
-          </button>}
+
         </div>
       )}
 
       {scelto && sotto === 'persone' && (
         <div className="grid grid-cols-1 xl:grid-cols-2 gap-4 items-start">
-          <Blocco colore="nero" n={1} titolo="Referente e vice referente" sotto="le sole a fare il versamento; il lunedì una delle due è in negozio">
+          <Blocco colore="nero" n={1} salvataggio="subito" titolo="Referente e vice referente" sotto="le sole a fare il versamento; il lunedì una delle due è in negozio">
             {selettoriGuida}
           </Blocco>
-          <Blocco colore="verde" n={2} titolo="Quando lavora e giorni liberi" className="xl:col-span-2">
+          <Blocco colore="verde" n={2} salvataggio="salva" titolo="Quando lavora e giorni liberi" className="xl:col-span-2">
             <p className="text-xs text-slate-600 mb-3">Per ogni persona: in quali giorni lavora (anche festivi e giorni speciali) e quali giorni liberi preferisce. Per legge c’è sempre almeno un giorno di riposo a settimana; quanti riposi a testa si decide in «Regole dei turni».</p>
             <QuandoLavoraNegozio key={scelto.id} companyId={companyId} outletId={scelto.id} persone={delNegozio.map((p) => ({ id: p.scheda.id, nome: nomePersona(p.scheda), ore: p.ore ?? null })).sort((a, b) => a.nome.localeCompare(b.nome, 'it'))} puoRiposi={puoScrivere} />
           </Blocco>
@@ -330,7 +297,7 @@ export default function TurniNegozi({ companyId, soloNegozi }: Props) {
         <ServiziNegozi key={scelto.id} companyId={companyId} outletId={scelto.id} nomeNegozio={nomeNegozio(scelto)} puoScrivere={puoScrivere} persone={personeDelNegozio} />
       )}
       {sotto === 'servizi' && companyId && dati && (
-        <Blocco colore="ambra" n={4} titolo="Trasferte" sotto="chi va a lavorare in un altro negozio">
+        <Blocco colore="ambra" n={4} salvataggio="subito" piuNegozi titolo="Trasferte" sotto="chi va a lavorare in un altro negozio">
           <TrasferteNegozi companyId={companyId} dati={dati} puoScrivere={puoScrivere} />
         </Blocco>
       )}
@@ -350,7 +317,7 @@ export default function TurniNegozi({ companyId, soloNegozi }: Props) {
           personeInServizio={delNegozio.length} persone={personeDelNegozio} />
       )}
       {scelto && sotto === 'calendario' && (
-        <Blocco colore="viola" n={2} titolo="Eventi e giorni speciali" sotto={`di ${nomeNegozio(scelto)}`}>
+        <Blocco colore="viola" n={3} salvataggio="subito" titolo="Eventi e giorni speciali" sotto={`di ${nomeNegozio(scelto)}`}>
           <CaricaCircolareVillage key={scelto.id} companyId={companyId} outletId={scelto.id} nomeNegozio={nomeNegozio(scelto)}
             negozi={negozi.map((n) => ({ id: n.id, nome: nomeNegozio(n) }))} puoScrivere={puoScrivere} onCaricata={() => setVersione((v) => v + 1)} />
           <EventiDelNegozio key={`${scelto.id}-${versione}`} companyId={companyId} outletId={scelto.id} nomeNegozio={nomeNegozio(scelto)}
@@ -362,23 +329,12 @@ export default function TurniNegozi({ companyId, soloNegozi }: Props) {
           e il suo esito (con le eventuali conferme) e' ancora li' quando si torna. */}
       {trafficoVisto && (
         <div hidden={sotto !== 'fabbisogno'}>
-          <Blocco colore="azzurro" n={2} titolo="Traffico MODA" sotto="gli ingressi su cui si calcolano le persone">
+          <Blocco colore="azzurro" n={2} piuNegozi titolo="Traffico MODA" sotto="gli ingressi su cui si calcolano le persone">
             <TrafficoModa companyId={companyId} negozi={dati.negozi} puoScrivere={puoScrivere} soloTabella />
           </Blocco>
         </div>
       )}
-      <div>
-        <h2 className="text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-2">Impostazioni del negozio</h2>
-        <nav className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-2.5" aria-label="Impostazioni del negozio">
-          {RESTO.map((r) => (
-            <button key={r.k} type="button" onClick={() => { if (r.k !== sotto) seSiPuo(() => setSotto(r.k), r.k); }} aria-current={sotto === r.k ? 'page' : undefined}
-              className={`text-left rounded-xl border p-3 bg-white ${sotto === r.k ? 'border-slate-900 ring-1 ring-slate-900' : 'border-slate-200 hover:border-slate-400'}`}>
-              <span className="block font-semibold text-sm text-slate-900">{r.t}</span>
-              <span className="block text-xs text-slate-500">{r.d}</span>
-            </button>
-          ))}
-        </nav>
-      </div>
     </div>
+    </BarraSalvaProvider>
   );
 }

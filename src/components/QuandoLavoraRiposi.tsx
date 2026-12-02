@@ -9,6 +9,7 @@
 // persona, in Turni → «Persone». I dati non cambiano posto: accordi in employee_availability (li
 // cambia solo chi e' HR), giorni liberi in employee_riposi (chi tiene l'organico).
 
+import { useBarraSalva } from './ui/BarraSalva';
 import { useEffect, useMemo, useState } from 'react';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { supabase } from '../lib/supabase';
@@ -31,6 +32,8 @@ type Props = {
   puoRiposi: boolean;
   /** dopo un salvataggio (per aggiornare il riassunto dell'elenco in «Persone») */
   onSalvato?: () => void;
+  /** il nome della persona, per la barra «Salva» in fondo alla pagina dei Turni */
+  nome?: string;
 };
 
 const db = supabase as unknown as SupabaseClient;
@@ -73,7 +76,7 @@ function Casella({ g, acceso, tipo, disabled, motivo, onClick, etichetta }: {
   );
 }
 
-export default function QuandoLavoraRiposi({ companyId, employeeId, outletId, oreSettimanali, puoRiposi, onSalvato }: Props) {
+export default function QuandoLavoraRiposi({ companyId, employeeId, outletId, oreSettimanali, puoRiposi, onSalvato, nome }: Props) {
   const { toast } = useToast();
   const [letto, setLetto] = useState<'no' | 'si' | 'errore'>('no');
   const [salvato, setSalvato] = useState<Salvato>({ accordo: null, preferiti: [], mai: [] });
@@ -154,7 +157,7 @@ export default function QuandoLavoraRiposi({ companyId, employeeId, outletId, or
 
   const salva = async () => {
     const errore = erroreRighe(righe, extra, liberi);
-    if (errore) { toast({ type: 'error', message: errore }); return; }
+    if (errore) { toast({ type: 'error', message: errore }); return false; }
     setBusy(true);
     const fatti: string[] = [];
     try {
@@ -181,8 +184,10 @@ export default function QuandoLavoraRiposi({ companyId, employeeId, outletId, or
       }
       toast({ type: 'success', message: fatti.length ? `Salvati ${fatti.join(' e ')}: valgono per i prossimi piani dei turni e le simulazioni.` : 'Niente da salvare.' });
       onSalvato?.();
+      return true;
     } catch (e) {
       toast({ type: 'error', message: `${fatti.length ? `Salvati ${fatti.join(' e ')}, il resto no: ` : 'Non salvato: '}${e instanceof Error ? e.message : 'errore'}` });
+      return false;
     } finally {
       setBusy(false);
     }
@@ -202,6 +207,10 @@ export default function QuandoLavoraRiposi({ companyId, employeeId, outletId, or
     }
   };
 
+  // nella pagina dei Turni un solo «Salva» in fondo allo schermo (Patrizio, 02/12/2026); nella scheda dipendente resta il pulsante
+  const { inBarra } = useBarraSalva(`persona-${employeeId}`, letto === 'si' && (puoLavoro || puoRip) && cambiato
+    ? { etichetta: nome ?? 'quando lavora e giorni liberi', salva }
+    : null);
   if (letto === 'no') return <p className="text-sm text-slate-400">Caricamento…</p>;
   if (letto === 'errore') return <p className="text-sm text-red-700">Giorni di lavoro e giorni liberi non letti: riprova ricaricando la pagina. Finché non si leggono non si possono cambiare.</p>;
 
@@ -312,13 +321,13 @@ export default function QuandoLavoraRiposi({ companyId, employeeId, outletId, or
 
       {(puoLavoro || puoRip) && (
         <div className="flex flex-wrap items-center gap-2 rounded-xl border border-slate-300 bg-slate-50 px-3 py-2.5">
-          <button type="button" disabled={busy || !cambiato} onClick={salva}
-            className="px-4 py-2 rounded-lg bg-blue-600 text-white text-sm font-semibold hover:bg-blue-700 disabled:opacity-50">{busy ? 'Salvo…' : 'Salva'}</button>
+          {!inBarra && <button type="button" disabled={busy || !cambiato} onClick={salva}
+            className="px-4 py-2 rounded-lg bg-blue-600 text-white text-sm font-semibold hover:bg-blue-700 disabled:opacity-50">{busy ? 'Salvo…' : 'Salva'}</button>}
           {puoLavoro && (
             <button type="button" disabled={busy || (bozza.giorni.length === 7 && !Object.keys(bozza.fasce).length && !festivi && !speciali)} onClick={tuttoSempre}
               className="px-3 py-2 rounded-lg border border-slate-400 text-sm font-semibold text-slate-700 hover:bg-white disabled:opacity-50">Sempre disponibile</button>
           )}
-          {cambiato && !busy && <span className="text-sm text-amber-700 font-medium">● da salvare: {cosaCambia}</span>}
+          {cambiato && !busy && <span className="text-sm text-amber-700 font-medium">● da salvare: {cosaCambia}{inBarra ? ' (con «Salva» in fondo alla pagina)' : ''}</span>}
         </div>
       )}
     </div>

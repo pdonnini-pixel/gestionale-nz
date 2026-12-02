@@ -44,7 +44,7 @@ async function monta(sezione: SezioneTurni) {
 describe('OrariNegozio diviso nelle impostazioni', () => {
   it('ogni impostazione mostra solo le sue schede', async () => {
     const { d, disegna } = await monta('calendario');
-    expect(titoli(d)).toEqual(['Orario del negozio']);
+    expect(titoli(d)).toEqual(['Orario del negozio', 'Giorni chiusi e orari diversi']);
     await disegna('fabbisogno');
     expect(titoli(d)).toEqual(['Persone in negozio']);
     await disegna('regole');

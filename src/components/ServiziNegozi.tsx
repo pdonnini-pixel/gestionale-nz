@@ -3,6 +3,7 @@
 // «Persone e riposi», «Traffico MODA» e «Trasferte»; stessa grafica delle altre schede.
 // Il calendario delle consegne (CalendarioConsegne) lo usa anche la responsabile del negozio
 // dalla sua pagina, passando dalle funzioni che controllano i suoi negozi.
+import { useBarraSalva } from './ui/BarraSalva';
 import Blocco from './ui/Blocco';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Plus, Save, Trash2 } from 'lucide-react';
@@ -113,7 +114,7 @@ export function CalendarioConsegne({ servizi, dal, al, puoScrivere, onSalva, onT
   };
   return (
     <div>
-      <h4 className="text-sm font-semibold text-slate-800 mt-4">Calendario delle consegne</h4>
+      <h4 className="text-sm font-semibold text-slate-800 mt-4 flex flex-wrap items-center gap-2">Calendario delle consegne <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full border border-slate-400 text-slate-600">si salva subito</span></h4>
       <p className="text-xs text-slate-500">Il giorno abituale si ripete da solo. Qui si sposta, si cambia d’ora o si annulla la singola consegna; «nessuna consegna» vale anche quando chi consegna ha le chiavi e non serve personale.</p>
       <ul className="divide-y divide-slate-100 text-sm mt-1">
         {elenco.map((x) => (
@@ -189,7 +190,7 @@ export default function ServiziNegozi({ companyId, outletId, nomeNegozio, puoScr
   const salva = async () => {
     if (!companyId) return;
     const sbagliati = [...errori(riceve ? scarico : []), ...errori(fa ? pulizie : [])];
-    if (sbagliati.length) { toast({ type: 'error', message: `L’ora di fine deve venire dopo quella di inizio: ${sbagliati.join(', ')}.` }); return; }
+    if (sbagliati.length) { toast({ type: 'error', message: `L’ora di fine deve venire dopo quella di inizio: ${sbagliati.join(', ')}.` }); return false; }
     setSalvando(true);
     try {
       await salvaRicorrenti(companyId, outletId, 'scarico', riceve ? scarico : []);
@@ -197,10 +198,14 @@ export default function ServiziNegozi({ companyId, outletId, nomeNegozio, puoScr
       await salvaTetto(companyId, outletId, tetto?.giorni.length ? tetto : null);
       toast({ type: 'success', message: `Servizi di ${nomeNegozio} salvati. Valgono dai prossimi turni proposti dal sistema.` });
       await carica();
+      return true;
     } catch (e) {
       toast({ type: 'error', message: `Servizi non salvati: ${e instanceof Error ? e.message : 'errore'}` });
+      return false;
     } finally { setSalvando(false); }
   };
+  // un solo «Salva» in fondo allo schermo (Patrizio, 02/12/2026)
+  const { inBarra } = useBarraSalva(`servizi-${outletId}`, puoScrivere && cambiato ? { etichetta: 'scarico merce, pulizie e persone nella giornata', salva } : null);
 
   const conCalendario = async (fai: () => Promise<void>, ok: string) => {
     setSalvando(true);
@@ -218,7 +223,7 @@ export default function ServiziNegozi({ companyId, outletId, nomeNegozio, puoScr
     <div className="space-y-4">
       <h2 className="text-lg font-semibold text-slate-900">Scarico merce e pulizie di {nomeNegozio}</h2>
       <div className="grid grid-cols-1 xl:grid-cols-2 gap-4 items-start">
-        <Blocco colore="viola" n={1} titolo="Scarico merce" etichetta="Scarico merce">
+        <Blocco colore="viola" n={1} titolo="Scarico merce" salvataggio="salva" etichetta="Scarico merce">
           <p className="text-xs text-slate-600 mb-3">Quando arriva la merce. Durante lo scarico in negozio servono almeno quelle persone: se i turni le hanno già non si aggiunge niente, altrimenti la regola le mette, sopra MODA e sopra le fasce. Se la consegna cade all’apertura servono dall’apertura.</p>
           <div className="flex items-center justify-between gap-3 py-2 border-t border-slate-200 text-sm">
             <span className="text-slate-700">Il negozio riceve la merce</span>
@@ -238,7 +243,7 @@ export default function ServiziNegozi({ companyId, outletId, nomeNegozio, puoScr
           )}
         </Blocco>
 
-        <Blocco colore="azzurro" n={2} titolo="Pulizie prima dell’apertura" etichetta="Pulizie prima dell’apertura">
+        <Blocco colore="azzurro" n={2} titolo="Pulizie prima dell’apertura" salvataggio="salva" etichetta="Pulizie prima dell’apertura">
           <p className="text-xs text-slate-600 mb-3">Il negozio apre per le pulizie, non per la vendita. Sono ore di lavoro e di contratto: il primo turno di quei giorni comincia prima. Non contano nelle ore sotto MODA.</p>
           <div className="flex items-center justify-between gap-3 py-2 border-t border-slate-200 text-sm">
             <span className="text-slate-700">Il negozio fa le pulizie prima di aprire</span>
@@ -254,7 +259,7 @@ export default function ServiziNegozi({ companyId, outletId, nomeNegozio, puoScr
             </div>
           )}
         </Blocco>
-        <Blocco colore="grigio" n={3} titolo="Persone nella giornata" etichetta="Persone nella giornata">
+        <Blocco colore="grigio" n={3} titolo="Persone nella giornata" salvataggio="salva" etichetta="Persone nella giornata">
           <p className="text-xs text-slate-600 mb-3">Al massimo tante persone diverse nella giornata: il piano preferisce un turno lungo a due turni corti. Non vale nei giorni caldi, nei festivi, negli eventi e nel lunedì a due persone. Se con queste persone le ore di contratto non bastano, il tetto cede: nei feriali niente straordinari.</p>
           <div className="flex items-center justify-between gap-3 py-2 border-t border-slate-200 text-sm">
             <span className="text-slate-700">Tetto di persone nella giornata</span>
@@ -289,7 +294,7 @@ export default function ServiziNegozi({ companyId, outletId, nomeNegozio, puoScr
           )}
         </Blocco>
       </div>
-      {puoScrivere && (
+      {puoScrivere && !inBarra && (
         <div className="flex items-center justify-end gap-3">
           {cambiato && <span className="text-sm text-amber-700">Modifiche non salvate</span>}
           <button type="button" onClick={() => void salva()} disabled={salvando || !cambiato}
