@@ -49,7 +49,7 @@ export default function QuandoLavoraNegozio({ companyId, outletId, persone, puoR
             </summary>
             {aperta && (
               <div className="px-3 pb-3">
-                <QuandoLavoraRiposi companyId={companyId} employeeId={p.id} outletId={outletId} oreSettimanali={p.ore} puoRiposi={puoRiposi} onSalvato={carica} />
+                <QuandoLavoraRiposi companyId={companyId} employeeId={p.id} outletId={outletId} oreSettimanali={p.ore} puoRiposi={puoRiposi} onSalvato={carica} nome={p.nome} />
               </div>
             )}
           </details>

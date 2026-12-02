@@ -24,6 +24,7 @@ import FeriePermessiNegozio from './FeriePermessiNegozio';
 import { useToast } from './Toast';
 import { Modal } from './ui/Modal';
 import { useConferma } from './ui/Conferma';
+import { useBarraSalva } from './ui/BarraSalva';
 import SceltaNegozi from './ui/SceltaNegozi';
 import Blocco, { type ColoreBlocco } from './ui/Blocco';
 import { supabase } from '../lib/supabase';
@@ -120,6 +121,9 @@ export default function OrariNegozio({ companyId, outletId, nomeNegozio, puoScri
   const [stimaSalvata, setStimaSalvata] = useState<{ orari: boolean; fasce: boolean }>({ orari: false, fasce: false });
   // Proposta dai dati appena calcolata, non ancora salvata.
   const [proposta, setProposta] = useState<string[] | null>(null);
+  // negozio nuovo: niente orario o niente fasce salvati. Solo allora compare «Proponi dai dati», dentro il blocco vuoto
+  // (Patrizio, 02/12/2026: in cima a ogni pagina non serviva, i negozi hanno gia' tutto scritto a mano)
+  const [vuoti, setVuoti] = useState<{ orari: boolean; fasce: boolean }>({ orari: false, fasce: false });
   // Com'erano orari, fabbisogno e regole all'ultimo caricamento o salvataggio:
   // quello che e' diverso e' una modifica ancora da salvare.
   const [base, setBase] = useState<Record<Sezione, string>>({ orari: '', fasce: '', regole: '' });
@@ -134,6 +138,7 @@ export default function OrariNegozio({ companyId, outletId, nomeNegozio, puoScri
       supabase.from('outlet_shift_rules').select('*').eq('outlet_id', outletId).maybeSingle(),
     ]);
     const orariLetti = settimanaVuota();
+    setVuoti({ orari: !((o.data as unknown[]) ?? []).length, fasce: !((f.data as unknown[]) ?? []).length });
     setStimaSalvata({
       orari: ((o.data as { origine?: string }[]) ?? []).some((x) => x.origine === 'stima'),
       fasce: ((f.data as { origine?: string }[]) ?? []).some((x) => x.origine === 'stima'),
@@ -329,7 +334,7 @@ export default function OrariNegozio({ companyId, outletId, nomeNegozio, puoScri
     for (const x of sezioni) {
       const motivo = await (x === 'orari' ? scriviOrari() : x === 'fasce' ? scriviFasce() : scriviRegole());
       if (motivo) { tutto = false; toast({ type: 'error', message: `${nomeNegozio}, ${NOME_SEZIONE[x]} non salvato: ${motivo}`, duration: 12000 }); }
-      else fatte.push(NOME_SEZIONE[x]);
+      else { fatte.push(NOME_SEZIONE[x]); if (x === 'orari' || x === 'fasce') setVuoti((v) => ({ ...v, [x]: false })); }
     }
     setSalvo(null);
     if (fatte.length) {
@@ -343,6 +348,10 @@ export default function OrariNegozio({ companyId, outletId, nomeNegozio, puoScri
   // Uscita con modifiche aperte. Chi cambia negozio o scheda passa dalla
   // guardia e sceglie; se la pagina viene tolta per un'altra strada (altra
   // sezione di Dipendenti, altra pagina) almeno un avviso lo dice.
+  // un solo «Salva» in fondo allo schermo (Patrizio, 02/12/2026): se la barra c'e', i pulsanti di qui spariscono
+  const { inBarra } = useBarraSalva(`orari-${outletId}`, puoScrivere && aperte.length
+    ? { etichetta: aperte.map((x) => NOME_SEZIONE[x]).join(', '), salva: () => salva([]), guardiaPropria: true }
+    : null);
   const aperteRef = useRef(aperte);
   aperteRef.current = aperte;
   const nomeRef = useRef(nomeNegozio);
@@ -499,7 +508,7 @@ export default function OrariNegozio({ companyId, outletId, nomeNegozio, puoScri
 
   return (
     <div className="space-y-4">
-      {aperte.length > 0 && (
+      {aperte.length > 0 && !inBarra && (
         <div role="status" className="sticky top-2 z-20 rounded-xl border border-amber-300 bg-amber-50 shadow-sm p-3 flex flex-wrap items-center justify-between gap-2 text-sm text-amber-900">
           <span><strong>Modifiche non ancora salvate</strong> per {nomeNegozio}: {elencoAperte}.</span>
           <button type="button" onClick={() => salva([])} disabled={salvando}
@@ -516,15 +525,6 @@ export default function OrariNegozio({ companyId, outletId, nomeNegozio, puoScri
           <button type="button" onClick={() => rispondiUscita('salva')} disabled={salvando} className="min-h-[40px] px-3.5 rounded-lg bg-blue-600 text-white text-sm font-semibold hover:bg-blue-700 disabled:opacity-50">{salvando ? 'Salvo…' : 'Salva ed esci'}</button>
         </div>
       </Modal>
-      {puoScrivere && (vedi('calendario') || vedi('fabbisogno')) && (
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <p className="text-sm text-slate-600">Non sai da dove partire? La proposta legge le chiusure di cassa del negozio e le ore di contratto di chi ci lavora.</p>
-          <button type="button" onClick={proponiDaiDati} disabled={salvo === 'stima'}
-            className="inline-flex items-center gap-1.5 min-h-[40px] px-3.5 rounded-lg border border-slate-300 bg-white text-sm font-medium hover:bg-slate-50 disabled:opacity-50">
-            <Sparkles size={15} /> {salvo === 'stima' ? 'Calcolo…' : 'Proponi dai dati'}
-          </button>
-        </div>
-      )}
       {proposta && (vedi('calendario') || vedi('fabbisogno')) && (
         <div className="rounded-xl border border-blue-200 bg-blue-50 p-4 text-sm text-blue-900">
           <strong>Proposta dai dati, non ancora salvata.</strong> Controlla e salva {puoFabbisogno ? 'orari e fabbisogno' : 'gli orari (il fabbisogno lo decide la direzione, profilo Super Advisor)'}.
@@ -548,6 +548,16 @@ export default function OrariNegozio({ companyId, outletId, nomeNegozio, puoScri
       <div className={`grid grid-cols-1 gap-4 items-start ${!sezione || sezione === 'regole' ? 'xl:grid-cols-2' : ''}`}>
         {vedi('calendario') && <Scheda titolo="Orario del negozio" sotto="Quando è aperto. I turni stanno dentro questo orario."
           azione={puoScrivere && <button type="button" onClick={copiaOrariLunedi} className={btnPiccolo}><Copy size={13} /> Lunedì su tutti</button>}>
+          {puoScrivere && vuoti.orari && !proposta && (
+            <div className="mb-3 rounded-lg border border-dashed border-blue-400 bg-blue-50 px-3 py-2.5 flex flex-wrap items-center justify-between gap-2 text-sm text-blue-900">
+              <span>Questo negozio non ha ancora l’orario. La proposta lo ricava dalle chiusure di cassa; poi controlli e salvi.</span>
+              <button type="button" onClick={proponiDaiDati} disabled={salvo === 'stima'}
+                className="inline-flex items-center gap-1.5 min-h-[36px] px-3 rounded-lg border border-blue-300 bg-white text-sm font-medium hover:bg-blue-50 disabled:opacity-50">
+                <Sparkles size={14} /> {salvo === 'stima' ? 'Calcolo…' : 'Proponi dai dati'}
+              </button>
+            </div>
+          )}
+          
           <table className="w-full text-sm">
             <tbody>
               {orari.map((o, i) => (
@@ -595,9 +605,10 @@ export default function OrariNegozio({ companyId, outletId, nomeNegozio, puoScri
               ))}
             </tbody>
           </table>
-          <h4 className="text-sm font-semibold text-slate-800 mt-4">Giorni chiusi e orari diversi</h4>
-          <p className="text-xs text-slate-500">Natale, Capodanno, vigilie con chiusura anticipata: valgono al posto dell’orario solito.</p>
-          <ul className="divide-y divide-slate-100 text-sm mt-1">
+        </Scheda>}
+
+        {vedi('calendario') && <Scheda titolo="Giorni chiusi e orari diversi" sotto="Natale, Capodanno, vigilie con chiusura anticipata: valgono al posto dell’orario solito. Ogni giorno si salva appena lo aggiungi.">
+          <ul className="divide-y divide-slate-100 text-sm">
             {speciali.map((s) => (
               <li key={s.id} className="py-2 flex items-center justify-between gap-2">
                 <span>
@@ -632,6 +643,16 @@ export default function OrariNegozio({ companyId, outletId, nomeNegozio, puoScri
 
         {vedi('fabbisogno') && <Scheda titolo="Persone in negozio" lucchetto={!puoFabbisogno}
           sotto={puoFabbisogno ? 'Il minimo di persone, fascia per fascia. Dove gli ingressi MODA chiedono di più, le persone aumentano.' : 'Il minimo di persone, fascia per fascia. Lo decide la direzione (profilo Super Advisor): qui lo vedi, non lo modifichi.'}>
+          {puoScrivere && puoFabbisogno && vuoti.fasce && !proposta && (
+            <div className="mb-3 rounded-lg border border-dashed border-blue-400 bg-blue-50 px-3 py-2.5 flex flex-wrap items-center justify-between gap-2 text-sm text-blue-900">
+              <span>Questo negozio non ha ancora le fasce. La proposta le ricava dalle chiusure di cassa e dalle ore di contratto; poi controlli e salvi.</span>
+              <button type="button" onClick={proponiDaiDati} disabled={salvo === 'stima'}
+                className="inline-flex items-center gap-1.5 min-h-[36px] px-3 rounded-lg border border-blue-300 bg-white text-sm font-medium hover:bg-blue-50 disabled:opacity-50">
+                <Sparkles size={14} /> {salvo === 'stima' ? 'Calcolo…' : 'Proponi dai dati'}
+              </button>
+            </div>
+          )}
+          
           <div className="flex flex-wrap items-center gap-1.5" role="tablist" aria-label="Giorno delle fasce">
             {schedeGiorni.map((t) => (
               <button key={t.g} type="button" role="tab" aria-selected={giornoScelto === t.g} onClick={() => setGiornoFasce(t.g)}
@@ -703,7 +724,7 @@ export default function OrariNegozio({ companyId, outletId, nomeNegozio, puoScri
         )}
 
         {vedi('regole') && <>
-        <Scheda titolo="Pause" sotto={regole.pausaCortaPagata ? 'Si timbrano sempre. Quella corta non si toglie dalle ore.' : 'Non sono lavoro: si tolgono dalle ore.'}>
+        <Scheda n={haProva ? 2 : 1} titolo="Pause" sotto={regole.pausaCortaPagata ? 'Si timbrano sempre. Quella corta non si toglie dalle ore.' : 'Non sono lavoro: si tolgono dalle ore.'}>
           <table className="w-full text-sm">
             <thead><tr className="text-left text-[11px] uppercase tracking-wide text-slate-500 border-b border-slate-800"><th className="py-1.5 font-semibold">Turno</th><th className="py-1.5 font-semibold">Pausa</th><th className="py-1.5 font-semibold">Si toglie dalle ore</th></tr></thead>
             <tbody>
@@ -721,7 +742,7 @@ export default function OrariNegozio({ companyId, outletId, nomeNegozio, puoScri
             : 'Le soglie si contano sulle ore lavorate. La pausa ha solo una durata: si fa quando il negozio lo permette.'}</p>
         </Scheda>
 
-        <Scheda titolo="Riposi" sotto="Per legge c’è sempre almeno un giorno di riposo a settimana.">
+        <Scheda n={haProva ? 3 : 2} titolo="Riposi" sotto="Per legge c’è sempre almeno un giorno di riposo a settimana.">
           {ha403 ? (
             <Riga etichetta="Riposi a settimana a testa, almeno (se possibile)">
               <input aria-label="Riposi minimi a settimana" type="number" min={RIPOSO_LEGALE} max={3} disabled={!puoScrivere} className={`${inputCls} w-16 text-center`} value={regole.riposiMinSettimana ?? RIPOSO_LEGALE}
@@ -745,7 +766,7 @@ export default function OrariNegozio({ companyId, outletId, nomeNegozio, puoScri
           <p className="text-xs text-slate-500">Quando lavora ogni persona e i giorni liberi che preferisce si scelgono in «Persone», fra le impostazioni in fondo alla pagina Turni.</p>
         </Scheda>
 
-        <Scheda titolo="Ore e straordinari" sotto="Il contratto è a settimana, da lunedì a domenica.">
+        <Scheda n={haProva ? 4 : 3} titolo="Ore e straordinari" sotto="Il contratto è a settimana, da lunedì a domenica.">
           <Riga etichetta="Turno più corto e più lungo (ore)">
             <span className="flex items-center gap-1">
               <input aria-label="Turno minimo nella giornata, ore" type="number" min={1} max={12} step={0.5} disabled={!puoScrivere} className={`${inputCls} w-16 text-center`} value={regole.turnoMinOre} onChange={(e) => setRegole((r) => ({ ...r, turnoMinOre: Number(e.target.value) || 0 }))} />
@@ -786,7 +807,7 @@ export default function OrariNegozio({ companyId, outletId, nomeNegozio, puoScri
           </Scheda>
         </div>}
       </div>
-      {puoScrivere && sezione !== 'ferie' && (
+      {puoScrivere && sezione !== 'ferie' && !inBarra && (
         <div className="flex justify-end">
           <button type="button" onClick={() => salva(sezione === 'calendario' ? ['orari'] : sezione === 'regole' ? ['regole'] : sezione === 'fabbisogno' ? ['regole', ...(puoFabbisogno ? ['fasce' as const] : [])] : ['orari', 'regole', ...(puoFabbisogno ? ['fasce' as const] : [])])} disabled={salvando}
             className="inline-flex items-center gap-1.5 min-h-[44px] px-5 rounded-lg bg-blue-600 text-white font-semibold hover:bg-blue-700 disabled:opacity-50"><Save size={16} /> {salvando ? 'Salvo…' : 'Salva'}</button>
@@ -800,21 +821,23 @@ const btnPiccolo = 'inline-flex items-center gap-1 text-xs font-semibold px-3 py
 
 // Ogni scheda e' un blocco colorato con numero (Patrizio, 01/12/2026: «non si capiscono le aree»).
 // Colore e numero dipendono dalla scheda, uguali ovunque compaia.
-const STILE_SCHEDA: Record<string, { colore: ColoreBlocco; n: number }> = {
-  'Orario del negozio': { colore: 'blu', n: 1 },
-  'Persone in negozio': { colore: 'verde', n: 1 },
-  'Giorni caldi': { colore: 'rosa', n: 1 },
-  'Pause': { colore: 'azzurro', n: 2 },
-  'Riposi': { colore: 'verde', n: 3 },
-  'Ore e straordinari': { colore: 'viola', n: 4 },
-  'Chi approva e quando si chiedono': { colore: 'blu', n: 1 },
-  'Stagioni per le ferie': { colore: 'ambra', n: 2 },
+// «salva»: si salva con la barra in fondo; «subito»: ogni riga si salva da sola (Patrizio, 02/12/2026).
+const STILE_SCHEDA: Record<string, { colore: ColoreBlocco; n: number; salvataggio: 'salva' | 'subito' }> = {
+  'Orario del negozio': { colore: 'blu', n: 1, salvataggio: 'salva' },
+  'Giorni chiusi e orari diversi': { colore: 'ambra', n: 2, salvataggio: 'subito' },
+  'Persone in negozio': { colore: 'verde', n: 1, salvataggio: 'salva' },
+  'Giorni caldi': { colore: 'rosa', n: 1, salvataggio: 'salva' },
+  'Pause': { colore: 'azzurro', n: 2, salvataggio: 'salva' },
+  'Riposi': { colore: 'verde', n: 3, salvataggio: 'salva' },
+  'Ore e straordinari': { colore: 'viola', n: 4, salvataggio: 'salva' },
+  'Chi approva e quando si chiedono': { colore: 'blu', n: 1, salvataggio: 'salva' },
+  'Stagioni per le ferie': { colore: 'ambra', n: 2, salvataggio: 'subito' },
 };
 
-function Scheda({ titolo, sotto, azione, lucchetto, children }: { n?: number; titolo: string; sotto: string; azione?: ReactNode; lucchetto?: boolean; children: ReactNode }) {
-  const st = STILE_SCHEDA[titolo] ?? { colore: 'grigio' as ColoreBlocco, n: undefined };
+function Scheda({ n, titolo, sotto, azione, lucchetto, children }: { n?: number; titolo: string; sotto: string; azione?: ReactNode; lucchetto?: boolean; children: ReactNode }) {
+  const st = STILE_SCHEDA[titolo] ?? { colore: 'grigio' as ColoreBlocco, n: undefined, salvataggio: undefined };
   return (
-    <Blocco colore={st.colore} n={st.n} etichetta={titolo} azione={azione}
+    <Blocco colore={st.colore} n={n ?? st.n} etichetta={titolo} azione={azione} salvataggio={st.salvataggio}
       titolo={<span className="inline-flex items-center gap-1.5">{titolo}{lucchetto && <Lock size={13} className="opacity-70" />}</span>}>
       {sotto && <p className="text-xs text-slate-600 -mt-1 mb-2">{sotto}</p>}
       {children}
