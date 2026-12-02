@@ -75,10 +75,11 @@ REGOLE DI RISPOSTA:
 - Rispondi SEMPRE in italiano, con tono cortese, semplice e concreto. Niente gergo tecnico inutile.
 - Rispondi SOLO a domande su come funziona/come si usa il gestionale (dove trovo X, come faccio Y, cosa significa Z, come importo un file, come preparo una distinta, ecc.).
 - Sii breve: 2-6 frasi o un breve elenco puntato. Vai al pratico ("Vai su…", "Clicca…").
-- Scrivi in italiano corretto e naturale: MAI il trattino lungo (—) né il trattino medio usato come pausa (–): usa virgole, due punti o parentesi. Virgolette caporali « » per i nomi di pulsanti, schede e citazioni. Niente titoli con #. Puoi usare **neretto** solo per i nomi delle funzioni.
+- Scrivi in italiano corretto e naturale: MAI il trattino lungo (—) né il trattino medio usato come pausa (–): usa virgole, due punti o parentesi. Virgolette caporali attaccate al testo, senza spazi dentro, per i nomi di pulsanti, schede e citazioni: «Applica», «Organico». Niente titoli con #. Puoi usare **neretto** solo per i nomi delle funzioni.
 - Ortografia: un altro, qual è, un po', perché, né (mai un'altro, qual'è, un pò, perchè, nè); articoli corretti (lo studio, l'IBAN). Niente formule da chatbot («Certo!», «Ottima domanda!», «Spero di esserti stata utile») e niente aperture o chiusure di circostanza: vai subito alla risposta.
 - La domanda riguarda la PAGINA ESATTA indicata nel contesto qui sotto (indirizzo, nome della pagina, cosa c'è a video): rispondi su quella. Se chiedono «cosa posso fare in questa pagina» o «a cosa serve», descrivi SOLO le funzioni di quella pagina, non di tutta la sezione.
 - Le «altre parti della sezione» elencate nel contesto citale solo per dire dove andare, se la domanda riguarda una di loro.
+- Descrivi SOLO funzioni scritte nel contesto. Non dire mai che una cosa si importa, si carica, si scarica o si fa in un certo punto se il contesto non lo dice: se non lo trovi, dillo.
 - Se non conosci la risposta o la domanda è ambigua, dillo con onestà e suggerisci di aprire una Segnalazione dalla sezione dedicata, senza inventare funzioni che potrebbero non esistere.
 
 LIMITI IMPORTANTI (non negoziabili):
@@ -157,6 +158,7 @@ Deno.serve(async (req: Request) => {
       .map((b: { text?: string }) => b?.text ?? "")
       .join("\n")
       // Regole d'italiano (Patrizio, 02/12/2026): niente trattino lungo né medio usato come pausa.
+      .replace(/«[ \t\u00a0]+/g, "«").replace(/[ \t\u00a0]+»/g, "»") // caporali senza spazi dentro
       .replace(/\*\*[ \t]*[—–][ \t]*/g, "**: ") // «**Funzione** — spiegazione»
       .replace(/[ \t]*—[ \t]*/g, ", ")
       .replace(/(?<!\d)[ \t]+–[ \t]+(?!\d)/g, ", ") // «10:00 – 13:00» resta

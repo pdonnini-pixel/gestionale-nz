@@ -211,6 +211,17 @@ export function contestoPerAssistente(args: {
       faq.length ? `DOMANDE FREQUENTI DI QUESTA PAGINA:\n${faq.map((f) => `D: ${f.q}\nR: ${f.a}`).join('\n')}` : '',
       `ALTRE PARTI DELLA SEZIONE «${guida.title}» (non sono in questa pagina: citale solo per dire dove andare):\n${altre}`,
     ].filter(Boolean).join('\n\n');
+    // Le altre domande frequenti della sezione, finché c'è spazio (02/12/2026: a «Come importo i
+    // dati?» da Organico l'assistente inventava funzioni perché la risposta stava in un'altra FAQ).
+    const resto = guida.faq.filter((f) => !faq.includes(f));
+    let spazio = LIMITE_CONTESTO - testa.length - corpo.length - 200;
+    const prese: string[] = [];
+    for (const f of resto) {
+      const r = `D: ${f.q}\nR: ${f.a}`;
+      if (r.length > spazio) break;
+      prese.push(r); spazio -= r.length + 1;
+    }
+    if (prese.length) corpo += `\n\nALTRE DOMANDE FREQUENTI DELLA SEZIONE (per dire dove andare):\n${prese.join('\n')}`;
   } else {
     corpo = [
       `GUIDA DELLA PAGINA:\n${guida.description}`,
