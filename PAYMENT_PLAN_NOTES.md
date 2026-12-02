@@ -1,3 +1,54 @@
+> ## I fornitori scalano le note di credito a pezzi, e il loro scadenzario comanda (02/12/2026)
+>
+> Il 01/12 abbiamo chiesto a Sabrina il dettaglio dei quattro effetti della distinta 139611727
+> che non tornavano. Il 02/12 sono arrivati i prospetti di MIAN, SHINE, GRUPPO FB e TANESINI, e
+> **tutti e quattro gli scarti avevano la stessa causa**: il fornitore spalma la nota di credito
+> su piu' effetti, oppure divide la fattura in rate diverse da come le abbiamo noi. Migration
+> `NZ_ONLY_20261202_513` (MIAN), `514` (SHINE), `515` e `517` (TANESINI), `516` (GRUPPO FB).
+>
+> **La regola che ne esce**: davanti a un effetto che non torna, prima di cercare l'errore nel
+> motore si chiede al fornitore il suo scadenzario. Quel documento e' il dato vero e comanda sul
+> piano che abbiamo registrato noi, esattamente come i documenti dello studio paghe comandano
+> sull'anagrafica dei dipendenti. Dei quattro casi, **nessuno** era un difetto del motore.
+>
+> * **MIAN**, effetto 48.375,23: sedici fatture per 48.664,58 meno la nota 151 per 173,24 (gia'
+>   in tre rate da noi) e la nota 171 per **116,11**, cioe' un terzo di 348,31. La nota era una
+>   rata sola: divisa in tre, l'effetto quadra. I 232,20 che «mancavano» erano i due terzi.
+> * **SHINE**, effetto 12.263,44: otto fatture meno due note. Due fatture (1574/26 e 1579/26) il
+>   fornitore le incassa intere, sei di settembre **in tre rate**, la prima il 30/11, per
+>   complessivi 4.313,92: esattamente l'ammanco. Il 05/11 la scheda SHINE era stata messa a «90
+>   giorni fine mese in un'unica scadenza» e quelle sei fatture erano finite tutte al 31/12; il
+>   01/12 la migration 500 aveva accorpato quel che restava. Per 1574 e 1579 l'accorpamento era
+>   giusto e il prospetto lo conferma, per le altre sei no: rimesse a tre rate (30/11, 31/12,
+>   31/01), cioe' le loro `original_due_date`, rileggendo gli importi dal backup della 500.
+>   **Lezione**: un accorpamento di rate si fa solo dove il fornitore incassa davvero la fattura
+>   intera, e lo dice il suo scadenzario, non la scheda del piano di pagamento.
+> * **GRUPPO FB**, effetto 15.921,06: il fornitore toglie sette note (5.979,16) dalla fattura
+>   5828 (53.712,33), aggiunge 30,00 di differenza e divide per tre. Noi avevamo tre rate da
+>   17.904,11 con le note fuori. Riscritte le rate al netto e compensate le sette note. E' l'unico
+>   caso in cui il residuo cambia davvero: +2.013,05 (un terzo di note gia' scalato sulla rata di
+>   novembre, piu' i 30,00 del fornitore). La nota che il suo prospetto chiama «4734» da noi e' la
+>   **4731**: stessa data, stesso importo, numero diverso.
+> * **TANESINI**, effetto 6.561,77: la nota 5/326 scalata a **meta'** (21,96 su 43,92) e la
+>   fattura 8/1981 messa a **247,66** invece di 267,79. Il controllo decisivo: anche l'effetto del
+>   31/10 valeva 1.854,40, cioe' 247,66 per la 8/1981 piu' 267,79 per le sei gemelle. Quindi la
+>   fattura (535,58 nella fattura elettronica, che non si tocca) si divide 267,79 + 247,66 +
+>   20,13, con la terza rata al 31/12. La rata di ottobre non si tocca: ha il movimento della
+>   banca ed e' dentro una distinta confermata. **Restano 40,26 di debito aperto** (i 20,13 della
+>   rata di ottobre e i 20,13 della rata nuova): il fornitore non li mette in RiBa e non si sa
+>   perche'. Il debito non si cancella, resta li' finche' non arriva un documento.
+>
+> **Il motore dopo le correzioni**: MIAN e SHINE `quadra = true` con differenza 0, quindi il
+> gruppo si conferma con un clic. TANESINI e GRUPPO FB restano da comporre a mano perche' la
+> causale non cita la nota (TANESINI) e perche' quel fornitore ha cinque effetti con la stessa
+> scadenza (GRUPPO FB): in questi casi la composizione la decide una persona, com'e' giusto.
+>
+> **Un vincolo da ricordare**: `rpc_confirm_riba_distinta_line` pretende la quadratura **al
+> centesimo** (`round(v_sum * 100) <> round(v_line.raw_amount * 100)` e si ferma). Non esiste
+> tolleranza, quindi non si puo' «chiudere accettando un piccolo scarto»: o si capisce da dove
+> viene la differenza, o l'effetto resta aperto. Per TANESINI e' stato questo a far trovare la
+> divisione vera della 8/1981.
+
 > ## Una nota di credito divisa si scala a pezzi, e il modale dice la scadenza (01/12/2026)
 >
 > Patrizio: «insegnalo». Migration `20261201_511` (NZ + Zago, impronta
