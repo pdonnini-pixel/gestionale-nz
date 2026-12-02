@@ -71,4 +71,23 @@ describe("assistente: contesto della pagina esatta (01/12/2026)", () => {
     expect(ricercaUtile('?view=costi&outlet=123e4567-e89b&periodo=2026-11')).toBe('?view=costi');
     expect(ricercaUtile('?outlet=abc')).toBe('');
   });
+
+  it('gli indirizzi per scheda di Dipendenti (#973) non sono la scheda di una persona', () => {
+    const casi: Array<[string, string]> = [
+      ['/dipendenti/organico', 'Dipendenti: Organico'],
+      ['/dipendenti/organico/confronto', 'Dipendenti: Organico, confronto con lo studio'],
+      ['/dipendenti/ferie/approvazioni', 'Dipendenti: Ferie e permessi, le approvazioni'],
+      ['/dipendenti/ferie/saldi', 'Dipendenti: Ferie e permessi, i saldi'],
+      ['/dipendenti/presenze/da-confermare', 'Dipendenti: Presenze, da confermare'],
+      ['/dipendenti/costi', 'Dipendenti: Panoramica'],
+      ['/dipendenti/costi/cedolini', 'Dipendenti: Costi & cedolini'],
+      ['/dipendenti/costi/costo-lordo', 'Dipendenti: Costo lordo'],
+    ];
+    for (const [percorso, titolo] of casi) {
+      const c = contestoPerAssistente({ guida: dip, percorso, ricerca: '', aVideo: null });
+      expect(c.titolo, percorso).toBe(titolo);
+      expect(c.testo, percorso).toContain('GUIDA DI QUESTA PAGINA');
+    }
+    expect(contestoPerAssistente({ guida: dip, percorso: '/dipendenti/mario-rossi', ricerca: '', aVideo: null }).titolo).toBe('Scheda del dipendente');
+  });
 });

@@ -11,6 +11,8 @@
 //  - per prime le parti della guida che riguardano quella sottopagina; le altre solo come elenco di
 //    titoli, per dire dove andare.
 
+import { eIndirizzoScheda, posizioneDa, type Posizione } from './indirizziDipendenti';
+
 export interface SezioneGuida { heading: string; body: string; steps?: string[] }
 export interface FaqGuida { q: string; a: string }
 export interface GuidaPagina { path: string; title: string; description: string; sections: SezioneGuida[]; faq: FaqGuida[] }
@@ -58,6 +60,26 @@ const DIPENDENTI: Record<string, Sottopagina> = {
   ferie: { titolo: 'Dipendenti: Ferie e permessi', parole: ['ferie e permessi'] },
 };
 
+/** Le sotto-schede con l'indirizzo loro (indirizziDipendenti.ts). */
+const SOTTO: Record<string, Sottopagina> = {
+  'oggi/organico': { titolo: 'Dipendenti: Organico', parole: ['organico: chi lavora oggi', 'organico: segnare', 'organico: modificare', 'organico: la scheda'] },
+  'oggi/confronto': { titolo: 'Dipendenti: Organico, confronto con lo studio', parole: ['il confronto con lo studio'] },
+  'presenze/giornata': { titolo: 'Dipendenti: Presenze, la giornata', parole: ['timbrature dal cellulare', 'presenze: da confermare'] },
+  'presenze/conferme': { titolo: 'Dipendenti: Presenze, da confermare', parole: ['da confermare'] },
+  'presenze/riepilogo': { titolo: 'Dipendenti: Presenze, riepilogo del mese', parole: ['riepilogo del mese'] },
+  'presenze/studio': { titolo: 'Dipendenti: Presenze, il file per lo studio', parole: ['il file del mese per lo studio'] },
+  'presenze/regole': { titolo: 'Dipendenti: Presenze, regole', parole: ['pausa pagata', 'timbrature dal cellulare'] },
+  'ferie/richieste': { titolo: 'Dipendenti: Ferie e permessi, le richieste', parole: ['ferie e permessi: le richieste'] },
+  'ferie/piano': { titolo: 'Dipendenti: Ferie e permessi, il piano ferie', parole: ['il piano ferie'] },
+  'ferie/approvazioni': { titolo: 'Dipendenti: Ferie e permessi, le approvazioni', parole: ['ferie e permessi: le approvazioni'] },
+  'ferie/ratei': { titolo: 'Dipendenti: Ferie e permessi, i saldi', parole: ['i saldi dalle paghe'] },
+};
+
+function schedaDaPosizione(p: Posizione): Sottopagina | null {
+  const sotto = p.organico ?? p.presenze ?? p.ferie;
+  return (sotto && SOTTO[`${p.scheda}/${sotto}`]) || DIPENDENTI[p.scheda] || null;
+}
+
 const SCHEDA_DIPENDENTE: Sottopagina = {
   titolo: 'Scheda del dipendente',
   parole: ['scheda dipendente', 'la scheda del dipendente', 'documenti del rapporto', 'apertura e chiusura del negozio', 'quando lavora e riposi', 'divise e acquisti'],
@@ -77,6 +99,12 @@ export function sottopaginaDa(percorso: string, ricerca: string, guidaPath: stri
     if (v && DIPENDENTI[v]) return DIPENDENTI[v];
     return null;
   }
+  // Dal 01/12/2026 (#973) ogni scheda di Dipendenti ha il suo indirizzo (/dipendenti/organico,
+  // /dipendenti/ferie/approvazioni...): si riconosce con la stessa funzione della pagina, prima
+  // della scheda di una persona (/dipendenti/nome-cognome).
+  const pos = posizioneDa(path);
+  if (pos) return schedaDaPosizione(pos);
+  if (eIndirizzoScheda(path)) return DIPENDENTI[path.split('/')[2]?.toLowerCase() === 'organico' ? 'oggi' : (path.split('/')[2] ?? '').toLowerCase()] ?? null;
   if (/^\/dipendenti\/[^/]+/.test(path)) return SCHEDA_DIPENDENTE;
   // Altre pagine: una scheda nell'indirizzo (?tab= / ?view= / ?section=) o un pezzo di percorso
   // oltre quello della guida diventa la parola da cercare nei titoli delle sezioni.
