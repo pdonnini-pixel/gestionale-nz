@@ -32,7 +32,7 @@ export type ApiBarraSalva = {
 
 const Contesto = createContext<ApiBarraSalva | null>(null);
 
-export function BarraSalvaProvider({ children, dove, apiRef }: { children: ReactNode; dove?: string; /** per chi sta sopra la barra (la guardia del cambio pagina) */ apiRef?: MutableRefObject<ApiBarraSalva | null> }) {
+export function BarraSalvaProvider({ children, dove, apiRef, sempreVisibile = false }: { children: ReactNode; dove?: string; /** la barra si vede anche senza modifiche, con «Salva» spento (Patrizio, 02/12/2026: «ma il salva dove cazzo è») */ sempreVisibile?: boolean; /** per chi sta sopra la barra (la guardia del cambio pagina) */ apiRef?: MutableRefObject<ApiBarraSalva | null> }) {
   const mappa = useRef(new Map<string, VoceSalva>());
   const [, ridisegna] = useState(0);
   const [salvo, setSalvo] = useState(false);
@@ -69,8 +69,10 @@ export function BarraSalvaProvider({ children, dove, apiRef }: { children: React
     window.addEventListener('beforeunload', prima);
     return () => {
       window.removeEventListener('beforeunload', prima);
-      if (mappa.current.size) {
-        const cosa = [...mappa.current.values()].map((v) => v.etichetta).join(', ');
+      // orari, fasce e regole hanno gia' il loro avviso (OrariNegozio): qui solo gli altri, niente doppioni
+      const altre = [...mappa.current.values()].filter((v) => !v.guardiaPropria);
+      if (altre.length) {
+        const cosa = altre.map((v) => v.etichetta).join(', ');
         toastRef.current({ type: 'error', duration: 15000, message: `${dovRef.current ? `${dovRef.current}: ` : ''}le modifiche a ${cosa} non sono state salvate.` });
       }
     };
@@ -81,6 +83,15 @@ export function BarraSalvaProvider({ children, dove, apiRef }: { children: React
   return (
     <Contesto.Provider value={api}>
       {children}
+      {elenco.length === 0 && sempreVisibile && (
+        <div role="status" className="sticky bottom-0 z-30 -mx-1 mt-4 rounded-xl border-2 border-slate-300 bg-slate-50 shadow-sm px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-sm text-slate-600">
+          <span><strong className="text-slate-800">Nessuna modifica da salvare</strong>{dove ? ` per ${dove}` : ''}. Quando cambi qualcosa nei blocchi «si salva con Salva», questo pulsante si accende; i blocchi «si salva subito» non ne hanno bisogno.</span>
+          <button type="button" disabled
+            className="inline-flex items-center gap-1.5 min-h-[44px] px-5 rounded-lg bg-slate-300 text-white font-semibold cursor-not-allowed">
+            <Save size={16} /> Salva
+          </button>
+        </div>
+      )}
       {elenco.length > 0 && (
         <div role="status" className="sticky bottom-0 z-30 -mx-1 mt-4 rounded-xl border-2 border-amber-400 bg-amber-50 shadow-lg px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-sm text-amber-950">
           <span><strong>Modifiche non salvate</strong>{dove ? ` per ${dove}` : ''}: {elenco.map((v) => v.etichetta).join(', ')}.

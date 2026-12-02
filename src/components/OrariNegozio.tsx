@@ -84,6 +84,10 @@ const improntaFasce = (f: RigaFascia[]) => JSON.stringify(f.map((x) => [x.id ?? 
 
 export default function OrariNegozio({ companyId, outletId, nomeNegozio, puoScrivere, puoFabbisogno, oreContratto, personeInServizio, altriNegozi = [], onSalvato, guardia, persone = [], sezione }: Props) {
   const vedi = (x: SezioneTurni) => !sezione || sezione === x;
+  // «Ferie del negozio» ha stato suo (FeriePermessiNegozio): aperta una volta resta montata, nascosta, cosi'
+  // passando a Regole o Calendario le modifiche non salvate non spariscono (revisore, 02/12/2026)
+  const [ferieViste, setFerieViste] = useState(false);
+  useEffect(() => { if (vedi('ferie')) setFerieViste(true); }, [sezione]); // eslint-disable-line react-hooks/exhaustive-deps
   const { toast } = useToast();
   const [orari, setOrari] = useState<RigaOrario[]>(settimanaVuota());
   // chiusura di meta' giornata (446): se la tabella la conosce, e in quali giorni e' aperta la riga per scriverla
@@ -796,7 +800,7 @@ export default function OrariNegozio({ companyId, outletId, nomeNegozio, puoScri
 
         {/* Referente e vice stanno solo in «Persone», eventi e giorni speciali in «Orari e calendario» (Patrizio, 01/12/2026: niente doppioni). */}
 
-        {vedi('ferie') && <div className="xl:col-span-2 min-w-0 space-y-4">
+        {(vedi('ferie') || ferieViste) && <div hidden={!vedi('ferie')} className="xl:col-span-2 min-w-0 space-y-4">
           <Scheda titolo="Chi approva e quando si chiedono" sotto="La richiesta di ferie e permessi parte dall’app. Qui decidi chi la approva e in quali giorni si può chiedere.">
             <FeriePermessiNegozio companyId={companyId} outletId={outletId} nomeNegozio={nomeNegozio} puoScrivere={puoScrivere} superAdvisor={puoFabbisogno}
               giorniCaldiTutti={!!regole.giorniPieni && (regole.caldiTutti ?? true)} />

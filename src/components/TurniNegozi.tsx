@@ -32,7 +32,7 @@ import QuandoLavoraNegozio from './QuandoLavoraNegozio';
 import ServiziNegozi from './ServiziNegozi';
 import Blocco from './ui/Blocco';
 import { BarraSalvaProvider, type ApiBarraSalva } from './ui/BarraSalva';
-import { useConferma } from './ui/Conferma';
+import { Modal } from './ui/Modal';
 import { guidaConRipiego } from '../lib/guidaNegozio';
 
 type Props = {
@@ -70,17 +70,27 @@ export default function TurniNegozi({ companyId, soloNegozi }: Props) {
   const guardiaOrari = useRef<(() => Promise<boolean>) | null>(null);
   // la barra «Salva» in fondo alla pagina: chi cambia impostazione o negozio con modifiche aperte se lo sente chiedere
   const barra = useRef<ApiBarraSalva | null>(null);
-  const { conferma } = useConferma();
   const seSiPuo = async (fai: () => void, verso?: SottoTurni) => {
     if (verso && SEZIONI_ORARI.includes(sotto as SezioneTurni) && SEZIONI_ORARI.includes(verso as SezioneTurni)) { fai(); return; }
     if (guardiaOrari.current && !(await guardiaOrari.current())) return;
     const aperte = (barra.current?.voci() ?? []).filter((v) => !v.guardiaPropria);
     if (aperte.length) {
-      const ok = await conferma({ titolo: 'Modifiche non salvate', testo: <>Hai cambiato {aperte.map((v) => v.etichetta).join(', ')} senza salvare. Salvo prima di cambiare pagina?</>, ok: 'Salva e continua' });
+      // tre scelte (Patrizio, 02/12/2026: «aggiungi anche "Esci senza salvare" alla domanda»)
+      const r = await chiediUscita(aperte.map((v) => v.etichetta).join(', '));
+      if (r === 'resta') return;
       // orari, fasce e regole hanno gia' avuto la loro domanda: salvati o scartati, qui non si riscrivono
-      if (!ok || !(await barra.current!.salvaTutto({ senzaGuardiaPropria: true }))) return;
+      if (r === 'salva' && !(await barra.current!.salvaTutto({ senzaGuardiaPropria: true }))) return;
+      // «scarta»: i blocchi lasciati si smontano e le modifiche non salvate se ne vanno con loro
     }
     fai();
+  };
+  const [uscita, setUscita] = useState<{ cosa: string; risolvi: (r: 'resta' | 'scarta' | 'salva') => void } | null>(null);
+  // una domanda alla volta: se ne arriva un'altra mentre e' aperta, la prima si chiude con «resta»
+  const chiediUscita = (cosa: string) => new Promise<'resta' | 'scarta' | 'salva'>((risolvi) => setUscita((prima) => { prima?.risolvi('resta'); return { cosa, risolvi }; }));
+  const rispondi = (r: 'resta' | 'scarta' | 'salva') => {
+    if (!uscita) return;
+    setUscita(null);
+    uscita.risolvi(r);
   };
   const [viceSpento, setViceSpento] = useState(false);
   const [trafficoVisto, setTrafficoVisto] = useState(false);
@@ -220,8 +230,16 @@ export default function TurniNegozi({ companyId, soloNegozi }: Props) {
   const TITOLO: Partial<Record<SottoTurni, string>> = { calendario: 'Orari e calendario', fabbisogno: 'Fabbisogno e traffico', regole: 'Regole dei turni', ferie: 'Ferie del negozio', persone: 'Persone', servizi: 'Servizi e trasferte' };
 
   return (
-    <BarraSalvaProvider apiRef={barra} dove={scelto ? nomeNegozio(scelto) : undefined}>
+    <BarraSalvaProvider apiRef={barra} dove={scelto ? nomeNegozio(scelto) : undefined} sempreVisibile={!!scelto && puoScrivere && RESTO.some((r) => r.k === sotto)}>
     <div className="space-y-4">
+      <Modal open={uscita !== null} onClose={() => rispondi('resta')} title="Modifiche non salvate" closeOnBackdrop={false}>
+        <p className="text-sm text-slate-700">{scelto ? `Per ${nomeNegozio(scelto)} hai` : 'Hai'} cambiato {uscita?.cosa} senza salvare. Se esci senza salvare queste modifiche si perdono.</p>
+        <div className="mt-4 flex flex-wrap justify-end gap-2">
+          <button type="button" onClick={() => rispondi('resta')} className="min-h-[40px] px-3.5 rounded-lg border border-slate-300 text-sm font-medium hover:bg-slate-50">Resta qui</button>
+          <button type="button" onClick={() => rispondi('scarta')} className="min-h-[40px] px-3.5 rounded-lg border border-slate-300 text-sm font-medium text-red-700 hover:bg-red-50">Esci senza salvare</button>
+          <button type="button" onClick={() => rispondi('salva')} className="min-h-[40px] px-3.5 rounded-lg bg-blue-600 text-white text-sm font-semibold hover:bg-blue-700">Salva e continua</button>
+        </div>
+      </Modal>
       {/* Si parte dal negozio (Patrizio, 12/11/2026): chi ne vede uno solo trova subito il suo. */}
       <div className="bg-white border border-slate-200 rounded-xl p-4 flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
         <div className="flex flex-wrap items-end gap-x-6 gap-y-3">
