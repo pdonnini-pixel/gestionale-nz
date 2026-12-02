@@ -1,4 +1,4 @@
-// Calendari promozionali dei village caricati dalla circolare (Patrizio, 02/12/2026, migration 513).
+// Calendari promozionali dei village caricati dalla circolare (Patrizio, 02/12/2026, migration 525).
 //
 // Il village manda una circolare con le promozioni del semestre e le scadenze di allestimento.
 // Si carica il PDF; la lettura la fa la Edge Function `leggi-circolare-village` e qui si decide,
@@ -332,7 +332,8 @@ export function pianoCircolare(ing: IngressoPiano): PianoCircolare {
   // Allestimenti: il giorno prima della scadenza, una persona in più.
   const allestimenti: AllestimentoPiano[] = [];
   for (const a of l.allestimenti) {
-    if (!a.descrizione?.trim() || !dataValida(a.scadenza)) {
+    const rif = dataValida(l.data_circolare) ? l.data_circolare : null;
+    if (!a.descrizione?.trim() || !dataValida(a.scadenza) || (rif && (giorniFra(rif, a.scadenza) < -31 || giorniFra(rif, a.scadenza) > 550))) {
       riepilogo.push({ tipo: 'avviso', testo: `Allestimento «${a.descrizione || 'senza nome'}»: data non leggibile, non caricato.` });
       continue;
     }

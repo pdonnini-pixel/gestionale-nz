@@ -213,3 +213,12 @@ describe('risposta della lettura', () => {
       promozioni: [{ nome: 'Flash Day', descrizione: null, dal: '2027-05-08', al: '2027-05-08' }], allestimenti: [] });
   });
 });
+
+describe('allestimenti con date fuori misura', () => {
+  it('una scadenza lontana anni dalla circolare non si carica', () => {
+    const lettura = { ...valdichiana, promozioni: [], allestimenti: [{ descrizione: 'Vetrina', scadenza: '2031-03-05' }] };
+    const r = pianoCircolare(ingresso({ lettura }));
+    expect(r.carico.allestimenti).toEqual([]);
+    expect(r.riepilogo[0].tipo).toBe('avviso');
+  });
+});

@@ -194,7 +194,7 @@ describe('dove vale il tetto della giornata', () => {
   });
 });
 
-describe('allestimento del village (migration 513)', () => {
+describe('allestimento del village (migration 525)', () => {
   const conAllestimento: ServiziNegozio = { ricorrenti: [], consegne: [], allestimenti: [{ giorno: '2027-01-28', descrizione: 'Corner interno P-E' }] };
 
   it('una persona in più per 4 ore dall\'apertura, sopra quello che chiedono già fasce e MODA; l\'esatto non cambia', () => {

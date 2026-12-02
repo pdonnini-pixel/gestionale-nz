@@ -1,4 +1,4 @@
--- Rollback della migrazione 513 (circolari dei village).
+-- Rollback della migrazione 525 (circolari dei village).
 -- ATTENZIONE: toglie le tabelle nuove con le circolari, le promozioni lette e gli
 -- allestimenti caricati. Prima di lanciarlo salvare le righe:
 --   SELECT * FROM public.village_circolari;  SELECT * FROM public.village_promozioni;

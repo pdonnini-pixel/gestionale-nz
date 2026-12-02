@@ -1,7 +1,7 @@
 // Edge Function: leggi-circolare-village
 //
 // Legge la circolare di un village (calendario promozionale e scadenze di
-// allestimento, Patrizio 02/12/2026, migration 513) e restituisce i dati in
+// allestimento, Patrizio 02/12/2026, migration 525) e restituisce i dati in
 // JSON. Il gestionale decide poi cosa diventa ogni riga (src/lib/circolariVillage.ts)
 // e salva con la funzione circolare_village_carica.
 //

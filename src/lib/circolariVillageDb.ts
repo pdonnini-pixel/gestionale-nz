@@ -1,6 +1,6 @@
-// Lettura e salvataggio delle circolari dei village (migration 513). La logica è in
+// Lettura e salvataggio delle circolari dei village (migration 525). La logica è in
 // circolariVillage.ts (pura, con test); qui solo le chiamate al database e alla Edge Function.
-// Dove la 513 non c'è (Made, fuori dal 03/11/2026) `circolariDisponibili` è falso e la zona
+// Dove la 525 non c'è (Made, fuori dal 03/11/2026) `circolariDisponibili` è falso e la zona
 // di caricamento non si mostra.
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { supabase } from './supabase';
@@ -25,10 +25,11 @@ const inBase64 = (file: File): Promise<string> => new Promise((ok, ko) => {
   r.readAsDataURL(file);
 });
 
-/** La 513 c'è su questo database? */
+/** La 525 c'è su questo database? */
 export async function circolariDisponibili(): Promise<boolean> {
   const { error } = await db.from('village_circolari').select('id').limit(1);
-  return !error;
+  // assente solo se la tabella non c'è (Made): un errore di rete non deve far sparire la zona
+  return !error || !['42P01', 'PGRST205', 'PGRST200'].includes(String((error as { code?: string }).code ?? ''));
 }
 
 /** Legge la circolare con la Edge Function. Lancia CircolareErrore con un messaggio da mostrare. */

@@ -1,5 +1,5 @@
 -- =============================================================================
--- Migrazione 513 — Calendari promozionali dei village caricati dalla circolare
+-- Migrazione 525 — Calendari promozionali dei village caricati dalla circolare
 -- =============================================================================
 -- Patrizio, 02/12/2026. I village (Valdichiana, Franciacorta, …) mandano una
 -- circolare con le promozioni del semestre e le scadenze di allestimento. Si
@@ -55,7 +55,7 @@ CREATE TABLE IF NOT EXISTS public.village_circolari (
   CONSTRAINT village_circolari_unica UNIQUE (outlet_id, numero)
 );
 COMMENT ON TABLE public.village_circolari IS
-  'Circolari dei village caricate (migration 513, Patrizio 02/12/2026): una per negozio e numero. La stessa circolare non si carica due volte.';
+  'Circolari dei village caricate (migration 525, Patrizio 02/12/2026): una per negozio e numero. La stessa circolare non si carica due volte.';
 
 -- ── Promozioni lette ────────────────────────────────────────────────────────
 CREATE TABLE IF NOT EXISTS public.village_promozioni (
@@ -81,7 +81,7 @@ CREATE TABLE IF NOT EXISTS public.village_promozioni (
   CONSTRAINT village_promozioni_date CHECK (data_al >= data_dal)
 );
 COMMENT ON TABLE public.village_promozioni IS
-  'Promozioni lette dalle circolari dei village (migration 513). esito: creata (evento nuovo), unita (evento nuovo sui soli giorni non coperti), gia_presente (un evento esistente copre tutti i giorni: nessuna riga nuova), invariata (circolare nuova, stesse date), aggiornata (date cambiate su un evento nato da circolare e mai toccato), proposta (il cambio non si applica da solo: evento toccato a mano o tolto). Storico per misurare con MODA le promozioni.';
+  'Promozioni lette dalle circolari dei village (migration 525). esito: creata (evento nuovo), unita (evento nuovo sui soli giorni non coperti), gia_presente (un evento esistente copre tutti i giorni: nessuna riga nuova), invariata (circolare nuova, stesse date), aggiornata (date cambiate su un evento nato da circolare e mai toccato), proposta (il cambio non si applica da solo: evento toccato a mano o tolto). Storico per misurare con MODA le promozioni.';
 CREATE INDEX IF NOT EXISTS village_promozioni_negozio ON public.village_promozioni (outlet_id, data_dal);
 CREATE INDEX IF NOT EXISTS village_promozioni_circolare ON public.village_promozioni (circolare_id);
 
@@ -103,7 +103,7 @@ CREATE TABLE IF NOT EXISTS public.outlet_allestimenti (
   CONSTRAINT outlet_allestimenti_giorno CHECK (giorno <= scadenza AND giorno >= scadenza - 14)
 );
 COMMENT ON TABLE public.outlet_allestimenti IS
-  'Scadenze di allestimento dei village (migration 513, Patrizio 02/12/2026): nel «giorno» (di norma quello prima della scadenza) i turni mettono una persona in più per 4 ore la mattina. annullato = nessuna persona in più.';
+  'Scadenze di allestimento dei village (migration 525, Patrizio 02/12/2026): nel «giorno» (di norma quello prima della scadenza) i turni mettono una persona in più per 4 ore la mattina. annullato = nessuna persona in più.';
 CREATE INDEX IF NOT EXISTS outlet_allestimenti_negozio_giorno ON public.outlet_allestimenti (outlet_id, giorno);
 
 -- ── Eventi: da quale circolare vengono, e se qualcuno li ha toccati ─────────
@@ -112,9 +112,9 @@ ALTER TABLE public.outlet_events
   ADD COLUMN IF NOT EXISTS promozione_id uuid REFERENCES public.village_promozioni(id) ON DELETE SET NULL,
   ADD COLUMN IF NOT EXISTS modificato_a_mano boolean;
 COMMENT ON COLUMN public.outlet_events.promozione_id IS
-  'Promozione della circolare da cui è nato l''evento (migration 513). NULL = evento messo a mano.';
+  'Promozione della circolare da cui è nato l''evento (migration 525). NULL = evento messo a mano.';
 COMMENT ON COLUMN public.outlet_events.modificato_a_mano IS
-  'true quando una persona cambia un evento nato da una circolare: da lì una circolare nuova non lo aggiorna più da sola (migration 513).';
+  'true quando una persona cambia un evento nato da una circolare: da lì una circolare nuova non lo aggiorna più da sola (migration 525).';
 
 -- Una persona che cambia un evento o un allestimento nato da una circolare lo
 -- rende «suo»: la funzione di caricamento scrive con app.da_circolare = '1'.
@@ -210,6 +210,9 @@ DECLARE
   v_creati    int := 0;
   v_aggiornati int := 0;
   v_allest    int := 0;
+  -- finestra ragionevole per le date lette da un PDF (anche contro un PDF ostile): da un mese fa a due anni
+  v_min       date := (now() AT TIME ZONE 'Europe/Rome')::date - 31;
+  v_max       date := (now() AT TIME ZONE 'Europe/Rome')::date + 730;
 BEGIN
   IF v_company IS NULL OR NOT public.organico_puo_scrivere() THEN
     RAISE EXCEPTION 'Le circolari le carica chi tiene l''organico' USING ERRCODE = '42501';
@@ -220,6 +223,10 @@ BEGIN
   IF v_numero = '' OR length(v_numero) > 30 THEN
     RAISE EXCEPTION 'Numero della circolare mancante' USING ERRCODE = '22023';
   END IF;
+
+  -- Un caricamento alla volta per negozio: due circolari lanciate insieme non devono passare
+  -- tutte e due il controllo delle sovrapposizioni e creare eventi sugli stessi giorni (revisore, 02/12/2026).
+  PERFORM pg_advisory_xact_lock(hashtextextended('circolare_village:' || v_outlet::text, 0));
 
   -- La stessa circolare non si carica due volte: si dice quando era arrivata.
   SELECT c.created_at INTO v_gia FROM public.village_circolari c WHERE c.outlet_id = v_outlet AND c.numero = v_numero;
@@ -237,7 +244,7 @@ BEGIN
   FOR v_promo IN SELECT * FROM jsonb_array_elements(COALESCE(p -> 'promozioni', '[]'::jsonb)) LOOP
     v_dal := (v_promo ->> 'dal')::date;
     v_al := (v_promo ->> 'al')::date;
-    IF v_dal IS NULL OR v_al IS NULL OR v_al < v_dal OR v_al - v_dal > 62 THEN
+    IF v_dal IS NULL OR v_al IS NULL OR v_al < v_dal OR v_al - v_dal > 62 OR v_dal < v_min OR v_al > v_max THEN
       RAISE EXCEPTION 'Date non valide per «%»', v_promo ->> 'nome' USING ERRCODE = '22023';
     END IF;
     INSERT INTO public.village_promozioni (company_id, circolare_id, outlet_id, nome, descrizione, data_dal, data_al, esito,
@@ -260,7 +267,7 @@ BEGIN
       v_dal := (v_ev ->> 'data_dal')::date;
       v_al := (v_ev ->> 'data_al')::date;
       v_tipo := CASE WHEN v_dal = v_al THEN 'giorno' ELSE 'periodo' END;
-      IF v_dal IS NULL OR v_al IS NULL OR v_al < v_dal THEN
+      IF v_dal IS NULL OR v_al IS NULL OR v_al < v_dal OR v_al - v_dal > 62 OR v_dal < v_min OR v_al > v_max THEN
         RAISE EXCEPTION 'Date non valide per un evento di «%»', v_promo ->> 'nome' USING ERRCODE = '22023';
       END IF;
       IF EXISTS (SELECT 1 FROM public.outlet_events e
@@ -292,11 +299,13 @@ BEGIN
                         AND e.modificato_a_mano IS NOT TRUE AND e.outlet_ids = ARRAY[v_outlet]) THEN
         RAISE EXCEPTION 'Un evento da aggiornare è stato cambiato a mano nel frattempo: ricarica la pagina e riprova' USING ERRCODE = '40001';
       END IF;
-      IF v_dal IS NULL OR v_al IS NULL OR v_al < v_dal THEN
+      IF v_dal IS NULL OR v_al IS NULL OR v_al < v_dal OR v_al - v_dal > 62 OR v_dal < v_min OR v_al > v_max THEN
         RAISE EXCEPTION 'Date non valide per un evento di «%»', v_promo ->> 'nome' USING ERRCODE = '22023';
       END IF;
+      -- i pezzi della stessa promozione che si stanno spostando insieme non contano come sovrapposizione
       IF EXISTS (SELECT 1 FROM public.outlet_events e
                   WHERE e.company_id = v_company AND e.id <> v_ev_id
+                    AND e.id NOT IN (SELECT NULLIF(x ->> 'id', '')::uuid FROM jsonb_array_elements(COALESCE(v_promo -> 'aggiorna', '[]'::jsonb)) x WHERE NULLIF(x ->> 'id', '') IS NOT NULL)
                     AND (e.outlet_ids IS NULL OR cardinality(e.outlet_ids) = 0 OR v_outlet = ANY (e.outlet_ids))
                     AND e.data_dal <= v_al AND e.data_al >= v_dal) THEN
         RAISE EXCEPTION 'Nel frattempo è cambiato un evento fra il % e il %: ricarica la pagina e riprova', v_dal, v_al USING ERRCODE = '40001';
@@ -316,6 +325,9 @@ BEGIN
   END LOOP;
 
   FOR v_all IN SELECT * FROM jsonb_array_elements(COALESCE(p -> 'allestimenti', '[]'::jsonb)) LOOP
+    IF (v_all ->> 'scadenza')::date IS NULL OR (v_all ->> 'scadenza')::date < v_min OR (v_all ->> 'scadenza')::date > v_max THEN
+      RAISE EXCEPTION 'Data non valida per l''allestimento «%»', v_all ->> 'descrizione' USING ERRCODE = '22023';
+    END IF;
     IF NULLIF(v_all ->> 'aggiorna_id', '') IS NOT NULL THEN
       UPDATE public.outlet_allestimenti SET scadenza = (v_all ->> 'scadenza')::date, giorno = (v_all ->> 'giorno')::date,
              circolare_id = v_circ, updated_by = auth.uid()

@@ -44,7 +44,7 @@ export interface ConsegnaCalendario {
   nota: string | null;
 }
 
-/** Un allestimento del village (migration 513): nel giorno, una persona in più per 4 ore la mattina. */
+/** Un allestimento del village (migration 525): nel giorno, una persona in più per 4 ore la mattina. */
 export interface AllestimentoGiorno { giorno: string; descrizione: string }
 
 export interface ServiziNegozio {
@@ -141,7 +141,7 @@ export function applicaServizi(g: GiornoPiano, servizi: ServiziNegozio | null | 
       };
     }
   }
-  // Allestimento del village (migration 513): dall'apertura per 4 ore una persona IN PIÙ del
+  // Allestimento del village (migration 525): dall'apertura per 4 ore una persona IN PIÙ del
   // fabbisogno, anche dove le fasce e MODA chiedono già qualcuno. Non è traffico: l'esatto (ore
   // sotto MODA) non cambia. Mai dentro la chiusura di metà giornata.
   const al = !out.allestimento ? allestimentoDelGiorno(g.data, servizi) : null;

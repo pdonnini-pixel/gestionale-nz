@@ -1,4 +1,4 @@
-// «Circolari dei village» (Patrizio, 02/12/2026, migration 513).
+// «Circolari dei village» (Patrizio, 02/12/2026, migration 525).
 // Si trascina il PDF della circolare (calendario promozionale e scadenze di allestimento) e il
 // gestionale fa tutto da solo, secondo la regola fissa dei caricamenti: legge, decide, salva e
 // alla fine dice che è finito. Chiede una conferma solo se la circolare cambia le date di eventi

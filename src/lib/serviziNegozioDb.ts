@@ -21,7 +21,7 @@ export async function caricaServizi(outletId: string, dal: string, al: string): 
     db.from('outlet_consegne').select('id, data, dalle, alle, persone, annullata, nota').eq('outlet_id', outletId).gte('data', dal).lte('data', al),
     // tetto di persone nella giornata (475): dove la colonna manca, nessun tetto
     db.from('outlet_shift_rules').select('tetto_persone_giorno, tetto_giorni').eq('outlet_id', outletId).maybeSingle(),
-    // allestimenti dei village (513): dove la tabella manca, nessuno
+    // allestimenti dei village (525): dove la tabella manca, nessuno
     db.from('outlet_allestimenti').select('giorno, descrizione').eq('outlet_id', outletId).eq('annullato', false).gte('giorno', dal).lte('giorno', al),
   ]);
   // senza la 475 la colonna «dedicate» non c'e': si rilegge senza
@@ -29,7 +29,7 @@ export async function caricaServizi(outletId: string, dal: string, al: string): 
     ? await db.from('outlet_servizi').select('id, tipo, giorno, dalle, alle, persone').eq('outlet_id', outletId)
     : r0;
   // tabella assente (Made, senza la 468): niente servizi; un errore vero (rete, timeout) si dice
-  // la tabella degli allestimenti manca dove la 513 non c'è: lì nessun allestimento, nessun errore
+  // la tabella degli allestimenti manca dove la 525 non c'è: lì nessun allestimento, nessun errore
   const allestimentiMancano = !!a.error && ['42P01', 'PGRST205', 'PGRST200'].includes(String((a.error as { code?: string }).code ?? ''));
   const err = r.error ?? c.error ?? (allestimentiMancano ? null : a.error);
   if (err) {
