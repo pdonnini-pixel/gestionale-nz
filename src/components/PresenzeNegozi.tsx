@@ -15,6 +15,7 @@
 //      (entrata dimenticata e mai segnata), con il motivo.
 //   3. Accessi: codice per attivare l'app e telefoni con le notifiche attive.
 
+import SceltaNegozi from './ui/SceltaNegozi'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { BellRing, Copy, KeyRound, Plus, RefreshCw, Smartphone } from 'lucide-react'
 import { Modal } from './ui/Modal'
@@ -159,14 +160,18 @@ export default function PresenzeNegozi({ companyId }: { companyId: string }) {
     if (error) { toast({ type: 'error', message: `Impostazioni non salvate: ${error.message}` }); void carica() }
     else toast({ type: 'success', message: 'Impostazioni salvate.' })
   }
-  // Tolleranza e margine uguali in tutti i negozi (il resto delle impostazioni non cambia)
+  // Tolleranza e margine uguali negli altri negozi scelti (il resto delle impostazioni non cambia).
+  // Patrizio, 02/12/2026: non solo «tutti», anche negozio per negozio.
+  const [copiaTolleranza, setCopiaTolleranza] = useState<string[] | null | undefined>(undefined)
   const regoleATutti = async () => {
     const ora = new Date().toISOString()
+    const dove = copiaTolleranza === null || copiaTolleranza === undefined ? outlets : outlets.filter((o) => copiaTolleranza.includes(o.id))
+    if (!dove.length) { toast({ type: 'error', message: 'Scegli almeno un negozio, oppure «Tutti i negozi».' }); return }
     const { error } = await supabase.from('attendance_settings').upsert(
-      outlets.map((o) => ({ outlet_id: o.id, company_id: companyId, tolleranza_entrata_minuti: imp.tolleranza_entrata_minuti, margine_uscita_minuti: imp.margine_uscita_minuti, updated_at: ora })),
+      dove.map((o) => ({ outlet_id: o.id, company_id: companyId, tolleranza_entrata_minuti: imp.tolleranza_entrata_minuti, margine_uscita_minuti: imp.margine_uscita_minuti, updated_at: ora })),
       { onConflict: 'outlet_id' })
     if (error) toast({ type: 'error', message: `Non salvate: ${error.message}` })
-    else toast({ type: 'success', message: `Tolleranza di ${imp.tolleranza_entrata_minuti}' in tutti i negozi.` })
+    else { toast({ type: 'success', message: `Tolleranza di ${imp.tolleranza_entrata_minuti}' in ${dove.length === outlets.length ? 'tutti i negozi' : dove.map((o) => o.name).join(', ')}.` }); setCopiaTolleranza(undefined) }
   }
 
   const righe = useMemo(() => {
@@ -251,9 +256,20 @@ export default function PresenzeNegozi({ companyId }: { companyId: string }) {
         <p className="text-xs text-slate-500">
           Entro la tolleranza non è un ritardo e non è straordinario. Oltre, all'entrata il permesso va a blocchi di 15 minuti per eccesso; all'uscita lo straordinario si paga tutto, dalla fine del turno.
           Le eccezioni per persona sono in «Chi conferma e regole».{' '}
-          <button type="button" onClick={() => void regoleATutti()} className="text-blue-700 underline">Usa questa tolleranza per tutti i negozi</button>.
+          <button type="button" onClick={() => setCopiaTolleranza(copiaTolleranza === undefined ? [outletId] : undefined)} className="text-blue-700 underline">Usa questa tolleranza anche in altri negozi</button>.
           Sul cellulare del negozio si apre <span className="font-mono">{window.location.origin}/timbra</span> con l'account di cassa.
         </p>
+
+        {copiaTolleranza !== undefined && (
+          <div className="rounded-lg border border-violet-200 bg-violet-50/50 p-3 space-y-2">
+            <SceltaNegozi negozi={outlets.map((o) => ({ id: o.id, nome: o.name }))} valore={copiaTolleranza} questo={outletId} onCambia={setCopiaTolleranza}
+              etichetta={`In quali negozi usare la tolleranza di ${imp.tolleranza_entrata_minuti} minuti`} tuttiVuolDire="Vale per tutti i negozi di oggi." />
+            <div className="flex gap-2">
+              <button type="button" onClick={() => void regoleATutti()} className="min-h-[36px] px-3 rounded-lg bg-blue-600 text-white text-xs font-semibold hover:bg-blue-700">Applica</button>
+              <button type="button" onClick={() => setCopiaTolleranza(undefined)} className="min-h-[36px] px-3 rounded-lg border border-slate-300 text-xs font-medium hover:bg-white">Annulla</button>
+            </div>
+          </div>
+        )}
 
         <div className="border-t border-slate-100 pt-4 space-y-3">
           <h4 className="font-semibold text-slate-900 flex items-center gap-2"><BellRing size={15} />Avvisi sul telefono (app New Zago)</h4>

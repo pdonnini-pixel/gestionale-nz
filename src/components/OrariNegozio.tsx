@@ -23,6 +23,8 @@ import StagioniFerie from './StagioniFerie';
 import FeriePermessiNegozio from './FeriePermessiNegozio';
 import { useToast } from './Toast';
 import { Modal } from './ui/Modal';
+import { useConferma } from './ui/Conferma';
+import SceltaNegozi from './ui/SceltaNegozi';
 import Blocco, { type ColoreBlocco } from './ui/Blocco';
 import { supabase } from '../lib/supabase';
 import {
@@ -107,7 +109,11 @@ export default function OrariNegozio({ companyId, outletId, nomeNegozio, puoScri
   const [trafficoSalvato, setTrafficoSalvato] = useState<string | null | undefined>(undefined);
   const [speciali, setSpeciali] = useState<RigaSpeciale[]>([]);
   const [nuovoSpeciale, setNuovoSpeciale] = useState<RigaSpeciale>({ data: '', chiuso: true, apre: '', chiude: '', persone_extra: 0, nota: '' });
-  const [suTutti, setSuTutti] = useState(false);
+  // in quali negozi segnare il giorno (Patrizio, 02/12/2026): di partenza solo questo; null = tutti
+  const { conferma } = useConferma();
+  const [doveSpeciale, setDoveSpeciale] = useState<string[] | null>([outletId]);
+  // per ogni data, gli altri negozi che hanno lo stesso giorno segnato: l'elenco dice dove vale
+  const [altrove, setAltrove] = useState<Map<string, string[]>>(new Map());
   const [caricamento, setCaricamento] = useState(true);
   const [salvo, setSalvo] = useState<string | null>(null);
   // Orari e fabbisogno salvati come stima (non ancora confermati da una persona).
@@ -184,6 +190,20 @@ export default function OrariNegozio({ companyId, outletId, nomeNegozio, puoScri
   const ricaricaSpeciali = async () => {
     const { data } = await supabase.from('outlet_special_days').select('*').eq('outlet_id', outletId).gte('data', oggiRoma()).order('data');
     setSpeciali(righeSpeciali(data));
+    void caricaAltrove();
+  };
+  const caricaAltrove = useCallback(async () => {
+    const { data } = await supabase.from('outlet_special_days').select('outlet_id, data').eq('company_id', companyId).neq('outlet_id', outletId).gte('data', oggiRoma());
+    const m = new Map<string, string[]>();
+    for (const r of (data as { outlet_id: string; data: string }[] | null) ?? []) m.set(r.data, [...(m.get(r.data) ?? []), r.outlet_id]);
+    setAltrove(m);
+  }, [companyId, outletId]);
+  useEffect(() => { void caricaAltrove(); }, [caricaAltrove]);
+  const dovEAltrove = (data: string): string | null => {
+    const ids = altrove.get(data) ?? [];
+    if (!ids.length) return null;
+    if (altriNegozi.length && altriNegozi.every((n) => ids.includes(n.id))) return 'anche in tutti gli altri negozi';
+    return `anche a ${altriNegozi.filter((n) => ids.includes(n.id)).map((n) => n.nome).join(', ')}`;
   };
 
   const oreServono = useMemo(() => {
@@ -391,7 +411,16 @@ export default function OrariNegozio({ companyId, outletId, nomeNegozio, puoScri
     setSalvo('speciali');
     // Le persone in piu' (fabbisogno) di una riga gia' salvata restano come sono:
     // qui non si toccano, il piu' personale passa dagli «Eventi».
-    const negozi = [outletId, ...(suTutti ? altriNegozi.map((n) => n.id) : [])];
+    const tuttiINegozi = [outletId, ...altriNegozi.map((n) => n.id)];
+    const negozi = doveSpeciale === null ? tuttiINegozi : tuttiINegozi.filter((id) => doveSpeciale.includes(id));
+    if (!negozi.length) { setSalvo(null); toast({ type: 'error', message: 'Scegli almeno un negozio, oppure «Tutti i negozi».' }); return; }
+    // un negozio che ha gia' quel giorno segnato non si riscrive senza chiedere (revisore, 02/12/2026)
+    const giaSegnati = altriNegozi.filter((n) => negozi.includes(n.id) && (altrove.get(s.data) ?? []).includes(n.id));
+    if (giaSegnati.length && !(await conferma({
+      titolo: 'Giorno già segnato in altri negozi',
+      testo: <>Il {formattaDataBreve(s.data)} è già segnato a {giaSegnati.map((n) => n.nome).join(', ')}. Vuoi sostituirlo con «{s.chiuso ? 'chiuso' : `${s.apre}-${s.chiude}`}» anche lì?</>,
+      ok: 'Sostituisci',
+    }))) { setSalvo(null); return; }
     const { error } = await supabase.from('outlet_special_days').upsert(negozi.map((id) => ({
       company_id: companyId, outlet_id: id, data: s.data, chiuso: s.chiuso,
       apre: s.chiuso ? null : s.apre, chiude: s.chiuso ? null : s.chiude, nota: s.nota || null,
@@ -399,11 +428,11 @@ export default function OrariNegozio({ companyId, outletId, nomeNegozio, puoScri
     setSalvo(null);
     if (error) { toast({ type: 'error', message: error.message }); return; }
     const comeE = s.chiuso ? 'chiuso' : `${s.apre}-${s.chiude}`;
-    toast({ type: 'success', message: suTutti
+    toast({ type: 'success', message: negozi.length > 1 || negozi[0] !== outletId
       ? `${formattaDataBreve(s.data)} (${comeE}) segnato su ${negozi.length} negozi.`
       : `${formattaDataBreve(s.data)} (${comeE}) segnato su ${nomeNegozio}.` });
     setNuovoSpeciale({ data: '', chiuso: true, apre: '', chiude: '', persone_extra: 0, nota: '' });
-    setSuTutti(false);
+    setDoveSpeciale([outletId]);
     await ricaricaSpeciali();
     onSalvato?.();
   };
@@ -574,9 +603,10 @@ export default function OrariNegozio({ companyId, outletId, nomeNegozio, puoScri
                 <span>
                   <strong>{formattaDataBreve(s.data)}</strong>{s.nota ? ` · ${s.nota}` : ''}
                   <span className="text-slate-500"> · {s.chiuso ? 'chiuso' : `${s.apre || 'orario solito'}${s.chiude ? `-${s.chiude}` : ''}`}{s.persone_extra ? `, ${s.persone_extra > 0 ? '+' : ''}${s.persone_extra} persone` : ''}</span>
+                  {dovEAltrove(s.data) && <span className="block text-xs text-slate-500">{dovEAltrove(s.data)}</span>}
                 </span>
                 {puoScrivere && s.id && (
-                  <button type="button" aria-label="Togli il giorno" onClick={() => togliSpeciale(s.id!)} className="p-1.5 rounded hover:bg-slate-100"><Trash2 size={14} /></button>
+                  <button type="button" aria-label={`Togli il ${formattaDataBreve(s.data)} da ${nomeNegozio}`} title={`Toglie il giorno solo da ${nomeNegozio}`} onClick={() => togliSpeciale(s.id!)} className="p-1.5 rounded hover:bg-slate-100"><Trash2 size={14} /></button>
                 )}
               </li>
             ))}
@@ -590,7 +620,10 @@ export default function OrariNegozio({ companyId, outletId, nomeNegozio, puoScri
               <label className="text-xs text-slate-600">Chiude<br /><input type="time" step={1800} disabled={nuovoSpeciale.chiuso} className={inputCls} value={nuovoSpeciale.chiude} onChange={(e) => setNuovoSpeciale((s) => ({ ...s, chiude: e.target.value }))} /></label>
               <label className="text-xs text-slate-600 flex-1 min-w-[140px]">Nota<br /><input className={`${inputCls} w-full`} value={nuovoSpeciale.nota} placeholder="Natale, vigilia…" onChange={(e) => setNuovoSpeciale((s) => ({ ...s, nota: e.target.value }))} /></label>
               {altriNegozi.length > 0 && (
-                <label className="text-xs text-slate-600 flex items-center gap-1 pb-2"><input type="checkbox" checked={suTutti} onChange={(e) => setSuTutti(e.target.checked)} /> anche negli altri {altriNegozi.length} negozi</label>
+                <div className="w-full">
+                  <SceltaNegozi negozi={[{ id: outletId, nome: nomeNegozio }, ...altriNegozi]} valore={doveSpeciale} questo={outletId} onCambia={setDoveSpeciale}
+                    tuttiVuolDire="Si segna in tutti i negozi di oggi." />
+                </div>
               )}
               <button type="button" onClick={aggiungiSpeciale} disabled={salvo === 'speciali'} className={btnPiccolo}><Plus size={13} /> Aggiungi</button>
             </div>
