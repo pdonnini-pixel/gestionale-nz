@@ -534,6 +534,17 @@ export default function ChiusuraCassa() {
     }
   }
 
+  // Cambiando giorno o negozio la chiusura non salvata non si perde (revisione del 02/12/2026: prima
+  // il modulo si ricaricava e le cifre scritte sparivano senza avviso): si salva in bozza, poi si cambia.
+  const conBozzaSalvata = async (fai: () => void) => {
+    if (dirty && editable && !saving) {
+      const salvata = await saveDraft(true)
+      if (!salvata) return // l'errore lo ha gia' detto saveDraft: si resta qui, con le cifre scritte
+      toast({ type: 'success', message: `Bozza del ${formatDateIt(dateIso)} salvata prima di cambiare.` })
+    }
+    fai()
+  }
+
   const addExpense = async (kind: ExpenseKind) => {
     if (!companyId || !editable) return
     try {
@@ -993,7 +1004,7 @@ export default function ChiusuraCassa() {
         title="Chiusura cassa"
         subtitle={outlet ? outlet.name : undefined}
         actions={isAdmin && outlets.length > 1 ? (
-          <select value={outletId} onChange={(e) => setOutlet(e.target.value)} className="text-sm border border-slate-300 rounded-lg px-2 py-1.5">
+          <select value={outletId} onChange={(e) => { const id = e.target.value; void conBozzaSalvata(() => setOutlet(id)) }} className="text-sm border border-slate-300 rounded-lg px-2 py-1.5">
             {outlets.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
           </select>
         ) : undefined}
@@ -1001,7 +1012,7 @@ export default function ChiusuraCassa() {
 
       {/* Giorno */}
       <div className="flex items-center justify-between bg-white border border-slate-200 rounded-xl px-2 py-2 mb-4">
-        <button onClick={() => setDate(addDaysIso(dateIso, -1))} className="p-2 rounded-lg hover:bg-slate-100" aria-label="Giorno precedente"><ChevronLeft size={20} /></button>
+        <button onClick={() => void conBozzaSalvata(() => setDate(addDaysIso(dateIso, -1)))} className="p-2 rounded-lg hover:bg-slate-100" aria-label="Giorno precedente"><ChevronLeft size={20} /></button>
         <div className="text-center">
           <div className="font-semibold text-slate-900 capitalize">{formatDateIt(dateIso, true)}</div>
           {closing && (
@@ -1010,7 +1021,7 @@ export default function ChiusuraCassa() {
             </div>
           )}
         </div>
-        <button onClick={() => setDate(addDaysIso(dateIso, 1))} disabled={dateIso >= today} className="p-2 rounded-lg hover:bg-slate-100 disabled:opacity-30" aria-label="Giorno successivo"><ChevronRight size={20} /></button>
+        <button onClick={() => void conBozzaSalvata(() => setDate(addDaysIso(dateIso, 1)))} disabled={dateIso >= today} className="p-2 rounded-lg hover:bg-slate-100 disabled:opacity-30" aria-label="Giorno successivo"><ChevronRight size={20} /></button>
       </div>
 
       {loading ? (
@@ -1404,7 +1415,7 @@ export default function ChiusuraCassa() {
               : d === today ? 'border-2 border-dashed border-slate-400 text-slate-700'
               : 'bg-red-100 text-red-700'
             return (
-              <button key={d} disabled={isFuture} onClick={() => setDate(d)} title={d}
+              <button key={d} disabled={isFuture} onClick={() => void conBozzaSalvata(() => setDate(d))} title={d}
                 className={`h-9 rounded-md text-sm font-medium ${cls} ${isSel ? 'ring-2 ring-blue-600 ring-offset-1' : ''} disabled:cursor-default`}>
                 {Number(d.slice(-2))}
               </button>

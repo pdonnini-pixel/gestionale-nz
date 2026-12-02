@@ -12,6 +12,7 @@
 // La riapertura di una chiusura confermata passa da qui (o dalla pagina
 // Chiusura cassa) tramite la funzione reopen_cash_closing.
 
+import { useAvvisoModifiche } from '../hooks/useAvvisoModifiche'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { ChevronLeft, ChevronRight, Unlock, Pencil, Image as ImageIcon, Plus, Save, Loader2, Settings2, Table2, ScanSearch, Trash2, Landmark, RefreshCw, FileSpreadsheet, RotateCcw } from 'lucide-react'
@@ -958,6 +959,9 @@ function ChannelsEditor({ outlets, channels, bankAccounts, companyId, canManage,
 }) {
   const { toast } = useToast()
   const [drafts, setDrafts] = useState<Record<string, ChannelDraft>>({})
+  // righe cambiate e non salvate: uscendo dalla pagina si avvisa (revisione del 02/12/2026)
+  const nBozze = Object.keys(drafts).length
+  useAvvisoModifiche(nBozze ? `${nBozze} ${nBozze === 1 ? 'canale di incasso' : 'canali di incasso'}` : null)
   const [busy, setBusy] = useState<string | null>(null)
   type BankCode = { code: string; circuit: string | null; bank_account_id: string | null; n: number; total: number; first_date: string; last_date: string; sample: string | null; mapped_channel_id: string | null }
   const [bankCodes, setBankCodes] = useState<BankCode[]>([])

@@ -290,118 +290,6 @@ export const PAGE_GUIDES: PageGuide[] = [
     ]
   },
   {
-    "path": "/margini",
-    "icon": "BarChart3",
-    "title": "Analisi Margini per punto vendita (Outlet)",
-    "description": "Questa pagina calcola, a partire dai dati di budget, il margine di ciascun punto vendita mese per mese, evidenziando con colori chi sta andando bene e chi ha margini bassi o negativi.",
-    "sections": [
-      {
-        "heading": "Selezione dell'anno",
-        "body": "In alto puoi scegliere l'anno da analizzare da un menu a tendina: l'elenco degli anni disponibili viene costruito automaticamente in base a quelli presenti nei dati di budget."
-      },
-      {
-        "heading": "Avviso margini critici",
-        "body": "Se uno o più outlet hanno un margine inferiore al 5%, compare in alto un banner rosso che li elenca, per farteli notare subito senza dover scorrere tutta la pagina."
-      },
-      {
-        "heading": "Riepilogo numerico",
-        "body": "Quattro riquadri mostrano il numero di outlet analizzati, i ricavi totali, i costi totali e il margine medio della catena per l'anno selezionato."
-      },
-      {
-        "heading": "Grafico ricavi, costi e margine",
-        "body": "Un grafico a barre confronta, outlet per outlet, ricavi, costi e margine in euro; sopra la barra del margine è indicata anche la percentuale di margine."
-      },
-      {
-        "heading": "Mappa colorata dei margini mensili",
-        "body": "Una tabella mostra, per ogni outlet (righe) e per ogni mese (colonne), il margine percentuale di quel mese, colorato dal verde (margine alto) al rosso (margine basso o negativo). La legenda con le fasce di colore è riportata sotto la tabella."
-      },
-      {
-        "heading": "Tabella di dettaglio con approfondimento per conto",
-        "body": "In fondo trovi la tabella con ricavi, costi, margine e margine percentuale di ogni outlet, ordinabile cliccando sulle intestazioni delle colonne. Cliccando su una riga si apre il dettaglio con l'elenco dei conti di ricavo e di costo che compongono quel totale. In fondo alla tabella c'è la riga con i totali della catena."
-      },
-      {
-        "heading": "Punti vendita in apertura",
-        "body": "Un punto vendita con data di apertura futura è «in apertura»: i suoi costi (canone, spese, allestimento) sono reali e si vedono, ma non ha ancora ricavi. Mostra i costi con l'etichetta «In apertura dal …», ma il margine % è «—» (non 0%), le celle della mappa restano neutre, non genera l'allarme di margine critico e non entra nel margine medio di catena."
-      }
-    ],
-    "faq": [
-      {
-        "q": "Da dove arrivano i dati di ricavi e costi mostrati in questa pagina?",
-        "a": "Vengono dai dati di budget (budget_entries): i conti che iniziano per 5 sono considerati ricavi, quelli che iniziano per 6 o 7 sono considerati costi. Vengono considerati SOLO i punti vendita reali dell'anagrafica: le voci tecniche di budget non riferite a un punto vendita (es. costi non divisi, rettifiche di bilancio, sede/magazzino) sono escluse da margini, medie e avvisi, così non compaiono come falsi punti vendita 'in perdita'."
-      },
-      {
-        "q": "Cosa significa il colore rosso nella mappa mensile?",
-        "a": "Indica un mese con margine basso o negativo per quell'outlet. Il verde indica invece un margine alto: la legenda sotto la tabella spiega le fasce percentuali associate a ciascun colore."
-      },
-      {
-        "q": "Come vedo il dettaglio dei singoli conti di un outlet?",
-        "a": "Clicca sulla riga dell'outlet nella tabella in fondo alla pagina: si apre un pannello con l'elenco dei conti di ricavo e di costo che compongono il totale mostrato."
-      },
-      {
-        "q": "Perché non vedo nessun anno nel menu a tendina?",
-        "a": "L'elenco degli anni si costruisce solo dai dati effettivamente presenti nel budget: se non è stato ancora caricato nessun dato, il menu resterà vuoto o mostrerà solo l'anno corrente."
-      }
-    ]
-  },
-  {
-    "path": "/margini-categoria",
-    "icon": "BarChart3",
-    "title": "Margini per Categoria",
-    "description": "Questa pagina calcola i margini reali degli outlet a partire dagli incassi giornalieri e dai costi effettivamente registrati (fatture fornitori e movimenti bancari), e permette di guardare la struttura dei costi e l'andamento nel tempo.",
-    "sections": [
-      {
-        "heading": "Filtri periodo ed esportazione",
-        "body": "In alto puoi scegliere il periodo di analisi tra 'YTD' (l'anno selezionato) e 'Ultimi 12 mesi'. Con 'YTD' compare anche un menu a tendina per cambiare anno: gli anni proposti sono quelli realmente presenti nei dati, e la scelta vale per tutto il gestionale (resta memorizzata anche cambiando pagina). Il pulsante di esportazione accanto ti permette di scaricare i dati mostrati."
-      },
-      {
-        "heading": "Riepilogo numerico",
-        "body": "Una riga di riquadri mostra ricavi totali, costi totali, margine (in euro e percentuale), numero di outlet attivi, l'outlet con il margine migliore e quello con il margine peggiore, con relativa percentuale. I costi di ogni punto vendita sommano le fatture fornitori e le uscite bancarie NON collegate a una fattura (stipendi, F24, commissioni…): i movimenti già riconciliati a una fattura non vengono contati due volte."
-      },
-      {
-        "heading": "Scheda Per Outlet",
-        "body": "Mostra un grafico a barre con ricavi, costi e margine di ciascun outlet, seguito da una tabella ordinabile (clicca sulle intestazioni delle colonne) con ricavi, costi, margine, margine percentuale, numero di scontrini, scontrino medio, budget assegnato con lo scostamento percentuale, e un pallino colorato che indica se l'outlet ha raggiunto il proprio margine obiettivo (verde) o no (ambra); il pallino è grigio se l'outlet non ha ancora ricavi nel periodo. Lo scostamento dal budget confronta i costi del periodo con il budget dello STESSO periodo (pro-rata sui mesi trascorsi per 'YTD', 12 mesi per 'Ultimi 12 mesi'), così il confronto è tra grandezze omogenee e non risulta falsamente negativo a inizio anno."
-      },
-      {
-        "heading": "Scheda Struttura Costi",
-        "body": "Mostra un grafico a torta con la distribuzione dei costi per macro-categoria (ad esempio Locazione & Affitti, Personale, Generali & Amministrative, Oneri Finanziari, Oneri Diversi) e, a fianco, un elenco dettagliato con l'importo e la percentuale di ogni categoria, con una barra di avanzamento e le singole voci di costo che la compongono."
-      },
-      {
-        "heading": "Scheda Trend Mensile",
-        "body": "Mostra due grafici: il confronto mese per mese tra ricavi e costi, e l'andamento del margine percentuale nel tempo."
-      },
-      {
-        "heading": "Punti vendita in apertura",
-        "body": "Un punto vendita con data di apertura futura è «in apertura»: i suoi costi (canone, spese, allestimento) sono reali e si vedono, ma non ha ancora ricavi. È segnalato dal badge «In apertura dal …», ha margine % «—» e non concorre a miglior/peggior margine; il budget di confronto conta solo i mesi in cui il negozio è effettivamente aperto, quindi non inventa un budget di personale per un negozio non ancora attivo."
-      }
-    ],
-    "faq": [
-      {
-        "q": "Che differenza c'è tra questa pagina e 'Analisi Margini per punto vendita'?",
-        "a": "Questa pagina calcola i margini sui dati realmente registrati (incassi giornalieri e fatture/costi bancari nel periodo scelto), mentre 'Analisi Margini per punto vendita' li calcola sui dati inseriti a budget. Possono quindi mostrare numeri diversi."
-      },
-      {
-        "q": "Perché vedo il messaggio 'Nessun dato nel periodo selezionato'?",
-        "a": "Significa che per il periodo scelto non risultano ancora importati i corrispettivi (incassi giornalieri) o le fatture dei fornitori. Puoi importarli dalla pagina Import Hub."
-      },
-      {
-        "q": "Cosa indica il pallino colorato nella tabella 'Per Outlet'?",
-        "a": "Indica se l'outlet ha raggiunto o superato il margine percentuale obiettivo impostato per quel punto vendita: verde se raggiunto, ambra se sotto obiettivo, grigio se l'outlet non ha ancora ricavi nel periodo."
-      },
-      {
-        "q": "Come cambio il periodo analizzato?",
-        "a": "Usa i due pulsanti in alto: 'YTD' mostra l'anno corrente da gennaio a oggi, 'Ultimi 12 mesi' mostra invece i dodici mesi precedenti alla data odierna."
-      },
-      {
-        "q": "Cos'è la riga 'Non assegnato'?",
-        "a": "Raccoglie i ricavi e i costi che non risultano assegnati a nessun punto vendita attivo (per esempio fatture senza punto vendita, o voci di punti vendita disattivati). Prima queste cifre erano escluse dai totali ma comparivano nella Struttura Costi, creando due numeri diversi nella stessa pagina; ora sono visibili e i totali quadrano con il dettaglio."
-      },
-      {
-        "q": "Le fatture annullate e le note di credito influenzano i costi?",
-        "a": "Le fatture annullate NON vengono conteggiate tra i costi (non sono un costo reale). Le note di credito invece sì, ma con segno negativo: riducono correttamente il costo del periodo, come deve essere."
-      }
-    ]
-  },
-  {
     "path": "/scadenzario",
     "icon": "Receipt",
     "title": "Scadenzario e Distinta pagamenti",
@@ -1045,7 +933,7 @@ export const PAGE_GUIDES: PageGuide[] = [
       },
       {
         "heading": "Scheda dipendente: i netti mese per mese",
-        "body": "Aprendo la scheda di una persona trovi i dati anagrafici e di contratto in sola lettura (con un pulsante \"Modifica\" per correggerli) e dodici caselle, una per mese, dove inserire il netto in busta paga. L'anno dei netti si sceglie nella scheda stessa, accanto a «Netti del»: serve quando la apri dall'Organico, dove il selettore dell'anno dei costi non c'è. Il sistema tiene conto di 14 mensilità. Quando i netti arrivano dall'Elenco netti, la tredicesima e la quattordicesima sono cedolini a parte (l'Elenco netti delle «mensilità aggiuntive») e si sommano da sole al netto di dicembre e di giugno: non c'è niente da aggiungere a mano. Se invece scrivi tu il netto di un mese in queste caselle, mettici anche la mensilità aggiuntiva, perché il valore inserito a mano vale per tutto il mese. Il totale annuo mostrato è semplicemente la somma dei mesi compilati, non una stima. Attenzione: i valori inseriti a mano qui sono provvisori — se in seguito importi l'elenco netti ufficiale dello stesso mese, quello sovrascrive il valore inserito manualmente. Sotto i dati di contratto compaiono le note datate, con la provenienza di ogni aggiornamento (per esempio «[29/09/2026] Full time 40 h dal 01/07/2026, lettera del 30/06/2026»). La percentuale di part time è l'orario settimanale diviso 40 ore: per chi è full time resta vuota."
+        "body": "Aprendo la scheda di una persona trovi i dati anagrafici e di contratto in sola lettura (con un pulsante \"Modifica\" per correggerli) e dodici caselle, una per mese, dove inserire il netto in busta paga. L'anno dei netti si sceglie nella scheda stessa, accanto a «Netti del»: serve quando la apri dall'Organico, dove il selettore dell'anno dei costi non c'è. Il sistema tiene conto di 14 mensilità. Quando i netti arrivano dall'Elenco netti, la tredicesima e la quattordicesima sono cedolini a parte (l'Elenco netti delle «mensilità aggiuntive») e si sommano da sole al netto di dicembre e di giugno: non c'è niente da aggiungere a mano. Se invece scrivi tu il netto di un mese in queste caselle, mettici anche la mensilità aggiuntiva, perché il valore inserito a mano vale per tutto il mese. Il «Salva» scrive solo i mesi che hai cambiato: gli altri restano quelli dei cedolini dello studio, e un cedolino caricato dopo continua a contare. Passando a un'altra sezione della scheda (Contratto, Turni) le caselle non salvate restano come le hai lasciate. Il totale annuo mostrato è semplicemente la somma dei mesi compilati, non una stima. Attenzione: i valori inseriti a mano qui sono provvisori — se in seguito importi l'elenco netti ufficiale dello stesso mese, quello sovrascrive il valore inserito manualmente. Sotto i dati di contratto compaiono le note datate, con la provenienza di ogni aggiornamento (per esempio «[29/09/2026] Full time 40 h dal 01/07/2026, lettera del 30/06/2026»). La percentuale di part time è l'orario settimanale diviso 40 ore: per chi è full time resta vuota."
       },
       {
         "heading": "Documenti del rapporto (contratti, proroghe, trasformazioni)",
@@ -1608,7 +1496,7 @@ export const PAGE_GUIDES: PageGuide[] = [
     "tutorials": ["chiusura-cassa-negozio"],
     "icon": "Wallet",
     "title": "Chiusura cassa",
-    "description": "La pagina Chiusura cassa è lo specchietto incassi del negozio, in cinque blocchi. 1) Incassi del giorno: totale corrispettivi dello scontrino di chiusura (con l'unica foto obbligatoria), più le vendite con fattura, uguale il totale incassato, che deve coincidere con la somma dei mezzi di pagamento (contanti, POS, pay by link, bonifico). 2) Spese pagate con i contanti e rimborsi a cliente. 3) Versamento in banca. 4) Fondo cassa contato stasera. 5) Contanti ancora da versare, contati stasera. I punti 4 e 5 sono obbligatori: senza quei due numeri la conferma si ferma e un avviso al centro dice cosa contare. Se il fondo scritto nel punto 4 è molto diverso da quello di tutti i giorni (il gestionale lo ricava dalle ultime 30 chiusure confermate del negozio, e solo se un fondo abituale esiste davvero), compare un avviso giallo sotto il campo, appena esci dalla casella: quasi sempre significa che nel punto 4 sono finiti i contanti da versare, che vanno nel punto 5. Se il fondo è cambiato davvero l'avviso si vede solo la prima sera, perché dalla seconda il fondo di ieri è già quello nuovo. È solo un avviso: il fondo lo conta chi è in negozio, il gestionale non lo riscrive mai da solo e la chiusura si conferma lo stesso. Dalla foto unica il gestionale legge totale, contanti e le chiusure dei POS e li propone nei campi ancora vuoti, da controllare sempre; le spese e il versamento hanno la loro foto e la loro lettura. La pagina controlla in tempo reale che la giornata quadri, sia sugli incassi sia sul contante, riconosce gli annulli in contanti letti dalla foto e alla conferma il giorno diventa definitivo. Chi amministra (super advisor e contabile) usa la stessa pagina scegliendo il punto vendita. Per chi chiude la cassa in negozio, qui sotto c'è la guida passo passo «Chiusura cassa del negozio, dal telefono», con le schermate e il PDF da stampare.",
+    "description": "La pagina Chiusura cassa è lo specchietto incassi del negozio, in cinque blocchi. 1) Incassi del giorno: totale corrispettivi dello scontrino di chiusura (con l'unica foto obbligatoria), più le vendite con fattura, uguale il totale incassato, che deve coincidere con la somma dei mezzi di pagamento (contanti, POS, pay by link, bonifico). 2) Spese pagate con i contanti e rimborsi a cliente. 3) Versamento in banca. 4) Fondo cassa contato stasera. 5) Contanti ancora da versare, contati stasera. I punti 4 e 5 sono obbligatori: senza quei due numeri la conferma si ferma e un avviso al centro dice cosa contare. Se il fondo scritto nel punto 4 è molto diverso da quello di tutti i giorni (il gestionale lo ricava dalle ultime 30 chiusure confermate del negozio, e solo se un fondo abituale esiste davvero), compare un avviso giallo sotto il campo, appena esci dalla casella: quasi sempre significa che nel punto 4 sono finiti i contanti da versare, che vanno nel punto 5. Se il fondo è cambiato davvero l'avviso si vede solo la prima sera, perché dalla seconda il fondo di ieri è già quello nuovo. È solo un avviso: il fondo lo conta chi è in negozio, il gestionale non lo riscrive mai da solo e la chiusura si conferma lo stesso. Dalla foto unica il gestionale legge totale, contanti e le chiusure dei POS e li propone nei campi ancora vuoti, da controllare sempre; le spese e il versamento hanno la loro foto e la loro lettura. La pagina controlla in tempo reale che la giornata quadri, sia sugli incassi sia sul contante, riconosce gli annulli in contanti letti dalla foto e alla conferma il giorno diventa definitivo. Chi amministra (super advisor e contabile) usa la stessa pagina scegliendo il punto vendita. Per chi chiude la cassa in negozio, qui sotto c'è la guida passo passo «Chiusura cassa del negozio, dal telefono», con le schermate e il PDF da stampare. Se cambi giorno o negozio con la chiusura non salvata, il gestionale la salva prima in bozza e lo dice («Bozza del … salvata prima di cambiare»): le cifre scritte non si perdono più.",
     "sections": [
       {
         "heading": "Il giorno da chiudere",
@@ -1811,61 +1699,6 @@ export const PAGE_GUIDES: PageGuide[] = [
       {
         "q": "I totali mensili finiscono nel consuntivo del budget?",
         "a": "Non ancora in automatico. Alla conferma ogni giornata viene scritta nei ricavi giornalieri del punto vendita (scheda Corrispettivi dell'outlet, dashboard, cashflow); la proposta del consuntivo mensile in Budget e Controllo è prevista in una fase successiva."
-      }
-    ]
-  },
-  {
-    "path": "/stock",
-    "icon": "Package",
-    "title": "Analisi Sell-Through Magazzino",
-    "description": "Una vista che mostra, per ogni punto vendita e categoria di prodotto, quanto velocemente la merce viene venduta (sell-through) e da quanto tempo resta in giacenza. Aiuta a individuare stock in eccesso o che invecchia troppo.",
-    "sections": [
-      {
-        "heading": "Importante: dati simulati",
-        "body": "La pagina mostra un avviso ben visibile \"Dati simulati (demo)\": i numeri di giacenza e sell-through non arrivano da un magazzino reale collegato al gestionale, ma sono generati come esempio sui punti vendita effettivi dell'azienda. Quando in futuro sarà collegata una fonte magazzino vera, questa pagina userà i dati reali."
-      },
-      {
-        "heading": "KPI generali",
-        "body": "Quattro caselle in alto riassumono la situazione: valore totale dello stock a magazzino, tasso di sell-through complessivo (percentuale di merce acquistata già venduta), giorni medi di giacenza e numero di \"alert critici\" (categorie con vendite troppo lente o merce ferma da troppo tempo)."
-      },
-      {
-        "heading": "Grafici sell-through e valore stock",
-        "body": "Due grafici a barre mostrano, per ogni punto vendita, la percentuale di sell-through e il valore economico dello stock rimasto."
-      },
-      {
-        "heading": "Analisi dell'invecchiamento (aging)",
-        "body": "Un grafico e un riepilogo dividono i pezzi in magazzino in quattro fasce di giacenza: 0-30 giorni, 31-60 giorni, 61-90 giorni e oltre 90 giorni. Più pezzi ci sono nelle fasce alte, più c'è merce che resta ferma a lungo e rischia di dover essere scontata."
-      },
-      {
-        "heading": "Avvisi",
-        "body": "Un elenco degli avvisi attivi: \"Basso sell-through\" quando in una categoria si è venduto meno del 40% del comprato, \"Stock aged\" quando la giacenza media supera i 90 giorni (avviso rosso) e \"Stock aging\" quando è tra 60 e 90 giorni (avviso giallo). Ogni avviso indica punto vendita e categoria interessata."
-      },
-      {
-        "heading": "Dettaglio per punto vendita",
-        "body": "Un elenco a fisarmonica con un riquadro per ogni punto vendita: cliccandoci sopra si apre la tabella con tutte le categorie di prodotto (T-shirt, Felpe, Pantaloni, Giacche, Accessori, Calzature), con pezzi acquistati, venduti, in stock, percentuale di sell-through, giorni di giacenza, valore dello stock e potenziale di ricavo se tutto venisse venduto al prezzo pieno.",
-        "steps": [
-          "Clicca sull'intestazione di un punto vendita per aprire o chiudere il dettaglio.",
-          "Nella tabella, la colonna \"Sell-th. %\" è colorata in rosso se sotto il 50% e in verde se sopra.",
-          "La colonna \"Giacenza gg\" è colorata in base alla soglia: verde entro 60 giorni, giallo tra 60 e 90, rosso oltre 90 giorni."
-        ]
-      },
-      {
-        "heading": "Punti vendita in apertura",
-        "body": "I punti vendita con data di apertura futura non hanno giacenze né sell-through: compaiono in fondo al dettaglio con la scritta «In apertura dal …: nessun dato operativo prima dell'apertura» e non entrano nelle medie."
-      }
-    ],
-    "faq": [
-      {
-        "q": "I numeri di questa pagina sono affidabili per decidere i riordini?",
-        "a": "No, non ancora: sono dati simulati generati come esempio, non provengono da un magazzino reale. Vanno usati solo per farsi un'idea di come funzionerà la pagina quando sarà collegata a una fonte dati reale."
-      },
-      {
-        "q": "Cosa significa \"sell-through\"?",
-        "a": "È la percentuale di merce acquistata che è stata effettivamente venduta. Ad esempio, se sono stati comprati 100 pezzi e venduti 60, il sell-through è del 60%."
-      },
-      {
-        "q": "Perché una categoria compare tra gli avvisi?",
-        "a": "Perché ha un sell-through sotto il 40% (vende poco rispetto a quanto acquistato) oppure una giacenza media sopra i 60 giorni (la merce resta ferma da tempo)."
       }
     ]
   },
@@ -2154,66 +1987,10 @@ export const PAGE_GUIDES: PageGuide[] = [
     ]
   },
   {
-    "path": "/open-to-buy",
-    "icon": "Wallet",
-    "title": "Open-to-Buy Planner",
-    "description": "Uno strumento di simulazione per calcolare il budget di acquisto (Open-to-Buy) disponibile per la prossima stagione, punto vendita per punto vendita, in base a vendite previste, scorte e sconti di fine stagione attesi.",
-    "sections": [
-      {
-        "heading": "Importante: valori di esempio, modifiche non salvate",
-        "body": "In alto compare l'avviso \"Valori di esempio\": i parametri di partenza (vendite previste, scorte, ricarico) sono numeri di esempio calcolati sui punti vendita reali dell'azienda, pensati solo per farsi un'idea. Puoi modificarli liberamente per fare le tue simulazioni, ma le modifiche non vengono salvate da nessuna parte: se cambi pagina o ricarichi, i valori tornano a quelli di esempio."
-      },
-      {
-        "heading": "Selezione stagione",
-        "body": "In alto puoi scegliere tra due stagioni: Primavera/Estate 2026 (SS26) e Autunno/Inverno 2026 (FW26). Ogni stagione ha i propri parametri e il proprio calcolo indipendente."
-      },
-      {
-        "heading": "Cos'è l'Open-to-Buy (OTB)",
-        "body": "L'OTB è il budget di acquisto ancora disponibile per la stagione, calcolato così: Vendite Previste + Markdown Previsto (sconti di fine stagione attesi) + Scorta Finale Target − Scorta Iniziale. In pratica indica quanto si può ancora comprare, al costo, senza sforare gli obiettivi di scorta di fine stagione."
-      },
-      {
-        "heading": "KPI di riepilogo",
-        "body": "Quattro caselle mostrano il budget OTB totale su tutti i punti vendita, l'OTB medio per punto vendita, il target di sell-through e il budget stimato per i markdown (sconti). Il sell-through è calcolato come costo del venduto previsto diviso la merce disponibile al costo (scorta iniziale + acquisti OTB): indica quanta parte della merce disponibile ci si aspetta di vendere nella stagione."
-      },
-      {
-        "heading": "Parametri modificabili per punto vendita",
-        "body": "Per ogni punto vendita trovi una scheda con cinque campi da modificare: vendite previste (in euro), ricarico target (%), scorta iniziale (in euro), scorta finale target (in euro) e markdown previsto (%). Sotto ogni scheda viene ricalcolato in automatico l'OTB per quell'outlet.",
-        "steps": [
-          "Individua la scheda del punto vendita che vuoi simulare.",
-          "Modifica uno o più campi (ad esempio le vendite previste o il ricarico target).",
-          "L'OTB calcolato in fondo alla scheda si aggiorna subito.",
-          "I grafici e la tabella riepilogativa più in basso nella pagina si aggiornano automaticamente con i nuovi valori."
-        ]
-      },
-      {
-        "heading": "Grafici e tabella riepilogativa",
-        "body": "Un grafico a barre mostra il budget OTB per ogni punto vendita. Un secondo grafico mostra come si compone la disponibilità (vendite previste, markdown, scorta finale) per ciascun outlet. In fondo trovi una tabella completa con tutti i parametri e l'OTB calcolato per ogni punto vendita."
-      },
-      {
-        "heading": "Punti vendita in apertura",
-        "body": "Per i punti vendita con data di apertura futura non viene proposto alcun piano di acquisto: compaiono con la scritta «In apertura dal …» nella griglia e nella tabella riepilogo, esclusi da medie e grafici."
-      }
-    ],
-    "faq": [
-      {
-        "q": "Se modifico i parametri di un punto vendita e chiudo la pagina, la simulazione resta salvata?",
-        "a": "No. Le modifiche servono solo per la simulazione del momento: non vengono salvate da nessuna parte e si perdono uscendo dalla pagina o ricaricandola."
-      },
-      {
-        "q": "Da dove vengono i valori di partenza mostrati nelle schede?",
-        "a": "Sono valori di esempio, non dati reali di vendita storica: servono come punto di partenza plausibile per far provare lo strumento, calcolati sui punti vendita effettivi dell'azienda."
-      },
-      {
-        "q": "Cosa vuol dire \"scorta finale target\"?",
-        "a": "È il valore di magazzino (in euro, al costo) che si vuole avere in giacenza alla fine della stagione: un obiettivo di scorta, non un dato già registrato."
-      }
-    ]
-  },
-  {
     "path": "/produttivita",
     "icon": "Users",
     "title": "Analisi Produttività",
-    "description": "Questa pagina confronta i punti vendita in base a quanto rende ogni ora di lavoro e ogni dipendente, incrociando i ricavi a budget con il numero di persone assegnate a ciascuna sede. Serve a capire dove il personale è più (o meno) produttivo.",
+    "description": "Questa pagina confronta i punti vendita in base a quanto rende ogni ora di lavoro e ogni dipendente, incrociando i ricavi a budget con il numero di persone assegnate a ciascuna sede. Serve a capire dove il personale è più (o meno) produttivo. Attenzione: i ricavi sono quelli del PREVENTIVO (budget), non il consuntivo, e il sottotitolo in cima lo dice; le persone vengono dai cedolini veri.",
     "sections": [
       {
         "heading": "Da dove arrivano i numeri",
@@ -2278,7 +2055,7 @@ export const PAGE_GUIDES: PageGuide[] = [
     "path": "/scenario",
     "icon": "BarChart3",
     "title": "Scenario Planning",
-    "description": "Questa pagina permette di simulare 'cosa succederebbe se...': cosa cambia nell'utile dell'azienda se i ricavi aumentano o diminuiscono, se il costo del personale cambia, oppure se si apre un nuovo punto vendita. È uno strumento di simulazione: non modifica mai i dati reali del Budget.",
+    "description": "Questa pagina permette di simulare 'cosa succederebbe se...': cosa cambia nell'utile dell'azienda, partendo dal PREVENTIVO dell'anno (budget, non il consuntivo: in cima c'è scritto «Punto di partenza: preventivo»), se i ricavi aumentano o diminuiscono, se il costo del personale cambia, oppure se si apre un nuovo punto vendita. È uno strumento di simulazione: non modifica mai i dati reali del Budget.",
     "sections": [
       {
         "heading": "Il punto di partenza (Baseline)",
@@ -2335,69 +2112,10 @@ export const PAGE_GUIDES: PageGuide[] = [
     ]
   },
   {
-    "path": "/store-manager",
-    "icon": "Store",
-    "title": "Dashboard Punto Vendita",
-    "description": "Una vista pensata per la giornata del negozio: incasso, obiettivi, vendite orarie, personale in turno e una checklist di attività operative. In alto puoi scegliere a quale punto vendita riferirti.",
-    "sections": [
-      {
-        "heading": "Importante: al momento i numeri sono di esempio",
-        "body": "In cima alla pagina è ora mostrato un badge 'Dati simulati (demo)' che lo rende esplicito: questa pagina mostra dati dimostrativi fissi (incasso, scontrini, personale in turno, top prodotti, meteo) e non è ancora collegata alla cassa o alle presenze reali del punto vendita. Anche i nomi del personale in turno sono generici ('Dipendente 1', 'Dipendente 2', …), non persone reali. Il selettore in alto a destra permette di cambiare punto vendita, ma i numeri sotto non cambiano di conseguenza: sono sempre gli stessi valori di esempio, indipendentemente dall'outlet scelto."
-      },
-      {
-        "heading": "KPI della giornata",
-        "body": "Quattro caselle in alto mostrano: incasso di oggi, numero di scontrini emessi, scontrino medio e pezzi venduti (con il confronto percentuale rispetto allo stesso periodo dell'anno precedente)."
-      },
-      {
-        "heading": "Obiettivi giornaliero, settimanale e mensile",
-        "body": "Tre barre di avanzamento mostrano quanto incasso è stato raggiunto rispetto all'obiettivo: giornaliero e settimanale come barra orizzontale, mensile come cerchio con la percentuale al centro. La barra dell'obiettivo giornaliero diventa verde quando si raggiunge il 100%, arancione se ancora sotto."
-      },
-      {
-        "heading": "Vendite per ora e top prodotti",
-        "body": "Un grafico a barre mostra l'andamento delle vendite ora per ora nella giornata. Sotto trovi la classifica dei cinque prodotti più venduti oggi, con quantità e importo, e una tabella di confronto tra l'incasso di oggi, quello di ieri e la media degli ultimi 7 giorni."
-      },
-      {
-        "heading": "Personale in servizio",
-        "body": "L'elenco delle persone in turno con l'orario (mattina, pomeriggio o giornata intera), le ore lavorate e le vendite realizzate da ciascuna."
-      },
-      {
-        "heading": "Checklist operativa",
-        "body": "Un elenco di attività da svolgere in negozio (es. riordino magazzino, verifica esposizione, chiusura cassa). Puoi spuntarle cliccandoci sopra per segnarle come completate.",
-        "steps": [
-          "Clicca su una voce della lista per segnarla come completata (o per togliere il segno di spunta).",
-          "Le voci completate appaiono barrate e in grigio.",
-          "Attenzione: lo stato delle spunte non viene salvato in modo permanente — ricaricando la pagina la checklist torna alla situazione di partenza."
-        ]
-      },
-      {
-        "heading": "Meteo e azioni veloci",
-        "body": "Un riquadro mostra temperatura e condizioni meteo della città dell'outlet selezionato (dato di esempio). Più sotto ci sono tre pulsanti — Segnala Problema, Richiedi Merce, Note Giornaliere — che al momento sono solo pulsanti dimostrativi: cliccandoli non succede ancora nulla, sono un'anteprima di funzioni che verranno collegate in futuro. In fondo compare anche un avviso con il tempo mancante alla chiusura cassa."
-      },
-      {
-        "heading": "Punti vendita in apertura",
-        "body": "I punti vendita con data di apertura futura sono selezionabili ma mostrano solo l'avviso «In apertura dal …: nessun dato operativo prima dell'apertura»; all'apertura della pagina viene proposto il primo negozio già operativo."
-      }
-    ],
-    "faq": [
-      {
-        "q": "Se cambio punto vendita nel selettore in alto, cambiano i numeri della pagina?",
-        "a": "Il selettore cambia il nome del punto vendita mostrato, ma i dati sottostanti (incasso, scontrini, personale) sono ancora numeri di esempio uguali per tutti gli outlet: non riflettono ancora l'attività reale del punto vendita scelto."
-      },
-      {
-        "q": "Se clicco su \"Segnala Problema\" o \"Richiedi Merce\", parte una segnalazione?",
-        "a": "No, non ancora. Questi pulsanti sono presenti in pagina ma non sono collegati a nessuna funzione: al momento non generano nessuna richiesta o notifica."
-      },
-      {
-        "q": "Se spunto le voci della checklist e poi ricarico la pagina, restano segnate?",
-        "a": "No. Le spunte della checklist non vengono salvate: sono solo per uso immediato durante la sessione e si azzerano quando si ricarica o si riapre la pagina."
-      }
-    ]
-  },
-  {
     "path": "/import-hub",
     "icon": "DatabaseZap",
     "title": "Hub Importazioni Dati",
-    "description": "L'Hub Importazioni è il punto unico da cui caricare in gestionale tutti i documenti e i file che arrivano dall'esterno: estratti conto, fatture, cedolini, bilanci, dati dei punti vendita e corrispettivi. Da qui i file vengono caricati, controllati e trasformati in dati utilizzabili nel resto del programma.",
+    "description": "L'Hub Importazioni raccoglie la cronologia dei file caricati e i file che non hanno un'altra pagina: bilanci, documenti generali, dati dei punti vendita e corrispettivi. Dal 02/12/2026 estratti conto, fatture e cedolini non si caricano più da qui: hanno la loro pagina (Banche → Documenti banca, Fatturazione, Dipendenti → Costi del personale) e un riquadro azzurro in cima alle fonti porta lì con un clic. Gli estratti conto caricati da qui riscrivevano il saldo del conto, anche dei conti collegati alla banca. Da qui i file vengono caricati, controllati e trasformati in dati utilizzabili nel resto del programma.",
     "sections": [
       {
         "heading": "A cosa serve questa pagina",
@@ -2405,14 +2123,14 @@ export const PAGE_GUIDES: PageGuide[] = [
       },
       {
         "heading": "Le fonti di importazione disponibili e cosa alimentano",
-        "body": "Ogni \"fonte\" corrisponde a un tipo di documento diverso. Scegliere quella giusta è importante perché ogni fonte alimenta una parte diversa del gestionale:\n\n• Estratti Conto Bancari — formati CSV, XLSX, PDF. Contengono i movimenti bancari e servono per la riconciliazione con le fatture da pagare. Richiede di indicare a quale conto bancario appartiene il file.\n\n• Fatture Elettroniche — formati XML, PDF. Sono le fatture ricevute dai fornitori tramite il canale Agenzia delle Entrate/SDI e alimentano l'archivio fatture e lo scadenzario.\n\n• Cedolini / Personale — formati PDF, XLSX. Sono i cedolini e i riepiloghi dei dipendenti; alimentano i costi del personale. Richiede di indicare mese e anno di riferimento.\n\n• Bilanci — formato PDF. Va caricato il bilancio di verifica dello studio, cioè la «Situazione contabile a sezioni contrapposte» con i codici dei conti; il bilancio CEE depositato in Camera di Commercio non ha i codici e viene rifiutato con un messaggio. Richiede di indicare l'anno fiscale, che deve essere quello scritto nel documento («periodo dal … al 31/12/2025» va caricato come 2025): se non coincide il file viene rifiutato prima di toccare qualsiasi dato.\n\n• Documenti Generali — tutti i formati (PDF, Word, Excel, testo, immagini). Per contratti, comunicazioni e altri documenti che non rientrano nelle altre categorie. Richiede di scegliere una categoria (Contratto, Comunicazione, Altro).\n\n• POS Data — formati CSV, Excel. Sono i dati delle vendite dei singoli punti vendita. Richiede di indicare il punto vendita.\n\n• Corrispettivi — formati CSV, XML. Sono i corrispettivi giornalieri comunicati all'Agenzia delle Entrate. Richiede di indicare il punto vendita."
+        "body": "Ogni \"fonte\" corrisponde a un tipo di documento diverso. Scegliere quella giusta è importante perché ogni fonte alimenta una parte diversa del gestionale:\n\n• Estratti conto, fatture e cedolini — non si caricano più da qui: il riquadro azzurro in cima porta alla loro pagina.\n\n• Bilanci — formato PDF. Va caricato il bilancio di verifica dello studio, cioè la «Situazione contabile a sezioni contrapposte» con i codici dei conti; il bilancio CEE depositato in Camera di Commercio non ha i codici e viene rifiutato con un messaggio. Richiede di indicare l'anno fiscale, che deve essere quello scritto nel documento («periodo dal … al 31/12/2025» va caricato come 2025): se non coincide il file viene rifiutato prima di toccare qualsiasi dato.\n\n• Documenti Generali — tutti i formati (PDF, Word, Excel, testo, immagini). Per contratti, comunicazioni e altri documenti che non rientrano nelle altre categorie. Richiede di scegliere una categoria (Contratto, Comunicazione, Altro).\n\n• POS Data — formati CSV, Excel. Sono i dati delle vendite dei singoli punti vendita. Richiede di indicare il punto vendita.\n\n• Corrispettivi — formati CSV, XML. Sono i corrispettivi giornalieri comunicati all'Agenzia delle Entrate. Richiede di indicare il punto vendita."
       },
       {
         "heading": "Come caricare un file",
         "body": "Il caricamento è sempre un'operazione in due passi: prima si carica il file, poi (se la fonte lo prevede) si \"processa\" per portare i dati dentro il gestionale. La dimensione massima per ogni file è 50 MB; i file vuoti non vengono accettati e il sistema segnala eventuali formati non validi.",
         "steps": [
           "Aprire la scheda \"Fonti di importazioni\"",
-          "Cliccare sulla fonte desiderata (es. Estratti Conto Bancari) e poi sul pulsante \"Importa\"",
+          "Cliccare sulla fonte desiderata (per esempio Bilanci) e poi sul pulsante \"Importa\"",
           "Se richiesto, selezionare l'opzione obbligatoria: conto bancario, mese/anno, anno fiscale, categoria documento o punto vendita a seconda della fonte scelta",
           "Toccare \"Seleziona File\" e sceglierlo dal dispositivo, oppure (da computer) trascinarlo nell'area tratteggiata",
           "Attendere il completamento della barra di caricamento",
@@ -2484,7 +2202,7 @@ export const PAGE_GUIDES: PageGuide[] = [
     "path": "/fornitori",
     "icon": "Building2",
     "title": "Fornitori",
-    "description": "In questa pagina trovi l'anagrafica completa dei fornitori dell'azienda, con le loro condizioni di pagamento, la categoria merceologica, la ripartizione dei costi tra i punti vendita e l'analisi della spesa. È divisa in due schede: Anagrafica e Analytics.",
+    "description": "In questa pagina trovi l'anagrafica completa dei fornitori dell'azienda, con le loro condizioni di pagamento, la categoria merceologica, la ripartizione dei costi tra i punti vendita e l'analisi della spesa. È divisa in due schede: Anagrafica e Analytics. La finestra di un fornitore non si chiude più con un clic fuori: con la X, con Esc o con «Annulla», se hai cambiato qualcosa il gestionale chiede conferma prima di perdere le modifiche.",
     "sections": [
       {
         "heading": "I fornitori nuovi si compilano da soli con la fattura",
@@ -2530,7 +2248,7 @@ export const PAGE_GUIDES: PageGuide[] = [
       },
       {
         "heading": "Revisione pagamenti (controllo veloce di tutti i fornitori)",
-        "body": "Il pulsante \"Revisione pagamenti\" in alto apre una schermata dedicata dove scorri tutti i fornitori attivi in ordine alfabetico e controlli, riga per riga, la Tipologia di pagamento (bonifico, Ri.Ba., RID…), la Modalità delle scadenze e la Banca. La tendina della Modalità elenca tutte le dilazioni: \"A Vista\", \"Fine mese\", 30, 60, 90, 120 gg e le rateizzazioni 30/60, 30/60/90, 30/60/90/120, 60/90, 60/90/120, 90/120, sia a fine mese (DFFM) sia a data fattura (D.F.), più \"Data fissa mese\" con il giorno da indicare a fianco. Se un fornitore ha già una condizione fuori elenco, quella resta in cima alla tendina e non si perde finché non la cambi. In alto, se qualche fornitore non ha ancora una modalità, compare un pulsante giallo con il conteggio: premilo per vedere solo quelli e sistemarli in fila; le loro righe hanno la casella della modalità evidenziata in giallo con scritto «da definire». Modifichi solo i fornitori sbagliati (la riga diventa gialla) e premi \"Salva e applica\": le correzioni vengono applicate subito ai fornitori. Ogni modifica salva anche il valore precedente, quindi è sempre annullabile. I fornitori che lasci invariati restano come sono.",
+        "body": "Il pulsante \"Revisione pagamenti\" in alto apre una schermata dedicata dove scorri tutti i fornitori attivi in ordine alfabetico e controlli, riga per riga, la Tipologia di pagamento (bonifico, Ri.Ba., RID…), la Modalità delle scadenze e la Banca. La tendina della Modalità elenca tutte le dilazioni: \"A Vista\", \"Fine mese\", 30, 60, 90, 120 gg e le rateizzazioni 30/60, 30/60/90, 30/60/90/120, 60/90, 60/90/120, 90/120, sia a fine mese (DFFM) sia a data fattura (D.F.), più \"Data fissa mese\" con il giorno da indicare a fianco. Se un fornitore ha già una condizione fuori elenco, quella resta in cima alla tendina e non si perde finché non la cambi. In alto, se qualche fornitore non ha ancora una modalità, compare un pulsante giallo con il conteggio: premilo per vedere solo quelli e sistemarli in fila; le loro righe hanno la casella della modalità evidenziata in giallo con scritto «da definire». Modifichi solo i fornitori sbagliati (la riga diventa gialla) e premi \"Salva e applica\": le correzioni vengono applicate subito ai fornitori. Ogni modifica salva anche il valore precedente, e chi ha applicato cosa resta scritto. Se esci dalla pagina con righe gialle non salvate, il gestionale lo dice. I fornitori che lasci invariati restano come sono.",
         "steps": [
           "Clicca \"Revisione pagamenti\" nell'intestazione della pagina Fornitori",
           "Correggi Tipologia, Modalità e Banca solo dove serve; le righe modificate diventano gialle",
@@ -3522,7 +3240,7 @@ export const PAGE_GUIDES: PageGuide[] = [
       },
       {
         "heading": "Aprire una nuova segnalazione",
-        "body": "Per segnalare un problema o proporre una nuova funzione, usa il pulsante \"Apri ticket\" in alto a destra. Si apre un modulo dove indicare il tipo, il modulo del gestionale coinvolto, un titolo, una descrizione facoltativa, la priorità ed eventuali allegati.",
+        "body": "Per segnalare un problema o proporre una nuova funzione, usa il pulsante \"Apri ticket\" in alto a destra. Si apre un modulo dove indicare il tipo, il modulo del gestionale coinvolto, un titolo, una descrizione facoltativa, la priorità ed eventuali allegati. Se chiudi la finestra (X, Esc o «Annulla») dopo aver scritto qualcosa o allegato un file, il gestionale chiede conferma prima di buttare tutto.",
         "steps": [
           "Clicca su \"Apri ticket\"",
           "Scegli il tipo: \"Bug\" se qualcosa non funziona, oppure \"Nuova funzione\" se vuoi proporre un miglioramento",

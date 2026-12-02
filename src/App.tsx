@@ -25,16 +25,11 @@ const Impostazioni = lazy(() => import('./pages/Impostazioni'))
 const ContoEconomico = lazy(() => import('./pages/ContoEconomico'))
 const ConfrontoOutlet = lazy(() => import('./pages/ConfrontoOutlet'))
 const BudgetControl = lazy(() => import('./pages/BudgetControl'))
-const StockSellthrough = lazy(() => import('./pages/StockSellthrough'))
 const VenditeIngressi = lazy(() => import('./pages/VenditeIngressi'))
 const CashFlow = lazy(() => import('./pages/CashflowProspettico'))
-const OpenToBuy = lazy(() => import('./pages/OpenToBuy'))
 const Produttivita = lazy(() => import('./pages/Produttivita'))
 const ScenarioPlanning = lazy(() => import('./pages/ScenarioPlanning'))
 const SimulazioneFabbisogno = lazy(() => import('./pages/SimulazioneFabbisogno'))
-const MarginiCategoria = lazy(() => import('./pages/MarginiCategoria'))
-const MarginiOutlet = lazy(() => import('./pages/MarginiOutlet'))
-const StoreManager = lazy(() => import('./pages/StoreManager'))
 const ImportHub = lazy(() => import('./pages/ImportHub'))
 const Fornitori = lazy(() => import('./pages/Fornitori'))
 const ArchivioDocumenti = lazy(() => import('./pages/ArchivioDocumenti'))
@@ -217,18 +212,20 @@ function AppRoutes() {
           <Route path="conto-economico" element={<ContoEconomico />} />
           <Route path="confronto-outlet" element={<ConfrontoOutlet />} />
           <Route path="budget" element={<BudgetControl />} />
-          <Route path="stock" element={<StockSellthrough />} />
+          {/* Stock, Open to buy e Store manager mostravano dati finti: nascoste finché non c'è il dato vero (Patrizio, 02/12/2026) */}
+          <Route path="stock" element={<Navigate to="/" replace />} />
           <Route path="vendite-ingressi" element={<VenditeIngressi />} />
           {/* La vecchia pagina con gli scontrini simulati e' sostituita da «Vendite e ingressi» (24/11/2026). */}
           <Route path="analytics-pos" element={<Navigate to="/vendite-ingressi" replace />} />
           <Route path="cash-flow" element={<CashFlow />} />
           <Route path="fabbisogno" element={<SimulazioneFabbisogno />} />
-          <Route path="open-to-buy" element={<OpenToBuy />} />
+          <Route path="open-to-buy" element={<Navigate to="/" replace />} />
           <Route path="produttivita" element={<Produttivita />} />
           <Route path="scenario" element={<ScenarioPlanning />} />
-          <Route path="margini" element={<MarginiOutlet />} />
-          <Route path="margini-categoria" element={<MarginiCategoria />} />
-          <Route path="store-manager" element={<StoreManager />} />
+          {/* un'analisi sola dei margini per negozio, in Confronto outlet (Patrizio, 02/12/2026) */}
+          <Route path="margini" element={<Navigate to="/confronto-outlet" replace />} />
+          <Route path="margini-categoria" element={<Navigate to="/confronto-outlet" replace />} />
+          <Route path="store-manager" element={<Navigate to="/" replace />} />
           <Route path="import-hub" element={<ImportHub />} />
           <Route path="fornitori" element={<Fornitori />} />
           <Route path="fornitori/revisione" element={<RevisionePagamenti />} />

@@ -1,3 +1,4 @@
+import { useAvvisoModifiche } from '../hooks/useAvvisoModifiche'
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react'
 import {
   Settings, Users, Tag, Building2, Shield, Plus, Trash2, Pencil, Save, X,
@@ -2229,6 +2230,7 @@ function ReportSection({ showToast, companyId: COMPANY_ID }: SectionProps) {
   const [avvisoCol, setAvvisoCol] = useState(false)
   const [avvisoRecipients, setAvvisoRecipients] = useState('')
   const [dirty, setDirty] = useState(false)
+  useAvvisoModifiche(dirty ? 'report incassi serale' : null)
 
   const load = useCallback(async () => {
     if (!COMPANY_ID) return
@@ -2521,6 +2523,10 @@ export default function Impostazioni() {
   ]
 
   const [openSection, setOpenSection] = useState<string | null>('company')
+  // una sezione aperta una volta resta montata anche chiusa: aprendone un'altra le modifiche non salvate
+  // restano dove sono (revisione del 02/12/2026: prima la fisarmonica le buttava senza avviso)
+  const [aperteUnaVolta, setAperteUnaVolta] = useState<Set<string>>(() => new Set(['company']))
+  useEffect(() => { if (openSection) setAperteUnaVolta((s) => (s.has(openSection) ? s : new Set(s).add(openSection))) }, [openSection])
 
   return (
     <div className="min-h-screen bg-white">
@@ -2567,8 +2573,8 @@ export default function Impostazioni() {
                 </div>
                 {hasAccess && (isOpen ? <ChevronUp size={18} className="text-slate-400" /> : <ChevronDown size={18} className="text-slate-400" />)}
               </div>
-              {isOpen && hasAccess && (
-                <div className="border-t border-slate-100">
+              {(isOpen || aperteUnaVolta.has(section.id)) && hasAccess && (
+                <div className="border-t border-slate-100" hidden={!isOpen}>
                   <Component showToast={showToast} companyId={COMPANY_ID ?? undefined} />
                 </div>
               )}

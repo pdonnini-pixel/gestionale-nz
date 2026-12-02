@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useCallback, lazy, Suspense } from 'react';
+import React, { useState, useEffect, useMemo, useCallback, useRef, lazy, Suspense } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 
 // Tab Fornitori — persistito in URL come ?tab=
@@ -147,6 +147,11 @@ function yearOf(d: unknown): number | null {
 export default function Fornitori() {
   // conferme dentro il gestionale, non del browser (Patrizio, 26/11/2026)
   const { conferma } = useConferma()
+  const chiudiFornitore = async () => {
+    if (improntaForm.current && JSON.stringify(form) !== improntaForm.current
+      && !(await conferma({ titolo: 'Chiudere senza salvare?', testo: 'Hai modifiche non salvate in questo fornitore: chiudendo si perdono.', ok: 'Chiudi senza salvare', annulla: 'Resta qui', pericolo: true }))) return;
+    setShowModal(false);
+  };
   const navigate = useNavigate();
   const { profile } = useAuth();
   const labels = useCompanyLabels();
@@ -228,6 +233,10 @@ export default function Fornitori() {
   const [showModal, setShowModal] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [form, setForm] = useState({ ...EMPTY_FORM });
+  // il modulo com'era all'apertura: chiudendo con modifiche si chiede prima (revisione del 02/12/2026:
+  // un clic fuori o Esc buttavano via quanto scritto nelle tre schede, senza avviso)
+  const improntaForm = useRef('');
+  useEffect(() => { improntaForm.current = showModal ? JSON.stringify(form) : ''; }, [showModal]); // eslint-disable-line react-hooks/exhaustive-deps
   // Schede del modal fornitore: "Pagamenti" è quella che si apre in modifica,
   // "Anagrafica" in creazione. Le altre restano a un clic di distanza.
   type ModalTab = 'pagamenti' | 'anagrafica' | 'recapiti';
@@ -1457,12 +1466,12 @@ export default function Fornitori() {
                   <p className="text-slate-500 font-medium">Nessun fornitore trovato</p>
                   <p className="text-slate-400 text-sm mt-1">
                     {suppliers.length === 0
-                      ? 'Importa fatture XML dall\'Import Hub per creare fornitori automaticamente'
+                      ? 'Importa le fatture XML da Fatturazione: i fornitori si creano da soli'
                       : 'Prova a modificare i filtri di ricerca'}
                   </p>
                   {suppliers.length === 0 && (
-                    <a href="/import-hub" className="inline-flex items-center gap-2 mt-4 px-4 py-2 bg-indigo-50 text-indigo-700 rounded-lg text-sm font-medium hover:bg-indigo-100">
-                      <ExternalLink size={16} /> Vai all'Import Hub
+                    <a href="/fatturazione" className="inline-flex items-center gap-2 mt-4 px-4 py-2 bg-indigo-50 text-indigo-700 rounded-lg text-sm font-medium hover:bg-indigo-100">
+                      <ExternalLink size={16} /> Vai a Fatturazione
                     </a>
                   )}
                 </td>
@@ -1895,7 +1904,8 @@ export default function Fornitori() {
       {/* MODAL FORNITORE */}
       <Modal
         open={showModal}
-        onClose={() => setShowModal(false)}
+        onClose={() => void chiudiFornitore()}
+        closeOnBackdrop={false}
         bare
         ariaLabel={editingId ? 'Modifica Fornitore' : 'Nuovo Fornitore'}
         containerClassName="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-sm"
@@ -1930,7 +1940,7 @@ export default function Fornitori() {
                   )}
                 </div>
               </div>
-              <button onClick={() => setShowModal(false)} className="p-1.5 rounded-lg hover:bg-slate-100 shrink-0"><X size={20} /></button>
+              <button onClick={() => void chiudiFornitore()} aria-label="Chiudi" className="p-1.5 rounded-lg hover:bg-slate-100 shrink-0"><X size={20} /></button>
             </div>
 
             <div className="px-6 border-b border-slate-200 flex gap-1" role="tablist" aria-label="Sezioni del fornitore">
@@ -2276,7 +2286,7 @@ export default function Fornitori() {
             </div>
 
             <div className="flex justify-end gap-3 p-6 border-t bg-slate-50">
-              <button onClick={() => setShowModal(false)} className="px-4 py-2 border border-slate-200 rounded-lg text-sm text-slate-600 hover:bg-slate-100">
+              <button onClick={() => void chiudiFornitore()} className="px-4 py-2 border border-slate-200 rounded-lg text-sm text-slate-600 hover:bg-slate-100">
                 Annulla
               </button>
               <button onClick={handleSave} disabled={saving} className="px-6 py-2 bg-indigo-600 text-white rounded-lg text-sm font-semibold hover:bg-indigo-700 disabled:opacity-50 flex items-center gap-2">

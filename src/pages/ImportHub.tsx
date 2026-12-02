@@ -50,6 +50,12 @@ import { useConferma } from '../components/ui/Conferma'
 // Storage bucket mapping for each import source
 type ImportSourceConfig = { name: string; description: string; formats: string; bucket: string; table: string; acceptedExt: string[]; requiresSelect?: string; category?: string; icon: string }
 type ImportSourceId = 'bank' | 'invoices' | 'payroll' | 'balance_sheet' | 'general_docs' | 'pos_data' | 'receipts'
+/** Fonti che hanno gia' una pagina loro: qui c'e' solo il rimando. */
+const FONTI_ALTROVE: Partial<Record<ImportSourceId, { dove: string; link: string }>> = {
+  bank: { dove: 'Banche → Documenti banca', link: '/banche?tab=documenti' },
+  invoices: { dove: 'Fatturazione', link: '/fatturazione' },
+  payroll: { dove: 'Dipendenti → Costi del personale (zona «Carica i file dello studio paghe»)', link: '/dipendenti/costi/cedolini' },
+};
 const IMPORT_SOURCE_CONFIG: Record<ImportSourceId, ImportSourceConfig> = {
   bank: {
     name: 'Estratti Conto Bancari',
@@ -858,7 +864,10 @@ export default function ImportHub() {
     navigate(`/banche${qs}`);
   }
 
-  const importSources = Object.entries(IMPORT_SOURCE_CONFIG).map(([id, config]) => ({
+  // Le fonti che hanno gia' la loro pagina non si caricano piu' da qui (Patrizio, 02/12/2026: Import Hub
+  // ridotto a cronologia e ai file senza un'altra casa). Gli estratti conto da qui riscrivevano il saldo
+  // del conto, anche dei conti collegati alla banca: si caricano solo in Banche → Documenti banca.
+  const importSources = Object.entries(IMPORT_SOURCE_CONFIG).filter(([id]) => !(id in FONTI_ALTROVE)).map(([id, config]) => ({
     id,
     nome: config.name,
     descrizione: config.description,
@@ -1116,6 +1125,14 @@ export default function ImportHub() {
         {/* SOURCES TAB */}
         {activeTab === 'sources' && !selectedSource && (
           <div className="space-y-6">
+            <div className="rounded-lg border border-blue-200 bg-blue-50 px-4 py-3 text-sm text-blue-900">
+              <strong>Questi file si caricano nella loro pagina, non qui:</strong>
+              <ul className="mt-1 space-y-0.5">
+                {Object.entries(FONTI_ALTROVE).map(([id, f]) => (
+                  <li key={id}>{IMPORT_SOURCE_CONFIG[id as ImportSourceId].name}: <button type="button" onClick={() => navigate(f.link)} className="underline font-semibold">{f.dove}</button></li>
+                ))}
+              </ul>
+            </div>
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
               {importSources.map((source) => (
                 <div key={source.id} className="bg-white rounded-lg shadow hover:shadow-lg transition-shadow">

@@ -2,7 +2,8 @@
  * Outlet in Valutazione — simulazioni CE per nuovi outlet
  * Salvate su DB, con nome, possibilità di confronto e attivazione
  */
-import { useState, useEffect, useMemo } from 'react'
+import { useState, useEffect, useMemo, useRef } from 'react'
+import { useConferma } from './ui/Conferma'
 import { useParams, useNavigate } from 'react-router-dom'
 import { supabase } from '../lib/supabase'
 import { ConfirmModal } from './ui/Modal'
@@ -218,6 +219,18 @@ export default function OutletValutazione() {
     navigate(`/outlet/valutazione/${simSlugFor(sim, simulations)}`)
   }
 
+  // la simulazione com'era all'apertura o all'ultimo salvataggio: «Chiudi» con modifiche chiede prima
+  // (revisione del 02/12/2026: prima azzerava costi e ricavi scritti senza avviso)
+  const { conferma } = useConferma()
+  const statoSim = JSON.stringify([simName.trim(), costEdits, revEdits])
+  const improntaSim = useRef<string | null>(null)
+  useEffect(() => { improntaSim.current = formOpen ? statoSim : null }, [formOpen, activeSimId]) // eslint-disable-line react-hooks/exhaustive-deps
+  async function chiudiForm() {
+    if (improntaSim.current !== null && statoSim !== improntaSim.current
+      && !(await conferma({ titolo: 'Chiudere la simulazione?', testo: 'Hai costi o ricavi non salvati: chiudendo si perdono.', ok: 'Chiudi senza salvare', annulla: 'Resta qui', pericolo: true }))) return
+    closeForm()
+  }
+
   // Chiude il form (annulla bozza o esce dalla modifica)
   function closeForm() {
     setFormOpen(false)
@@ -271,6 +284,7 @@ export default function OutletValutazione() {
         navigate(`/outlet/valutazione/${simSlugFor(saved, simulations)}`, { replace: true })
         show(`Simulazione "${simName}" aggiornata ✓`)
       }
+      improntaSim.current = statoSim
       loadAll()
     } catch (e) {
       const msg = e instanceof Error ? e.message : 'Errore'
@@ -407,7 +421,7 @@ export default function OutletValutazione() {
                 className="mt-1 w-full px-3 py-2 border border-slate-200 rounded-lg text-sm" placeholder={`Es. ${labels.pointOfSale} Milano City`} />
             </div>
             <div className="flex items-center gap-2">
-              <button onClick={closeForm} title="Chiudi" className="px-3 py-1.5 border border-slate-200 text-slate-500 rounded-lg text-sm font-medium hover:bg-slate-50 flex items-center gap-1.5">
+              <button onClick={() => void chiudiForm()} title="Chiudi" className="px-3 py-1.5 border border-slate-200 text-slate-500 rounded-lg text-sm font-medium hover:bg-slate-50 flex items-center gap-1.5">
                 <X size={14} /> Chiudi
               </button>
               {simulations.length > 0 && (

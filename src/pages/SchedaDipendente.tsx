@@ -176,6 +176,15 @@ export default function SchedaDipendente() {
     if (window.history.length > 1 && (location.state as { daElenco?: boolean } | null)?.daElenco) navigate(-1);
     else navigate('/dipendenti/organico');
   };
+  // contratto, turni e netti hanno moduli da compilare: aperti una volta restano montati, cosi' cambiando
+  // sezione le modifiche non salvate non spariscono (revisione del 02/12/2026); si ripartono a ogni persona
+  const [viste, setViste] = useState<{ id: string | null; k: Set<string> }>({ id: null, k: new Set() });
+  const idAperto = emp?.id ?? null;
+  const visteOra = viste.id === idAperto ? viste.k : new Set<string>();
+  useEffect(() => {
+    setViste((v) => (v.id === idAperto ? (v.k.has(sezione) ? v : { id: idAperto, k: new Set(v.k).add(sezione) }) : { id: idAperto, k: new Set([sezione]) }));
+  }, [idAperto, sezione]);
+  const vede = (k: SezioneScheda) => sezione === k || visteOra.has(k);
   const vaiSezione = (k: SezioneScheda) => { if (segmentoGiusto) navigate(percorsoDipendente(segmentoGiusto, k)); };
   const ricarica = async () => { await caricaTutto(); await caricaOrganicoPersona(); if (emp) await caricaPersona(emp.id); };
 
@@ -278,7 +287,8 @@ export default function SchedaDipendente() {
         ))}
       </div>
 
-      {sezione === 'contratto' && (
+      {vede('contratto') && (
+        <div key={`contratto-${emp.id}`} hidden={sezione !== 'contratto'}>
         <section className="bg-white border border-slate-200 rounded-xl">
           <div className="flex items-center justify-between gap-2 px-4 py-3 border-b border-slate-100">
             <h2 className="font-semibold text-slate-900">Contratto e anagrafica</h2>
@@ -300,9 +310,11 @@ export default function SchedaDipendente() {
             )}
           </div>
         </section>
+        </div>
       )}
 
-      {sezione === 'turni' && (
+      {vede('turni') && (
+        <div key={`turni-${emp.id}`} hidden={sezione !== 'turni'}>
         <section className="space-y-3">
           {inNegozio && (
             <div className="bg-white border border-slate-200 rounded-xl p-4">
@@ -317,6 +329,7 @@ export default function SchedaDipendente() {
               oreSettimanali={ore != null ? Number(ore) : null} puoRiposi={puoOrganico} />
           </div>
         </section>
+        </div>
       )}
 
       {sezione === 'ferie' && (
@@ -329,9 +342,11 @@ export default function SchedaDipendente() {
         </section>
       )}
 
-      {sezione === 'netti' && (
+      {vede('netti') && (
+        <div key={`netti-${emp.id}`} hidden={sezione !== 'netti'}>
         <NettiAnno key={emp.id} employeeId={emp.id} companyId={companyId} costi={costi} puoSalvare={!solaLettura}
           onSalvato={async () => { await caricaPersona(emp.id); toast({ type: 'success', message: 'Netti salvati' }); }} />
+        </div>
       )}
 
       {sezione === 'divise' && (possoDivise === true ? (
@@ -789,6 +804,10 @@ function NettiAnno({ employeeId, companyId, costi, puoSalvare, onSalvato }: { em
       const righe: Record<string, unknown>[] = [];
       for (let m = 1; m <= 12; m++) {
         const n = parseItNum(vals[m]);
+        // solo i mesi cambiati a mano: un mese non toccato resta quello dei cedolini dello studio, e un
+        // cedolino caricato dopo continua a contare (revisione del 02/12/2026: prima ogni «Salva» fissava
+        // come correzione manuale tutti i mesi con un valore)
+        if (n === parseItNum(iniziali[m])) continue;
         const cera = iniziali[m] !== '';
         // Cedolino «manuale»: vale come totale del mese e non cancella i cedolini degli import.
         const base = { employee_id: employeeId, company_id: companyId, year: anno, month: m, tipo: 'manuale', source: 'scheda_dipendente', updated_at: new Date().toISOString() };
