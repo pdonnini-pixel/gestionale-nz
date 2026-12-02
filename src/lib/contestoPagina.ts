@@ -11,6 +11,8 @@
 //  - per prime le parti della guida che riguardano quella sottopagina; le altre solo come elenco di
 //    titoli, per dire dove andare.
 
+import { eIndirizzoScheda, posizioneDa, type Posizione } from './indirizziDipendenti';
+
 export interface SezioneGuida { heading: string; body: string; steps?: string[] }
 export interface FaqGuida { q: string; a: string }
 export interface GuidaPagina { path: string; title: string; description: string; sections: SezioneGuida[]; faq: FaqGuida[] }
@@ -45,8 +47,6 @@ const TURNI: Record<string, Sottopagina> = {
   ferie: { titolo: 'Turni: Ferie del negozio', cosa: 'Chi approva, quando si chiedono, stagioni delle ferie proposte.', parole: ['sei impostazioni', 'ferie e permessi del negozio', 'ferie proposte'], marcatore: 'FERIE DEL NEGOZIO.' },
   servizi: SERVIZI, trasferte: SERVIZI,
 };
-
-import { eIndirizzoScheda, posizioneDa, type Posizione } from './indirizziDipendenti';
 
 /** Le schede di /dipendenti?view=<scheda>. */
 const DIPENDENTI: Record<string, Sottopagina> = {
