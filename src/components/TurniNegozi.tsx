@@ -24,7 +24,6 @@ import PianoTurni from './PianoTurni';
 import OrariNegozio, { type SezioneTurni } from './OrariNegozio';
 
 const SEZIONI_ORARI: SezioneTurni[] = ['calendario', 'fabbisogno', 'regole', 'ferie'];
-import EventiNegozi from './EventiNegozi';
 import PianiMensili from './PianiMensili';
 import TrasferteNegozi from './TrasferteNegozi';
 import TrafficoModa from './TrafficoModa';
@@ -353,11 +352,6 @@ export default function TurniNegozi({ companyId, soloNegozi }: Props) {
         <Blocco colore="viola" n={2} titolo="Eventi e giorni speciali" sotto={`di ${nomeNegozio(scelto)}`}>
           <EventiDelNegozio key={`${scelto.id}-${versione}`} companyId={companyId} outletId={scelto.id} nomeNegozio={nomeNegozio(scelto)}
             negozi={negozi.map((n) => ({ id: n.id, nome: nomeNegozio(n) }))} puoScrivere={puoScrivere} puoFabbisogno={puoFabbisogno} onSalvato={() => setVersione((v) => v + 1)} />
-        </Blocco>
-      )}
-      {sotto === 'calendario' && negozi.length > 1 && (
-        <Blocco colore="grigio" n={3} titolo="Eventi per più negozi insieme">
-          <EventiNegozi companyId={companyId} negozi={negozi} puoScrivere={puoScrivere} puoFabbisogno={puoFabbisogno} onSalvato={() => setVersione((v) => v + 1)} />
         </Blocco>
       )}
 

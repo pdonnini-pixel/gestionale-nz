@@ -19,6 +19,8 @@ import { REGOLE_DEFAULT, RIPOSO_LEGALE, eventiDelNegozio, regoleDaRiga, type Eve
 import { controlloModaPeriodo, eventiInConflitto, eventoDaRiga, fasceDelGiorno, regoleDiPartenza, type ControlloModa, type OrigineRegole } from '../lib/eventiTurni';
 import { caricaEventi, caricaIngressiGiornalieri, ferie407Disponibile } from '../lib/regoleNuoveDb';
 import { bloccaFerieEvento } from '../lib/ferieRegole';
+import SceltaNegozi from './ui/SceltaNegozi';
+import ModuloEventoSemplice, { type EventoSemplice } from './EventiNegozi';
 
 type Props = {
   companyId: string;
@@ -34,6 +36,8 @@ type Props = {
 
 type Bozza = {
   id?: string; tipo: 'giorno' | 'periodo'; nome: string; dal: string; al: string;
+  /** in quali negozi: null = tutti (anche quelli che apriranno); di partenza solo questo */
+  negozi: string[] | null;
   origine: OrigineRegole; daEvento: string; regole: RegoleEvento;
 };
 
@@ -78,6 +82,9 @@ export default function EventiDelNegozio({ companyId, outletId, nomeNegozio, neg
   const [fonte, setFonte] = useState<'propria' | 'riferimento' | 'nessuna' | null>(null);
   const [leggo, setLeggo] = useState(false);
   const [salvo, setSalvo] = useState(false);
+  const [passati, setPassati] = useState(false);
+  // evento «semplice» (senza tipo, dalla vecchia pagina Eventi) aperto nel suo modulo
+  const [semplice, setSemplice] = useState<EventoSemplice | null>(null);
   const ingressi = useRef<Map<string, number> | null>(null);
 
   const carica = useCallback(async () => {
@@ -105,31 +112,32 @@ export default function EventiDelNegozio({ companyId, outletId, nomeNegozio, neg
   useEffect(() => { ingressi.current = null; carica(); }, [carica]);
 
   const oggi = oggiRoma();
-  const delNegozio = useMemo(() => eventiDelNegozio(tutti, outletId).filter((e) => e.data_al >= oggi), [tutti, outletId, oggi]);
+  const delNegozio = useMemo(() => eventiDelNegozio(tutti, outletId).filter((e) => passati || e.data_al >= oggi), [tutti, outletId, oggi, passati]);
   const daCopiare = useMemo(() => tutti.filter((e) => e.tipo === 'periodo' && e.regole && e.id !== bozza?.id), [tutti, bozza?.id]);
   const nomeDi = (ids: string[] | null) => (!ids || !ids.length ? 'tutti i negozi' : ids.map((id) => negozi.find((n) => n.id === id)?.nome ?? '').filter(Boolean).join(', '));
 
   const apriNuovo = () => {
-    setBozza({ tipo: 'periodo', nome: '', dal: '', al: '', origine: 'sabato', daEvento: '', regole: regoleDiPartenza('sabato', regoleNegozio) });
+    setBozza({ tipo: 'periodo', nome: '', dal: '', al: '', negozi: [outletId], origine: 'sabato', daEvento: '', regole: regoleDiPartenza('sabato', regoleNegozio) });
     setControllo(null); setPasso(1);
   };
   const apri = (e: EventoNegozio) => {
     setBozza({
-      id: e.id, tipo: e.tipo === 'giorno' ? 'giorno' : 'periodo', nome: e.nome, dal: e.data_dal, al: e.data_al,
+      id: e.id, tipo: e.tipo === 'giorno' ? 'giorno' : 'periodo', nome: e.nome, dal: e.data_dal, al: e.data_al, negozi: e.outlet_ids && e.outlet_ids.length ? [...e.outlet_ids] : null,
       origine: e.regole_origine ?? 'sabato', daEvento: '', regole: e.regole ?? regoleDiPartenza('sabato', regoleNegozio),
     });
     setControllo(null); setPasso(1);
   };
 
   const conflitti = bozza && bozza.dal && bozza.al
-    ? eventiInConflitto(tutti, { id: bozza.id, nome: bozza.nome, data_dal: bozza.dal, data_al: bozza.tipo === 'giorno' ? bozza.dal : bozza.al, outlet_ids: [outletId], tipo: bozza.tipo })
+    ? eventiInConflitto(tutti, { id: bozza.id, nome: bozza.nome, data_dal: bozza.dal, data_al: bozza.tipo === 'giorno' ? bozza.dal : bozza.al, outlet_ids: bozza.negozi, tipo: bozza.tipo })
     : [];
   const errorePasso1 = !bozza ? null
     : !bozza.nome.trim() ? 'Dai un nome.'
+      : bozza.negozi && !bozza.negozi.length ? 'Scegli almeno un negozio, oppure «Tutti i negozi».'
       : !bozza.dal ? 'Indica il giorno.'
         : bozza.tipo === 'periodo' && !bozza.al ? 'Indica l’ultimo giorno.'
           : bozza.tipo === 'periodo' && bozza.al < bozza.dal ? 'L’ultimo giorno viene prima del primo.'
-            : conflitti.length ? `In quei giorni c’è già «${conflitti[0].nome}» (${date(conflitti[0])}, ${nomeDi(conflitti[0].outlet_ids)}): due eventi sugli stessi giorni dello stesso negozio non si possono avere.`
+            : conflitti.length ? `In quei giorni c’è già «${conflitti[0].nome}» (${date(conflitti[0])}, ${nomeDi(conflitti[0].outlet_ids)}): due eventi sugli stessi giorni dello stesso negozio non si possono avere: togli quel negozio o cambia le date.`
               : null;
 
   const controllaModa = async (b: Bozza) => {
@@ -181,7 +189,7 @@ export default function EventiDelNegozio({ companyId, outletId, nomeNegozio, neg
     const c407 = await ferie407Disponibile();
     if (c407 !== con407) setCon407(c407);
     const riga = {
-      company_id: companyId, nome: bozza.nome.trim(), data_dal: bozza.dal, data_al: periodo ? bozza.al : bozza.dal, outlet_ids: [outletId],
+      company_id: companyId, nome: bozza.nome.trim(), data_dal: bozza.dal, data_al: periodo ? bozza.al : bozza.dal, outlet_ids: bozza.negozi,
       tipo: bozza.tipo, regole, regole_origine: periodo ? bozza.origine : 'sabato', controllo_moda: periodo ? controllo : null,
       // Dalla 407 ferie e permessi si decidono separati (regole.ferie, regole.permessi) e
       // blocca_ferie resta vero solo quando sono spenti tutti e due. Dove la 407 non c'è
@@ -192,7 +200,7 @@ export default function EventiDelNegozio({ companyId, outletId, nomeNegozio, neg
     const { error } = bozza.id ? await db.from('outlet_events').update(riga).eq('id', bozza.id) : await db.from('outlet_events').insert([riga]);
     setSalvo(false);
     if (error) { toast({ type: 'error', message: `«${riga.nome}» non salvato: ${error.message}` }); return; }
-    toast({ type: 'success', message: `«${riga.nome}» salvato per ${nomeNegozio}: vale dalla prossima proposta dei turni.` });
+    toast({ type: 'success', message: `«${riga.nome}» salvato per ${nomeDi(bozza.negozi)}: vale dalla prossima proposta dei turni.` });
     setBozza(null);
     await carica();
     onSalvato?.();
@@ -216,10 +224,13 @@ export default function EventiDelNegozio({ companyId, outletId, nomeNegozio, neg
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-start justify-between gap-2">
-        <p className="text-xs text-slate-500 max-w-2xl">Un <strong>giorno speciale</strong> vale come un sabato. Un <strong>periodo speciale</strong> va da un giorno a un altro e ha regole sue: il sistema guarda gli ingressi MODA dello stesso periodo dell’anno prima e ti dice se sono stati sopra la media.</p>
-        {puoScrivere && (conRegole
-          ? <button type="button" onClick={apriNuovo} className="inline-flex items-center gap-1.5 min-h-[40px] px-3.5 rounded-lg bg-pink-600 text-white text-sm font-semibold hover:bg-pink-700"><Plus size={15} /> Nuovo</button>
-          : onVaiEventi && <button type="button" onClick={onVaiEventi} className="inline-flex items-center gap-1.5 min-h-[40px] px-3.5 rounded-lg border border-slate-300 bg-white text-sm font-medium hover:bg-slate-50"><CalendarRange size={15} /> Apri gli eventi</button>)}
+        <p className="text-xs text-slate-500 max-w-2xl">Tutti gli eventi di questo negozio, anche quelli che valgono per più negozi (Black Friday, feste, saldi). Un <strong>giorno speciale</strong> vale come un sabato. Un <strong>periodo speciale</strong> va da un giorno a un altro e ha regole sue: il sistema guarda gli ingressi MODA dello stesso periodo dell’anno prima e ti dice se sono stati sopra la media.</p>
+        <div className="flex flex-wrap gap-2">
+          <button type="button" onClick={() => setPassati((x) => !x)} className="min-h-[40px] px-3 rounded-lg border border-slate-300 bg-white text-xs font-medium hover:bg-slate-50">{passati ? 'Solo in arrivo' : 'Mostra anche i passati'}</button>
+          {puoScrivere && (conRegole
+            ? <button type="button" onClick={apriNuovo} className="inline-flex items-center gap-1.5 min-h-[40px] px-3.5 rounded-lg bg-pink-600 text-white text-sm font-semibold hover:bg-pink-700"><Plus size={15} /> Nuovo evento</button>
+            : onVaiEventi && <button type="button" onClick={onVaiEventi} className="inline-flex items-center gap-1.5 min-h-[40px] px-3.5 rounded-lg border border-slate-300 bg-white text-sm font-medium hover:bg-slate-50"><CalendarRange size={15} /> Apri gli eventi</button>)}
+        </div>
       </div>
       {!conRegole && <p className="text-xs text-slate-500">Giorni e periodi con regole proprie si potranno creare qui dopo il prossimo aggiornamento del database. Per ora gli eventi si inseriscono dalla pagina Eventi.</p>}
 
@@ -230,7 +241,9 @@ export default function EventiDelNegozio({ companyId, outletId, nomeNegozio, neg
               <strong>{e.nome}</strong> <span className="inline-block rounded-full bg-slate-200 text-slate-700 text-[11px] font-semibold px-2 py-0.5">{e.tipo === 'giorno' ? 'giorno' : e.tipo === 'periodo' ? 'periodo' : 'evento'}</span>
               <span className="text-slate-500"> · {date(e)}</span>
               <div className="text-xs text-slate-500">
-                {e.tipo === 'giorno' ? 'come un sabato' : e.tipo === 'periodo' ? `regole ${e.regole_origine === 'domenica' ? 'come la domenica' : e.regole_origine === 'evento' ? 'copiate da un altro evento' : e.regole_origine === 'manuale' ? 'scritte a mano' : 'come un sabato'}` : `evento per ${nomeDi(e.outlet_ids)}`}
+                <span className="font-medium text-slate-700">{nomeDi(e.outlet_ids)}</span>{' · '}
+                {!e.tipo && (e.persone_extra ? `+${e.persone_extra} ${e.persone_extra === 1 ? 'persona' : 'persone'} · ` : 'persone in più da decidere · ')}
+                {e.tipo === 'giorno' ? 'come un sabato' : e.tipo === 'periodo' ? `regole ${e.regole_origine === 'domenica' ? 'come la domenica' : e.regole_origine === 'evento' ? 'copiate da un altro evento' : e.regole_origine === 'manuale' ? 'scritte a mano' : 'come un sabato'}` : 'evento'}{e.nota ? ` · ${e.nota}` : ''}
                 {con407 && e.tipo === 'giorno' && typeof e.regole?.ferie !== 'boolean' ? ' · ferie e permessi come nei festivi, se «Ferie del negozio» è salvata; altrimenti bloccati' : e.blocca_ferie ? ' · richieste di ferie e permessi bloccate' : e.regole?.ferie === false ? ' · richieste di ferie bloccate' : e.regole?.permessi === false ? ' · richieste di permessi bloccate' : ''}{e.straordinari ? ' · straordinari ammessi' : ''}
               </div>
             </div>
@@ -238,19 +251,19 @@ export default function EventiDelNegozio({ companyId, outletId, nomeNegozio, neg
               <div className="flex gap-1">
                 {e.tipo && conRegole
                   ? <button type="button" onClick={() => apri(e)} className="min-h-[36px] px-3 rounded-lg border border-slate-300 text-xs font-semibold hover:bg-slate-50">Apri</button>
-                  : onVaiEventi && <button type="button" onClick={onVaiEventi} className="min-h-[36px] px-3 rounded-lg border border-slate-300 text-xs font-semibold hover:bg-slate-50">Apri negli eventi</button>}
-                {e.tipo && <button type="button" aria-label={`Togli ${e.nome}`} onClick={() => togli(e)} className="p-2 rounded-lg hover:bg-slate-100"><Trash2 size={14} /></button>}
+                  : !e.tipo && e.id ? <button type="button" onClick={() => setSemplice(e as EventoSemplice)} className="min-h-[36px] px-3 rounded-lg border border-slate-300 text-xs font-semibold hover:bg-slate-50">Apri</button>
+                    : onVaiEventi && <button type="button" onClick={onVaiEventi} className="min-h-[36px] px-3 rounded-lg border border-slate-300 text-xs font-semibold hover:bg-slate-50">Apri negli eventi</button>}
+                {e.id && <button type="button" aria-label={`Togli ${e.nome}`} onClick={() => togli(e)} className="p-2 rounded-lg hover:bg-slate-100"><Trash2 size={14} /></button>}
               </div>
             )}
           </li>
         ))}
-        {!delNegozio.length && <li className="py-3 text-slate-400">Nessun giorno o periodo speciale in arrivo per {nomeNegozio}.</li>}
+        {!delNegozio.length && <li className="py-3 text-slate-400">Nessun evento {passati ? '' : 'in arrivo '}per {nomeNegozio}.</li>}
       </ul>
 
-      <Modal open={bozza !== null} onClose={() => setBozza(null)} title={bozza?.id ? `Modifica «${bozza.nome}»` : 'Nuovo giorno o periodo speciale'} maxWidthClass="max-w-3xl" closeOnBackdrop={false}>
+      <Modal open={bozza !== null} onClose={() => setBozza(null)} title={bozza?.id ? `Modifica «${bozza.nome}»` : 'Nuovo evento'} maxWidthClass="max-w-3xl" closeOnBackdrop={false}>
         {bozza && (
           <div className="space-y-4 text-sm">
-            <p className="text-xs text-slate-500 -mt-1">Per il negozio: <strong className="text-slate-800">{nomeNegozio}</strong></p>
             <ol className="grid grid-cols-2 sm:grid-cols-4 gap-2" aria-label="Passi">
               {PASSI.map((p) => {
                 const saltato = bozza.tipo === 'giorno' && (p.n === 2 || p.n === 3);
@@ -286,14 +299,16 @@ export default function EventiDelNegozio({ companyId, outletId, nomeNegozio, neg
                     </label>
                   )}
                 </div>
-                {bozza.tipo === 'giorno' && <p className="text-xs text-slate-500">Un giorno singolo non chiede altro: quel giorno il negozio usa le persone per fascia del sabato, con gli ingressi MODA sopra, e valgono le regole dei giorni caldi.</p>}
+                <SceltaNegozi negozi={negozi} valore={bozza.negozi} questo={outletId} onCambia={(v) => setBozza({ ...bozza, negozi: v })}
+                  tuttiVuolDire="Vale per tutti i negozi, anche quelli che apriranno." />
+                {bozza.tipo === 'giorno' && <p className="text-xs text-slate-500">Un giorno singolo non chiede altro: quel giorno ogni negozio scelto usa le sue persone per fascia del sabato, con gli ingressi MODA sopra, e valgono le regole dei giorni caldi.</p>}
                 {bozza.dal && errorePasso1 && bozza.nome.trim() && <p className="text-xs text-amber-900 bg-amber-50 border border-amber-200 rounded-lg px-2 py-1.5">{errorePasso1}</p>}
               </div>
             )}
 
             {passo === 2 && (
               <div className="space-y-2">
-                <p className="text-xs text-slate-500">Ingressi medi al giorno nello stesso periodo dell’anno prima (con 3 giorni di margine prima e dopo), accanto agli stessi giorni delle settimane vicine.{fonte === 'riferimento' ? ' Questo negozio non ha storico: uso gli ingressi del suo negozio di riferimento.' : ''}</p>
+                <p className="text-xs text-slate-500">Ingressi medi al giorno nello stesso periodo dell’anno prima (con 3 giorni di margine prima e dopo), accanto agli stessi giorni delle settimane vicine.{fonte === 'riferimento' ? ' Questo negozio non ha storico: uso gli ingressi del suo negozio di riferimento.' : ''}{bozza.negozi === null || bozza.negozi.length > 1 || bozza.negozi[0] !== outletId ? ` Il controllo guarda gli ingressi di ${nomeNegozio}.` : ''}</p>
                 {leggo && <p className="text-slate-400">Leggo gli ingressi…</p>}
                 {!leggo && controllo && controllo.esito !== 'senza_dati' && (
                   <>
@@ -344,7 +359,7 @@ export default function EventiDelNegozio({ companyId, outletId, nomeNegozio, neg
                 </div>
                 <div className="border-t-2 border-slate-900 pt-2">
                   <h4 className="font-semibold">Le regole di questo periodo</h4>
-                  <p className="text-xs text-slate-500">Valgono solo dal {formattaDataBreve(bozza.dal)} al {formattaDataBreve(bozza.al)}, solo per {nomeNegozio}. Cambiale una per una.</p>
+                  <p className="text-xs text-slate-500">Valgono solo dal {formattaDataBreve(bozza.dal)} al {formattaDataBreve(bozza.al)}, per {nomeDi(bozza.negozi)}. Cambiale una per una.</p>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 mt-1">
                     <div className="flex items-center justify-between gap-2 py-2 border-b border-slate-100 flex-wrap">
                       <span>Orario del negozio</span>
@@ -385,6 +400,9 @@ export default function EventiDelNegozio({ companyId, outletId, nomeNegozio, neg
                   {puoFabbisogno && !bozza.regole.fasce && (
                     <button type="button" onClick={() => cambiaRegola({ fasce: fasceMostrate.map(({ dalle, alle, persone }) => ({ dalle, alle, persone })) })} className="mt-2 text-xs underline font-semibold text-blue-700">Scrivi fasce apposta per questo periodo</button>
                   )}
+                  {bozza.regole.fasce && (bozza.negozi === null || bozza.negozi.length > 1) && (
+                    <p className="text-xs text-amber-900 bg-amber-50 border border-amber-200 rounded-lg px-2 py-1.5 mt-2">Le fasce scritte qui valgono uguali in tutti i negozi scelti. Se i negozi hanno bisogni diversi, torna alle fasce di ogni negozio o crea un evento per negozio.</p>
+                  )}
                   {puoFabbisogno && bozza.regole.fasce && (
                     <button type="button" onClick={() => cambiaRegola({ fasce: null })} className="mt-2 ml-3 text-xs underline text-slate-600">Torna alle fasce del negozio</button>
                   )}
@@ -396,7 +414,7 @@ export default function EventiDelNegozio({ companyId, outletId, nomeNegozio, neg
               <div className="space-y-2">
                 <h4 className="font-semibold">Riepilogo</h4>
                 <ul className="list-disc pl-5 space-y-1">
-                  <li><strong>{bozza.nome}</strong>, {bozza.tipo === 'giorno' ? `giorno speciale del ${formattaDataBreve(bozza.dal)}` : `periodo dal ${formattaDataBreve(bozza.dal)} al ${formattaDataBreve(bozza.al)}`}, per {nomeNegozio}.</li>
+                  <li><strong>{bozza.nome}</strong>, {bozza.tipo === 'giorno' ? `giorno speciale del ${formattaDataBreve(bozza.dal)}` : `periodo dal ${formattaDataBreve(bozza.dal)} al ${formattaDataBreve(bozza.al)}`}, per {nomeDi(bozza.negozi)}.</li>
                   {bozza.tipo === 'giorno' && <li>Vale come un sabato: persone per fascia del sabato con gli ingressi MODA sopra, regole dei giorni caldi. {con407 ? 'Ferie e permessi seguono la riga «Festivi e giorni speciali» di «Ferie del negozio»; se il negozio non l’ha salvata restano bloccati.' : 'Richieste di ferie e permessi bloccate.'}</li>}
                   {bozza.tipo === 'periodo' && (
                     <>
@@ -423,6 +441,10 @@ export default function EventiDelNegozio({ companyId, outletId, nomeNegozio, neg
           </div>
         )}
       </Modal>
+      {semplice && (
+        <ModuloEventoSemplice evento={semplice} negozi={negozi} questo={outletId} puoFabbisogno={puoFabbisogno}
+          onChiudi={() => setSemplice(null)} onSalvato={async () => { setSemplice(null); await carica(); onSalvato?.(); }} />
+      )}
     </div>
   );
 }
