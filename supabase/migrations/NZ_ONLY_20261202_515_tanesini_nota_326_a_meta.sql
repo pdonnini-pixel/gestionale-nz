@@ -9,13 +9,13 @@
 -- 5/326 per **21,96 €**. Da noi la nota e' una rata unica da 43,92 €: il fornitore
 -- ne scala la meta' su questo effetto, come S.B.A. con la nota 142 (migration 509).
 --
--- Resta uno scarto di 1,83 € fra il nostro conto e l'effetto, e ha una causa sola:
--- la fattura 8/1981, che il fornitore mette a 247,66 € mentre da noi la rata di
--- novembre vale 267,79 €. La fattura elettronica dice 535,58 € in due rate uguali,
--- quindi il nostro importo e' quello giusto; gia' la rata di ottobre era stata
--- addebitata 247,66 e il gestionale aveva lasciato aperti 20,13 € (stato
--- «parziale»). Quei 20,13 restano un credito del fornitore e NON si toccano qui:
--- l'effetto si chiude accettando 1,83 € di scarto.
+-- Con la sola meta' della nota l'effetto NON torna ancora: restano 20,13 € di
+-- troppo, tutti sulla fattura 8/1981, che il fornitore mette a 247,66 € mentre da
+-- noi la rata di novembre vale 267,79 €. Quei 20,13 li sistema la **migration
+-- 517**, che divide la 8/1981 come la incassa il fornitore; la rata di ottobre non
+-- si tocca, perche' ha gia' il movimento della banca. Senza la 517 la composizione
+-- si fermerebbe con IMPORTO_NON_QUADRA: `rpc_confirm_riba_distinta_line` pretende
+-- la quadratura al centesimo e non ha nessuna tolleranza.
 --
 -- COSA FA. La rata unica diventa la rata 1 di 2 con -21,96 € e nasce la rata 2 con
 -- l'altra meta'. Le meta' sono esatte: 43,92 / 2 = 21,96, 36,00 / 2 = 18,00,
@@ -25,8 +25,9 @@
 -- GUARDIE: si ferma se la nota non e' una rata unica libera, se non vale -43,92,
 -- se le meta' non sono esatte o se il debito verso TANESINI cambia.
 --
--- DOPO: l'effetto si compone con `rpc_confirm_riba_distinta_line` sulla riga 2
--- della distinta 139611727, con le ventuno rate e la rata 1 di questa nota.
+-- DOPO: applicata anche la 517, l'effetto si compone sulla riga 2 della distinta
+-- 139611727 con le ventuno rate e la rata 1 di questa nota: 6.583,73 - 21,96 =
+-- 6.561,77.
 --
 -- Rollback: NZ_ONLY_20261202_515_tanesini_nota_326_a_meta_ROLLBACK.sql
 -- =============================================================================
@@ -133,6 +134,6 @@ COMMIT;
 --    WHERE supplier_vat = '02206840395' AND invoice_number = '5/326'
 --      AND COALESCE(status::text,'') <> 'annullato' ORDER BY installment_number;
 --   Due righe da -21,96: 30/11/2026 e 31/12/2026.
---   L'effetto: 6.603,86 - 21,96 = 6.581,90 contro 6.561,77, con i 20,13 della rata
---   di ottobre della 8/1981 ancora aperti e 1,83 di scarto.
+--   Subito dopo questa migration l'effetto fa 6.603,86 - 21,96 = 6.581,90 contro
+--   6.561,77: i 20,13 che restano li toglie la 517.
 -- =============================================================================

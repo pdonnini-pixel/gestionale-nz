@@ -5,9 +5,12 @@
 -- =============================================================================
 --
 -- IL CASO. Le cinque domande nate il 30/11 («apri la distinta e componi l'effetto
--- a mano») sono senza oggetto: la 518 ha composto tutti e cinque gli effetti e i
--- tre addebiti della banca sono agganciati. Restavano aperte solo perche' nessuno
--- le aveva chiuse, e il numerino accanto a Banche le contava ancora.
+-- a mano») sono senza oggetto: la 518 ha composto tutti e cinque gli effetti.
+-- Subito dopo, i tre addebiti della banca sono stati agganciati chiamando
+-- `riba_distinta_addebiti(distinta, true)` (la funzione della migration 491): non
+-- lo fa questa migration e non lo fa la 518, e' una chiamata a parte, fatta il
+-- 02/12 dopo la composizione. Le domande restavano aperte solo perche' nessuno le
+-- aveva chiuse, e il numerino accanto a Banche le contava ancora.
 --
 -- COSA FA. Porta a «risolta» le domande delle righe 2, 3, 5, 14 e 17 di quella
 -- distinta, scrivendo in `resolution` con che cosa e' stato composto l'effetto.

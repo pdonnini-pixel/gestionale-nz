@@ -9,9 +9,13 @@
 -- pagina con `rpc_confirm_riba_distinta_line`, che pretende un utente con ruolo
 -- `contabile` o `super_advisor` (legge `auth.uid()`): da una sessione tecnica
 -- quell'utente non c'e'. Invece di impersonare una persona vera, questa migration
--- fa **le stesse identiche scritture** della funzione, con **le stesse guardie**,
--- e lascia `created_by` a NULL sui collegamenti delle note di credito: in
--- `payable_actions` resta scritto che a comporre e' stata questa migration.
+-- fa **le stesse identiche scritture** della funzione, con **le stesse guardie
+-- sui dati** (l'unica che non puo' esserci e' proprio quella di ruolo), e lascia
+-- `created_by` a NULL sui collegamenti delle note di credito: in `payable_actions`
+-- resta scritto che a comporre e' stata questa migration.
+--
+-- La tabella di backup contiene scadenze di fornitori: nasce con RLS attiva e
+-- `REVOKE ALL` ad anon e authenticated, e non va mai aperta all'API.
 --
 -- I CINQUE EFFETTI (distinta 139611727 del 27/11/2026, scadenza 30/11):
 --

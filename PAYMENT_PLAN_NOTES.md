@@ -30,6 +30,19 @@
 > leggibile (fornitore, scadenza, stato, nessun movimento bancario), e la migration si ferma se
 > la somma non fa l'importo dell'effetto.
 >
+> **Le sette note di GRUPPO FB, chiuse come le chiude il gestionale** (`NZ_ONLY_20261202_521`,
+> rilievo dei revisori sulla 516). La 516 le aveva messe a `status = 'pagato'` con `amount_paid`
+> negativo: funziona, ma la convenzione e' un'altra, quella che usa
+> `rpc_confirm_riba_distinta_line`: la nota resta `nota_credito`, si segna `closed_manually` con
+> il motivo, e il collegamento alla fattura che l'ha assorbita si scrive in
+> `payable_credit_note_links`. Senza quel collegamento si perde l'informazione di **quale**
+> fattura ha assorbito **quale** nota. (La Prima Nota non le avrebbe comunque scambiate per
+> pagamenti: `fonteOf` guarda anche il segno.) La 521 le riporta alla convenzione.
+>
+> **Numerazione**: i numeri 513-521 erano liberi, ma su `main` esistevano gia' la 525 e la 526 di
+> altri rami. Non c'e' collisione e le migration sono gia' applicate con questi nomi, quindi si
+> lasciano: va solo ricordato che su NZ e Zago sono state applicate **dopo** la 525 e la 526.
+>
 > **Esito sulla distinta 139611727**: 31 righe `confirmed` e una `matched`, zero da comporre;
 > i tre addebiti della banca (3.050,91 / 49.330,83 / 84.612,17) agganciati da
 > `riba_distinta_addebiti`, 75 rate in tutto; nessuna domanda aperta (`NZ_ONLY_20261202_520`).
@@ -47,7 +60,10 @@
 > **La regola che ne esce**: davanti a un effetto che non torna, prima di cercare l'errore nel
 > motore si chiede al fornitore il suo scadenzario. Quel documento e' il dato vero e comanda sul
 > piano che abbiamo registrato noi, esattamente come i documenti dello studio paghe comandano
-> sull'anagrafica dei dipendenti. Dei quattro casi, **nessuno** era un difetto del motore.
+> sull'anagrafica dei dipendenti. Nessuno dei quattro scarti nasceva da un errore di calcolo del
+> motore: nascevano tutti da piani di pagamento disallineati ai documenti. Un difetto del
+> prodotto pero' c'era, ed e' venuto fuori solo provando a comporre: il controllo «a ricevuta
+> bancaria» applicato anche alle note di credito (migration 519, sezione sopra).
 >
 > * **MIAN**, effetto 48.375,23: sedici fatture per 48.664,58 meno la nota 151 per 173,24 (gia'
 >   in tre rate da noi) e la nota 171 per **116,11**, cioe' un terzo di 348,31. La nota era una
@@ -76,10 +92,10 @@
 >   rata di ottobre e i 20,13 della rata nuova): il fornitore non li mette in RiBa e non si sa
 >   perche'. Il debito non si cancella, resta li' finche' non arriva un documento.
 >
-> **Il motore dopo le correzioni**: MIAN e SHINE `quadra = true` con differenza 0, quindi il
-> gruppo si conferma con un clic. TANESINI e GRUPPO FB restano da comporre a mano perche' la
-> causale non cita la nota (TANESINI) e perche' quel fornitore ha cinque effetti con la stessa
-> scadenza (GRUPPO FB): in questi casi la composizione la decide una persona, com'e' giusto.
+> **Il motore dopo le correzioni**: MIAN e SHINE `quadra = true` con differenza 0. TANESINI e
+> GRUPPO FB il motore non li propone da solo, perche' la causale non cita la nota (TANESINI) e
+> perche' quel fornitore ha cinque effetti con la stessa scadenza (GRUPPO FB): li ha composti
+> la migration 518 con le rate indicate dagli scadenzari (vedi la sezione sopra).
 >
 > **Un vincolo da ricordare**: `rpc_confirm_riba_distinta_line` pretende la quadratura **al
 > centesimo** (`round(v_sum * 100) <> round(v_line.raw_amount * 100)` e si ferma). Non esiste
