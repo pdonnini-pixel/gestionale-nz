@@ -6,16 +6,16 @@
 export interface PezzoChat { testo: string; neretto: boolean }
 export interface RigaChat { titolo: boolean; pezzi: PezzoChat[] }
 
-/** Divide una riga nei pezzi normali e in neretto (**x** o __x__); asterischi spaiati via. */
+/** Divide una riga nei pezzi normali e in neretto (**x**); asterischi doppi spaiati via. I «__» restano (nomi tecnici). */
 export function pezziDi(riga: string): PezzoChat[] {
   const pezzi: PezzoChat[] = [];
-  const re = /\*\*(.+?)\*\*|__(.+?)__/g;
+  const re = /\*\*(.+?)\*\*/g;
   let da = 0;
   let m: RegExpExecArray | null;
-  const pulito = (s: string) => s.replace(/\*\*|__/g, '').replace(/(^|[\s(])\*(\S[^*]*?)\*(?=[\s).,;:!?]|$)/g, '$1$2');
+  const pulito = (s: string) => s.replace(/\*\*/g, '').replace(/(^|[\s(])\*(\S[^*]*?)\*(?=[\s).,;:!?]|$)/g, '$1$2');
   while ((m = re.exec(riga))) {
     if (m.index > da) pezzi.push({ testo: pulito(riga.slice(da, m.index)), neretto: false });
-    pezzi.push({ testo: pulito(m[1] ?? m[2] ?? ''), neretto: true });
+    pezzi.push({ testo: pulito(m[1] ?? ''), neretto: true });
     da = m.index + m[0].length;
   }
   if (da < riga.length) pezzi.push({ testo: pulito(riga.slice(da)), neretto: false });

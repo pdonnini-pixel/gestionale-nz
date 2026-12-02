@@ -19,4 +19,10 @@ describe('testo delle risposte dell\'assistente', () => {
   it('i numeri con asterisco o trattino restano', () => {
     expect(pezziDi('ore 10-13 e 15:30-19')).toEqual([{ testo: 'ore 10-13 e 15:30-19', neretto: false }]);
   });
+
+  it('casi limite: moltiplicazioni, trattini bassi, elenchi annidati', () => {
+    expect(piatto('fa 10*2 e 3*4')).toBe('fa 10*2 e 3*4');
+    expect(piatto('usa __init__ e foo__bar')).toBe('usa __init__ e foo__bar');
+    expect(piatto('- primo\n  - **sotto**')).toBe('• primo\n  • [sotto]');
+  });
 });
