@@ -554,6 +554,8 @@ export interface GiornoPiano {
   pulizie?: { dalle: number; alle: number; persone: number; dedicate?: string[] };
   /** al massimo queste persone diverse nella giornata (scelta del negozio, migration 475) */
   tettoPersone?: number;
+  /** allestimento del village (migration 513): una persona in più per 4 ore dall'apertura */
+  allestimento?: { dalle: number; alle: number; persone: number; descrizione: string };
   /** apertura alla vendita quando il giorno comincia prima per le pulizie */
   apreVendita?: number;
 }

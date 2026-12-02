@@ -193,3 +193,22 @@ describe('dove vale il tetto della giornata', () => {
     expect(applicaServizi(feriale('2026-12-01'), { ...conTetto, tetto: { persone: 2, giorni: [3] } }).tettoPersone).toBeUndefined();
   });
 });
+
+describe('allestimento del village (migration 513)', () => {
+  const conAllestimento: ServiziNegozio = { ricorrenti: [], consegne: [], allestimenti: [{ giorno: '2027-01-28', descrizione: 'Corner interno P-E' }] };
+
+  it('una persona in più per 4 ore dall\'apertura, sopra quello che chiedono già fasce e MODA; l\'esatto non cambia', () => {
+    const prima = feriale('2027-01-28');
+    const g = applicaServizi(prima, conAllestimento);
+    expect(g.allestimento).toEqual({ dalle: 600, alle: 840, persone: 1, descrizione: 'Corner interno P-E' });
+    expect(g.fabbisogno.slice(0, 9)).toEqual([2, 2, 3, 3, 3, 3, 3, 3, 2]);
+    expect(g.minimo!.slice(0, 8)).toEqual([2, 2, 3, 3, 3, 3, 3, 3]);
+    expect(g.esatto).toEqual(prima.esatto);
+    // passato due volte resta uguale
+    expect(applicaServizi(g, conAllestimento)).toEqual(g);
+  });
+
+  it('negli altri giorni niente', () => {
+    expect(applicaServizi(feriale('2027-01-27'), conAllestimento).allestimento).toBeUndefined();
+  });
+});
