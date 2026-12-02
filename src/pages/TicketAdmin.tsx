@@ -273,28 +273,32 @@ export default function TicketAdminPage() {
       // I percorsi degli allegati si raccolgono prima, ma i file si tolgono DOPO la cancellazione riuscita
       // dei ticket (revisione del 02/12/2026): prima si toglievano i file e, se la cancellazione falliva,
       // i ticket restavano senza allegati. Best-effort: un file non tolto non blocca niente.
-      const idSet = new Set(ids)
-      const paths: string[] = []
-      for (const t of tickets) {
-        if (!idSet.has(t.id)) continue
-        for (const att of (t.allegati || [])) {
-          let p = att.path ?? null
-          if (!p && att.url) { const i = att.url.indexOf('/media/'); if (i >= 0) p = att.url.slice(i + 7) }
-          if (p) paths.push(p)
-        }
-        if (t.screenshot_url) { const i = t.screenshot_url.indexOf('/media/'); if (i >= 0) paths.push(t.screenshot_url.slice(i + 7)) }
-      }
-
-      const { error } = await supabase
+      const { data: tolti, error } = await supabase
         .from('tickets' as never)
         .delete()
         .in('id', ids)
+        .select('id')
       if (error) throw error
+      // solo i ticket che il database ha davvero cancellato, e solo i file nella loro cartella
+      // tickets/<id>/ (revisori, 02/12/2026: un percorso scritto nel ticket poteva puntare ad altri file)
+      const idSet = new Set(((tolti as { id: string }[] | null) ?? []).map((r) => r.id))
+      const paths: string[] = []
+      for (const t of tickets) {
+        if (!idSet.has(t.id)) continue
+        const suo = (p: string | null) => (p && p.startsWith(`tickets/${t.id}/`) ? p : null)
+        for (const att of (t.allegati || [])) {
+          let p = att.path ?? null
+          if (!p && att.url) { const i = att.url.indexOf('/media/'); if (i >= 0) p = att.url.slice(i + 7) }
+          if (suo(p)) paths.push(p!)
+        }
+        if (t.screenshot_url) { const i = t.screenshot_url.indexOf('/media/'); if (i >= 0 && suo(t.screenshot_url.slice(i + 7))) paths.push(t.screenshot_url.slice(i + 7)) }
+      }
+      if (idSet.size < ids.length) toast({ type: 'warning', message: `${ids.length - idSet.size} ticket non cancellat${ids.length - idSet.size === 1 ? 'o' : 'i'}: mancano i permessi.` })
       if (paths.length > 0) {
         const { error: rmErr } = await supabase.storage.from('media').remove(paths)
         if (rmErr) console.warn('[ticket-admin] pulizia allegati storage:', rmErr.message)
       }
-      toast({ type: 'success', message: `${ids.length} ticket cancellat${ids.length === 1 ? 'o' : 'i'}` })
+      if (idSet.size) toast({ type: 'success', message: `${idSet.size} ticket cancellat${idSet.size === 1 ? 'o' : 'i'}` })
       clear()
       await load()
     } catch (e) {

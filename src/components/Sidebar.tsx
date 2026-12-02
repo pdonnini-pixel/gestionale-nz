@@ -264,7 +264,7 @@ export default function Sidebar({ mobileOpen, setMobileOpen, badges = {} }: Side
   const VIEWER_ROUTES = new Set<string>([
     '/', '/banche', '/cash-flow', '/fabbisogno', '/conto-economico', '/outlet',
     '/confronto-outlet', '/budget', '/fornitori', '/fatturazione',
-    '/scadenzario', '/margini', '/produttivita', '/scenario',
+    '/scadenzario', '/produttivita', '/scenario',
     '/dipendenti', '/ticket',
     // Consultazione pura: leggere il documento o il riepilogo, senza toccarlo.
     '/archivio', '/storico-distinte', '/liquidazione-iva', '/incassi-giornalieri',

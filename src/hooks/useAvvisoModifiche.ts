@@ -1,5 +1,5 @@
 // Avviso «modifiche non salvate» per una pagina intera (revisione del 02/12/2026: in Revisione pagamenti,
-// Impostazioni, scheda dipendente e Canali di incasso le modifiche sparivano senza avviso).
+// Impostazioni (report serale) e Canali di incasso le modifiche sparivano senza avviso).
 //  - chiusura della scheda o ricarica: lo chiede il browser;
 //  - tasto «indietro»: si ferma e si chiede se uscire senza salvare;
 //  - uscita da un'altra strada (menu laterale, un link): il router non si puo' fermare, quindi a pagina
@@ -28,7 +28,7 @@ export function useAvvisoModifiche(cosa: string | null | undefined): void {
         titolo: 'Uscire senza salvare?',
         testo: `Hai modifiche non salvate (${ref.current.cosa}): uscendo si perdono.`,
         ok: 'Esci senza salvare', annulla: 'Resta qui', pericolo: true,
-      }).then((esci) => { if (esci) { togli(); window.history.back(); } });
+      }).then((esci) => { if (esci) { ref.current.cosa = null; togli(); window.history.back(); } });
     });
     return () => { window.removeEventListener('beforeunload', prima); togli(); };
   }, [attive]);

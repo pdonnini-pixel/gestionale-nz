@@ -1251,9 +1251,10 @@ function TicketDetail({ ticket, onBack, onUpdated, onDeleted }: TicketDetailProp
       for (const att of (ticket.allegati || [])) {
         let p = att.path ?? null
         if (!p && att.url) { const i = att.url.indexOf('/media/'); if (i >= 0) p = att.url.slice(i + 7) }
-        if (p) paths.push(p)
+        // solo i file nella cartella di questo ticket (revisori, 02/12/2026)
+        if (p && p.startsWith(`tickets/${ticket.id}/`)) paths.push(p)
       }
-      if (ticket.screenshot_url) { const i = ticket.screenshot_url.indexOf('/media/'); if (i >= 0) paths.push(ticket.screenshot_url.slice(i + 7)) }
+      if (ticket.screenshot_url) { const i = ticket.screenshot_url.indexOf('/media/'); if (i >= 0 && ticket.screenshot_url.slice(i + 7).startsWith(`tickets/${ticket.id}/`)) paths.push(ticket.screenshot_url.slice(i + 7)) }
       if (paths.length > 0) {
         const { error: rmErr } = await supabase.storage.from('media').remove(paths)
         // Best-effort: se la pulizia storage fallisce non blocco la cancellazione
