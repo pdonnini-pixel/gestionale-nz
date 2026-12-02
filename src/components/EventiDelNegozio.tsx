@@ -207,7 +207,7 @@ export default function EventiDelNegozio({ companyId, outletId, nomeNegozio, neg
   };
 
   const togli = async (e: EventoNegozio) => {
-    if (!e.id || !(await conferma({ titolo: 'Togliere l’evento?', testo: <>«{e.nome}» ({date(e)})</>, ok: 'Togli', pericolo: true }))) return;
+    if (!e.id || !(await conferma({ titolo: 'Togliere l’evento?', testo: <>«{e.nome}» ({date(e)}) sparisce da {e.outlet_ids && e.outlet_ids.length === 1 && e.outlet_ids[0] === outletId ? nomeNegozio : <strong>{nomeDi(e.outlet_ids)}</strong>}.</>, ok: 'Togli', pericolo: true }))) return;
     const { error } = await supabase.from('outlet_events').delete().eq('id', e.id);
     if (error) { toast({ type: 'error', message: error.message }); return; }
     await carica();

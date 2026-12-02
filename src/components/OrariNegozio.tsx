@@ -23,6 +23,7 @@ import StagioniFerie from './StagioniFerie';
 import FeriePermessiNegozio from './FeriePermessiNegozio';
 import { useToast } from './Toast';
 import { Modal } from './ui/Modal';
+import { useConferma } from './ui/Conferma';
 import SceltaNegozi from './ui/SceltaNegozi';
 import Blocco, { type ColoreBlocco } from './ui/Blocco';
 import { supabase } from '../lib/supabase';
@@ -109,6 +110,7 @@ export default function OrariNegozio({ companyId, outletId, nomeNegozio, puoScri
   const [speciali, setSpeciali] = useState<RigaSpeciale[]>([]);
   const [nuovoSpeciale, setNuovoSpeciale] = useState<RigaSpeciale>({ data: '', chiuso: true, apre: '', chiude: '', persone_extra: 0, nota: '' });
   // in quali negozi segnare il giorno (Patrizio, 02/12/2026): di partenza solo questo; null = tutti
+  const { conferma } = useConferma();
   const [doveSpeciale, setDoveSpeciale] = useState<string[] | null>([outletId]);
   // per ogni data, gli altri negozi che hanno lo stesso giorno segnato: l'elenco dice dove vale
   const [altrove, setAltrove] = useState<Map<string, string[]>>(new Map());
@@ -412,6 +414,13 @@ export default function OrariNegozio({ companyId, outletId, nomeNegozio, puoScri
     const tuttiINegozi = [outletId, ...altriNegozi.map((n) => n.id)];
     const negozi = doveSpeciale === null ? tuttiINegozi : tuttiINegozi.filter((id) => doveSpeciale.includes(id));
     if (!negozi.length) { setSalvo(null); toast({ type: 'error', message: 'Scegli almeno un negozio, oppure «Tutti i negozi».' }); return; }
+    // un negozio che ha gia' quel giorno segnato non si riscrive senza chiedere (revisore, 02/12/2026)
+    const giaSegnati = altriNegozi.filter((n) => negozi.includes(n.id) && (altrove.get(s.data) ?? []).includes(n.id));
+    if (giaSegnati.length && !(await conferma({
+      titolo: 'Giorno già segnato in altri negozi',
+      testo: <>Il {formattaDataBreve(s.data)} è già segnato a {giaSegnati.map((n) => n.nome).join(', ')}. Vuoi sostituirlo con «{s.chiuso ? 'chiuso' : `${s.apre}-${s.chiude}`}» anche lì?</>,
+      ok: 'Sostituisci',
+    }))) { setSalvo(null); return; }
     const { error } = await supabase.from('outlet_special_days').upsert(negozi.map((id) => ({
       company_id: companyId, outlet_id: id, data: s.data, chiuso: s.chiuso,
       apre: s.chiuso ? null : s.apre, chiude: s.chiuso ? null : s.chiude, nota: s.nota || null,
