@@ -16,18 +16,22 @@ const t5 = (x: string | null | undefined) => (x ? x.slice(0, 5) : null);
  * calcolato senza scarico e pulizie per un errore di rete sarebbe sbagliato senza dirlo.
  */
 export async function caricaServizi(outletId: string, dal: string, al: string): Promise<ServiziNegozio | null> {
-  const [r0, c, t] = await Promise.all([
+  const [r0, c, t, a] = await Promise.all([
     db.from('outlet_servizi').select('id, tipo, giorno, dalle, alle, persone, dedicate').eq('outlet_id', outletId),
     db.from('outlet_consegne').select('id, data, dalle, alle, persone, annullata, nota').eq('outlet_id', outletId).gte('data', dal).lte('data', al),
     // tetto di persone nella giornata (475): dove la colonna manca, nessun tetto
     db.from('outlet_shift_rules').select('tetto_persone_giorno, tetto_giorni').eq('outlet_id', outletId).maybeSingle(),
+    // allestimenti dei village (525): dove la tabella manca, nessuno
+    db.from('outlet_allestimenti').select('giorno, descrizione').eq('outlet_id', outletId).eq('annullato', false).gte('giorno', dal).lte('giorno', al),
   ]);
   // senza la 475 la colonna «dedicate» non c'e': si rilegge senza
   const r = r0.error && String((r0.error as { code?: string }).code) === '42703'
     ? await db.from('outlet_servizi').select('id, tipo, giorno, dalle, alle, persone').eq('outlet_id', outletId)
     : r0;
   // tabella assente (Made, senza la 468): niente servizi; un errore vero (rete, timeout) si dice
-  const err = r.error ?? c.error;
+  // la tabella degli allestimenti manca dove la 525 non c'è: lì nessun allestimento, nessun errore
+  const allestimentiMancano = !!a.error && ['42P01', 'PGRST205', 'PGRST200'].includes(String((a.error as { code?: string }).code ?? ''));
+  const err = r.error ?? c.error ?? (allestimentiMancano ? null : a.error);
   if (err) {
     if (['42P01', 'PGRST205', 'PGRST200'].includes(String((err as { code?: string }).code ?? ''))) return null;
     throw new Error(`servizi del negozio non letti (${err.message})`);
@@ -39,6 +43,7 @@ export async function caricaServizi(outletId: string, dal: string, al: string): 
       const row = t.error ? null : (t.data as { tetto_persone_giorno: number | null; tetto_giorni: number[] | null } | null);
       return row?.tetto_persone_giorno && row.tetto_giorni?.length ? { persone: Number(row.tetto_persone_giorno), giorni: row.tetto_giorni.map(Number) } : null;
     })(),
+    allestimenti: allestimentiMancano ? [] : ((a.data as { giorno: string; descrizione: string }[] | null) ?? []).map((x) => ({ giorno: x.giorno, descrizione: x.descrizione })),
     consegne: ((c.data as { id: string; data: string; dalle: string | null; alle: string | null; persone: number | null; annullata: boolean; nota: string | null }[]) ?? [])
       .map((x) => ({ id: x.id, data: x.data, dalle: t5(x.dalle), alle: t5(x.alle), persone: x.persone == null ? null : Number(x.persone), annullata: !!x.annullata, nota: x.nota })),
   };

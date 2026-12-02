@@ -44,9 +44,14 @@ export interface ConsegnaCalendario {
   nota: string | null;
 }
 
+/** Un allestimento del village (migration 525): nel giorno, una persona in più per 4 ore la mattina. */
+export interface AllestimentoGiorno { giorno: string; descrizione: string }
+
 export interface ServiziNegozio {
   ricorrenti: ServizioRicorrente[];
   consegne: ConsegnaCalendario[];
+  /** allestimenti delle circolari dei village, non annullati (assente = nessuno) */
+  allestimenti?: AllestimentoGiorno[];
   /** tetto di persone diverse nella giornata: scelta del negozio, assente = spento */
   tetto?: TettoPersone | null;
 }
@@ -57,6 +62,9 @@ export interface FinestraServizio { dalle: number; alle: number; persone: number
 export const PERSONE_SCARICO = 2;
 /** Persone delle pulizie se la regola non le dice. */
 export const PERSONE_PULIZIE = 1;
+/** Allestimento del village: una persona in più per 4 ore la mattina (Patrizio, 02/12/2026). Non si cambiano da una tabella. */
+export const PERSONE_ALLESTIMENTO = 1;
+export const ORE_ALLESTIMENTO = 4;
 
 const valida = (dalle: number, alle: number) => alle > dalle;
 
@@ -80,6 +88,13 @@ export function scaricoDelGiorno(data: string, servizi: ServiziNegozio | null | 
   const dalle = minuti(abituale.dalle);
   const alle = minuti(abituale.alle);
   return valida(dalle, alle) ? { dalle, alle, persone: Math.max(1, abituale.persone || PERSONE_SCARICO), dedicate: abituale.dedicate ?? [] } : null;
+}
+
+/** L'allestimento di una data (il primo, se ce n'è più d'uno lo stesso giorno: la persona in più è una), o null. */
+export function allestimentoDelGiorno(data: string, servizi: ServiziNegozio | null | undefined): AllestimentoGiorno | null {
+  const tutti = (servizi?.allestimenti ?? []).filter((a) => a.giorno === data);
+  if (!tutti.length) return null;
+  return { giorno: data, descrizione: tutti.map((a) => a.descrizione).join(' · ') };
 }
 
 /** Le pulizie di una data (regola ricorrente di quel giorno della settimana), o null. */
@@ -126,10 +141,30 @@ export function applicaServizi(g: GiornoPiano, servizi: ServiziNegozio | null | 
       };
     }
   }
+  // Allestimento del village (migration 525): dall'apertura per 4 ore una persona IN PIÙ del
+  // fabbisogno, anche dove le fasce e MODA chiedono già qualcuno. Non è traffico: l'esatto (ore
+  // sotto MODA) non cambia. Mai dentro la chiusura di metà giornata.
+  const al = !out.allestimento ? allestimentoDelGiorno(g.data, servizi) : null;
+  if (al) {
+    const fine = Math.min(out.chiude, out.apre + ORE_ALLESTIMENTO * 60);
+    const dentro = (i: number) => {
+      const t = out.apre + i * SLOT_MINUTI;
+      if (out.chiusura && t >= out.chiusura.dalle && t < out.chiusura.alle) return false;
+      return t < fine;
+    };
+    const piu = (v: number[] | undefined) => v?.map((x, i) => (dentro(i) ? x + PERSONE_ALLESTIMENTO : x));
+    out = {
+      ...out,
+      allestimento: { dalle: out.apre, alle: fine, persone: PERSONE_ALLESTIMENTO, descrizione: al.descrizione },
+      fabbisogno: piu(out.fabbisogno)!,
+      ...(out.minimo ? { minimo: piu(out.minimo) } : {}),
+      ...(out.esigenza ? { esigenza: piu(out.esigenza) } : {}),
+    };
+  }
   // Tetto di persone diverse nella giornata (migration 475): non nei giorni caldi, festivi, eventi
   // e nel lunedì a due, che ha il suo tetto
   const tt = servizi.tetto;
-  if (tt && tt.persone >= 2 && tt.giorni.includes(giornoIso(g.data)) && !g.caldo && !g.tutti && !g.evento && !g.lunediDue && !eFestivo(g.data)) {
+  if (tt && tt.persone >= 2 && tt.giorni.includes(giornoIso(g.data)) && !g.caldo && !g.tutti && !g.evento && !g.lunediDue && !out.allestimento && !eFestivo(g.data)) {
     out = { ...out, tettoPersone: tt.persone };
   }
   const pu = pulizieDelGiorno(g.data, servizi);
@@ -157,8 +192,9 @@ export function applicaServizi(g: GiornoPiano, servizi: ServiziNegozio | null | 
 }
 
 /** Testo breve per il piano: «Scarico 10:00-12:00 · 2 persone», «Pulizie 09:00-10:00». */
-export function testoServizi(g: Pick<GiornoPiano, 'scarico' | 'pulizie'>): string[] {
+export function testoServizi(g: Pick<GiornoPiano, 'scarico' | 'pulizie' | 'allestimento'>): string[] {
   const out: string[] = [];
+  if (g.allestimento) out.push(`Allestimento ${hhmm(g.allestimento.dalle)}-${hhmm(g.allestimento.alle)} · 1 persona in più`);
   if (g.pulizie) out.push(`Pulizie ${hhmm(g.pulizie.dalle)}-${hhmm(g.pulizie.alle)}`);
   if (g.scarico) out.push(`Scarico ${hhmm(g.scarico.dalle)}-${hhmm(g.scarico.alle)} · ${g.scarico.persone} ${g.scarico.persone === 1 ? 'persona' : 'persone'}`);
   return out;

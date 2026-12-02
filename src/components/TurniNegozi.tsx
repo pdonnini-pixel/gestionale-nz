@@ -28,6 +28,7 @@ import PianiMensili from './PianiMensili';
 import TrasferteNegozi from './TrasferteNegozi';
 import TrafficoModa from './TrafficoModa';
 import EventiDelNegozio from './EventiDelNegozio';
+import CaricaCircolareVillage from './CaricaCircolareVillage';
 import QuandoLavoraNegozio from './QuandoLavoraNegozio';
 import ServiziNegozi from './ServiziNegozi';
 import Blocco from './ui/Blocco';
@@ -350,6 +351,8 @@ export default function TurniNegozi({ companyId, soloNegozi }: Props) {
       )}
       {scelto && sotto === 'calendario' && (
         <Blocco colore="viola" n={2} titolo="Eventi e giorni speciali" sotto={`di ${nomeNegozio(scelto)}`}>
+          <CaricaCircolareVillage key={scelto.id} companyId={companyId} outletId={scelto.id} nomeNegozio={nomeNegozio(scelto)}
+            negozi={negozi.map((n) => ({ id: n.id, nome: nomeNegozio(n) }))} puoScrivere={puoScrivere} onCaricata={() => setVersione((v) => v + 1)} />
           <EventiDelNegozio key={`${scelto.id}-${versione}`} companyId={companyId} outletId={scelto.id} nomeNegozio={nomeNegozio(scelto)}
             negozi={negozi.map((n) => ({ id: n.id, nome: nomeNegozio(n) }))} puoScrivere={puoScrivere} puoFabbisogno={puoFabbisogno} onSalvato={() => setVersione((v) => v + 1)} />
         </Blocco>
