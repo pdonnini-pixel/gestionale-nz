@@ -8,6 +8,7 @@
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type MutableRefObject, type ReactNode } from 'react';
 import { Save } from 'lucide-react';
+import { useToast } from '../Toast';
 
 export type VoceSalva = {
   /** cosa c'e' da salvare, in parole: «orario del negozio», «Giulia Rinaldi» */
@@ -18,14 +19,13 @@ export type VoceSalva = {
   bloccato?: string | null;
   /** il blocco ha gia' la sua domanda «modifiche non salvate» quando si cambia pagina */
   guardiaPropria?: boolean;
-  /** da confermare ma non urgente (una proposta mai salvata): cambiando pagina non si chiede niente */
-  facoltativa?: boolean;
 };
 
 export type ApiBarraSalva = {
   registra: (id: string, voce: VoceSalva | null) => void;
-  /** salva tutto quello che e' in sospeso; true se tutto e' andato */
-  salvaTutto: () => Promise<boolean>;
+  /** salva tutto quello che e' in sospeso; true se tutto e' andato. Con `senzaGuardiaPropria` salta i
+   *  blocchi che hanno appena risposto alla loro domanda (salvati o scartati: non si riscrivono) */
+  salvaTutto: (o?: { senzaGuardiaPropria?: boolean }) => Promise<boolean>;
   /** le voci in sospeso adesso (per la guardia di chi cambia pagina) */
   voci: () => VoceSalva[];
 };
@@ -40,13 +40,13 @@ export function BarraSalvaProvider({ children, dove, apiRef }: { children: React
   const registra = useCallback((id: string, voce: VoceSalva | null) => {
     const prima = mappa.current.get(id);
     if (voce) mappa.current.set(id, voce); else mappa.current.delete(id);
-    if (!!prima !== !!voce || (prima && voce && (prima.etichetta !== voce.etichetta || prima.bloccato !== voce.bloccato))) ridisegna((x) => x + 1);
+    if (!!prima !== !!voce || (prima && voce && (prima.etichetta !== voce.etichetta || prima.bloccato !== voce.bloccato || prima.guardiaPropria !== voce.guardiaPropria))) ridisegna((x) => x + 1);
   }, []);
   const voci = useCallback(() => [...mappa.current.values()], []);
-  const salvaTutto = useCallback(async () => {
+  const salvaTutto = useCallback(async (o?: { senzaGuardiaPropria?: boolean }) => {
     setSalvo(true);
     try {
-      for (const v of [...mappa.current.values()]) {
+      for (const v of [...mappa.current.values()].filter((x) => !(o?.senzaGuardiaPropria && x.guardiaPropria))) {
         if (v.bloccato) return false;
         const ok = await v.salva();
         if (ok === false) return false;
@@ -57,6 +57,24 @@ export function BarraSalvaProvider({ children, dove, apiRef }: { children: React
   }, []);
   const api = useMemo(() => ({ registra, salvaTutto, voci }), [registra, salvaTutto, voci]);
   if (apiRef) apiRef.current = api;
+  // chi lascia la pagina (menu laterale, altro link) con modifiche aperte se lo sente dire: prima spariva tutto
+  // in silenzio (revisore, 02/12/2026). Per chiusura della scheda o ricarica avvisa il browser.
+  const { toast } = useToast();
+  const toastRef = useRef(toast);
+  toastRef.current = toast;
+  const dovRef = useRef(dove);
+  dovRef.current = dove;
+  useEffect(() => {
+    const prima = (e: BeforeUnloadEvent) => { if (mappa.current.size) { e.preventDefault(); e.returnValue = ''; } };
+    window.addEventListener('beforeunload', prima);
+    return () => {
+      window.removeEventListener('beforeunload', prima);
+      if (mappa.current.size) {
+        const cosa = [...mappa.current.values()].map((v) => v.etichetta).join(', ');
+        toastRef.current({ type: 'error', duration: 15000, message: `${dovRef.current ? `${dovRef.current}: ` : ''}le modifiche a ${cosa} non sono state salvate.` });
+      }
+    };
+  }, []);
   const elenco = [...mappa.current.values()];
   const bloccata = elenco.find((v) => v.bloccato)?.bloccato;
 
@@ -88,11 +106,12 @@ export function useBarraSalva(id: string, voce: VoceSalva | null): { inBarra: bo
   const attiva = !!voce;
   const etichetta = voce?.etichetta;
   const bloccato = voce?.bloccato ?? null;
+  const guardiaPropria = !!voce?.guardiaPropria;
   useEffect(() => {
     if (!api) return;
     // la funzione di salvataggio passa dal ref: cosi' salva sempre lo stato di adesso
-    api.registra(id, attiva ? { etichetta: etichetta ?? '', bloccato, guardiaPropria: ultima.current?.guardiaPropria, facoltativa: ultima.current?.facoltativa, salva: () => ultima.current?.salva() ?? Promise.resolve(true) } : null);
-  }, [api, id, attiva, etichetta, bloccato]);
+    api.registra(id, attiva ? { etichetta: etichetta ?? '', bloccato, guardiaPropria, salva: () => ultima.current?.salva() ?? Promise.resolve(true) } : null);
+  }, [api, id, attiva, etichetta, bloccato, guardiaPropria]);
   useEffect(() => () => { api?.registra(id, null); }, [api, id]);
   return { inBarra: !!api };
 }

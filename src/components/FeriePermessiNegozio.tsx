@@ -126,8 +126,9 @@ export default function FeriePermessiNegozio({ companyId, outletId, nomeNegozio,
     return true;
   };
   // un solo «Salva» in fondo allo schermo (Patrizio, 02/12/2026); una proposta mai salvata resta da confermare
-  const { inBarra } = useBarraSalva(`ferie-${outletId}`, puoScrivere && disponibile && (cambiata || !salvata)
-    ? { etichetta: salvata ? 'chi approva ferie e permessi' : 'chi approva ferie e permessi (proposta da confermare)', salva, bloccato: bloccanti[0] ?? null, facoltativa: !cambiata }
+  // una proposta mai salvata e mai toccata non entra nella barra: si conferma dal suo avviso (revisore, 02/12/2026)
+  const { inBarra } = useBarraSalva(`ferie-${outletId}`, puoScrivere && disponibile && cambiata
+    ? { etichetta: 'chi approva ferie e permessi', salva, bloccato: bloccanti[0] ?? null }
     : null);
 
   if (disponibile === null) return <p className="text-sm text-slate-500">Carico…</p>;
@@ -170,7 +171,12 @@ export default function FeriePermessiNegozio({ companyId, outletId, nomeNegozio,
     <div className="space-y-4">
       {!salvata && (
         <p className="text-sm text-amber-900 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
-          Questa scheda non è ancora stata salvata per {nomeNegozio}: le richieste funzionano come sempre. Qui sotto c’è una proposta; vale solo dopo «Salva» (nella barra in fondo).
+          Questa scheda non è ancora stata salvata per {nomeNegozio}: le richieste funzionano come sempre. Qui sotto c’è una proposta; vale solo dopo averla confermata.
+          {inBarra && puoScrivere && !cambiata && (
+            <button type="button" onClick={() => void salva()} disabled={salvo || bloccanti.length > 0}
+              className="ml-2 inline-flex items-center gap-1 min-h-[32px] px-3 rounded-lg border border-amber-400 bg-white text-xs font-semibold hover:bg-amber-100 disabled:opacity-50">{salvo ? 'Salvo…' : 'Conferma la proposta'}</button>
+          )}
+          {inBarra && cambiata && ' Le tue modifiche si salvano con «Salva» in fondo allo schermo.'}
         </p>
       )}
       <div className="grid gap-5 lg:grid-cols-2">

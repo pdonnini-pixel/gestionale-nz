@@ -73,10 +73,11 @@ export default function TurniNegozi({ companyId, soloNegozi }: Props) {
   const seSiPuo = async (fai: () => void, verso?: SottoTurni) => {
     if (verso && SEZIONI_ORARI.includes(sotto as SezioneTurni) && SEZIONI_ORARI.includes(verso as SezioneTurni)) { fai(); return; }
     if (guardiaOrari.current && !(await guardiaOrari.current())) return;
-    const aperte = (barra.current?.voci() ?? []).filter((v) => !v.guardiaPropria && !v.facoltativa);
+    const aperte = (barra.current?.voci() ?? []).filter((v) => !v.guardiaPropria);
     if (aperte.length) {
       const ok = await conferma({ titolo: 'Modifiche non salvate', testo: <>Hai cambiato {aperte.map((v) => v.etichetta).join(', ')} senza salvare. Salvo prima di cambiare pagina?</>, ok: 'Salva e continua' });
-      if (!ok || !(await barra.current!.salvaTutto())) return;
+      // orari, fasce e regole hanno gia' avuto la loro domanda: salvati o scartati, qui non si riscrivono
+      if (!ok || !(await barra.current!.salvaTutto({ senzaGuardiaPropria: true }))) return;
     }
     fai();
   };
