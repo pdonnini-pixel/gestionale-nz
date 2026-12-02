@@ -61,6 +61,8 @@ export default function FeriePermessiNegozio({ companyId, outletId, nomeNegozio,
   const caldi = useRef(giorniCaldiTutti);
   caldi.current = giorniCaldiTutti;
   const toccata = useRef(false);
+  // lo stesso, come stato: decide se la scheda va nella barra «Salva» (una proposta mai toccata no)
+  const [toccataOra, setToccataOra] = useState(false);
 
   /** `tieniRegole`: ricarica elenco HR ed eventi senza toccare le regole che si stanno scrivendo. */
   const carica = useCallback(async (tieniRegole = false) => {
@@ -77,6 +79,7 @@ export default function FeriePermessiNegozio({ companyId, outletId, nomeNegozio,
       setRegole(lette);
       setImpronta(r.riga ? JSON.stringify(lette) : '');
       toccata.current = false;
+      setToccataOra(false);
     }
     setHr(h.utenti);
     setConRegoleEvento(ev.conRegole);
@@ -103,15 +106,20 @@ export default function FeriePermessiNegozio({ companyId, outletId, nomeNegozio,
   }, [giorniCaldiTutti, disponibile, salvata]);
 
   const cambiata = JSON.stringify(regole) !== impronta;
+  // da salvare: una scheda gia' salvata e cambiata, oppure una proposta mai salvata che qualcuno ha toccato
+  // (per una scheda mai salvata l'impronta e' vuota e «cambiata» e' sempre vera: revisore, 02/12/2026)
+  const daSalvare = salvata ? cambiata : toccataOra;
   const errori = erroriRegoleFerie(regole);
   const bloccanti = errori.filter((e) => e.includes('nessuno:'));
 
   const setChi = (k: keyof RegoleFerie['approva'], campo: keyof ChiApprova, v: boolean) => {
     toccata.current = true;
+    setToccataOra(true);
     setRegole((r) => ({ ...r, approva: { ...r.approva, [k]: { ...r.approva[k], [campo]: v } } }));
   };
   const setQuando = (k: keyof RegoleFerie['quando'], campo: keyof QuandoSiChiede, v: boolean) => {
     toccata.current = true;
+    setToccataOra(true);
     setRegole((r) => ({ ...r, quando: { ...r.quando, [k]: { ...r.quando[k], [campo]: v } } }));
   };
 
@@ -127,7 +135,7 @@ export default function FeriePermessiNegozio({ companyId, outletId, nomeNegozio,
   };
   // un solo «Salva» in fondo allo schermo (Patrizio, 02/12/2026); una proposta mai salvata resta da confermare
   // una proposta mai salvata e mai toccata non entra nella barra: si conferma dal suo avviso (revisore, 02/12/2026)
-  const { inBarra } = useBarraSalva(`ferie-${outletId}`, puoScrivere && disponibile && cambiata
+  const { inBarra } = useBarraSalva(`ferie-${outletId}`, puoScrivere && disponibile && daSalvare
     ? { etichetta: 'chi approva ferie e permessi', salva, bloccato: bloccanti[0] ?? null }
     : null);
 
@@ -172,11 +180,11 @@ export default function FeriePermessiNegozio({ companyId, outletId, nomeNegozio,
       {!salvata && (
         <p className="text-sm text-amber-900 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
           Questa scheda non è ancora stata salvata per {nomeNegozio}: le richieste funzionano come sempre. Qui sotto c’è una proposta; vale solo dopo averla confermata.
-          {inBarra && puoScrivere && !cambiata && (
+          {inBarra && puoScrivere && !daSalvare && (
             <button type="button" onClick={() => void salva()} disabled={salvo || bloccanti.length > 0}
               className="ml-2 inline-flex items-center gap-1 min-h-[32px] px-3 rounded-lg border border-amber-400 bg-white text-xs font-semibold hover:bg-amber-100 disabled:opacity-50">{salvo ? 'Salvo…' : 'Conferma la proposta'}</button>
           )}
-          {inBarra && cambiata && ' Le tue modifiche si salvano con «Salva» in fondo allo schermo.'}
+          {inBarra && daSalvare && ' Le tue modifiche si salvano con «Salva» in fondo allo schermo.'}
         </p>
       )}
       <div className="grid gap-5 lg:grid-cols-2">
