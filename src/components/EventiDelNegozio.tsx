@@ -181,7 +181,13 @@ export default function EventiDelNegozio({ companyId, outletId, nomeNegozio, neg
     const originale = bozza.id ? tutti.find((e) => e.id === bozza.id) : undefined;
     // Le fasce sono fabbisogno: chi non le decide non le cambia (restano quelle salvate).
     const fasce = puoFabbisogno ? r.fasce : originale?.regole?.fasce;
-    const regole: RegoleEvento | null = periodo ? { ...r, ...(fasce && fasce.length ? { fasce } : { fasce: undefined }), riposi_min: Math.max(RIPOSO_LEGALE, r.riposi_min ?? RIPOSO_LEGALE) } : null;
+    // Un giorno singolo che ha già ferie e permessi scritti (es. nato da una circolare dei village,
+    // migration 526) li tiene: risalvarlo dalla finestra non deve riaprire o bloccare le richieste.
+    const vg = !periodo && originale?.tipo === 'giorno' ? originale.regole : null;
+    const vociGiorno = vg && (typeof vg.ferie === 'boolean' || typeof vg.permessi === 'boolean')
+      ? { ferie: vg.ferie ?? !originale!.blocca_ferie, permessi: vg.permessi ?? !originale!.blocca_ferie }
+      : null;
+    const regole: RegoleEvento | null = periodo ? { ...r, ...(fasce && fasce.length ? { fasce } : { fasce: undefined }), riposi_min: Math.max(RIPOSO_LEGALE, r.riposi_min ?? RIPOSO_LEGALE) } : vociGiorno;
     if (regole && !regole.fasce) delete regole.fasce;
     // l'evento viene risalvato: il valore tenuto da parte dalla 407 non serve più
     if (regole) delete (regole as Record<string, unknown>).prima_407;
@@ -194,8 +200,8 @@ export default function EventiDelNegozio({ companyId, outletId, nomeNegozio, neg
       // Dalla 407 ferie e permessi si decidono separati (regole.ferie, regole.permessi) e
       // blocca_ferie resta vero solo quando sono spenti tutti e due. Dove la 407 non c'è
       // (prima dell'aggiornamento, e su Made) vale la regola di prima: basta una voce spenta.
-      blocca_ferie: periodo ? bloccaFerieEvento({ ferie: !!r.ferie, permessi: !!r.permessi }, c407) : true,
-      straordinari: periodo ? (r.straordinari ?? true) : true,
+      blocca_ferie: periodo ? bloccaFerieEvento({ ferie: !!r.ferie, permessi: !!r.permessi }, c407) : vociGiorno ? bloccaFerieEvento(vociGiorno, c407) : true,
+      straordinari: periodo ? (r.straordinari ?? true) : vociGiorno ? originale!.straordinari : true,
     };
     const { error } = bozza.id ? await db.from('outlet_events').update(riga).eq('id', bozza.id) : await db.from('outlet_events').insert([riga]);
     setSalvo(false);
