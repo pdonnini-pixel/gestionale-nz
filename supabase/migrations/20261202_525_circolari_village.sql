@@ -165,6 +165,10 @@ BEGIN
   END LOOP;
 END $$;
 
+-- I permessi di default del progetto danno tutto anche ad authenticated: si tolgono, così la
+-- scrittura passa solo dalla funzione di caricamento (la RLS lo bloccherebbe comunque).
+REVOKE INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER ON public.village_circolari, public.village_promozioni FROM authenticated;
+REVOKE INSERT, DELETE, TRUNCATE, REFERENCES, TRIGGER ON public.outlet_allestimenti FROM authenticated;
 GRANT SELECT ON public.village_circolari TO authenticated;
 GRANT SELECT ON public.village_promozioni TO authenticated;
 GRANT SELECT, UPDATE ON public.outlet_allestimenti TO authenticated;
