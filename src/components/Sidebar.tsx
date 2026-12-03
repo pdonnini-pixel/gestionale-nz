@@ -9,7 +9,7 @@ import { inizialiTenant } from '../lib/tenantBranding'
 import {
   LayoutDashboard, Store, FileText, Users, Settings, LogOut,
   ChevronDown, ChevronRight, Landmark, BarChart3, GitCompare, Target,
-  CalendarClock, UserCheck, PieChart, Sparkles, Activity, Sliders,
+  CalendarClock, UserCheck, Sparkles, Activity, Sliders,
   Upload, FolderArchive, TrendingUp, ChevronsUpDown, Building,
   Menu, X, ChevronsLeft, ChevronsRight,
   MessageSquare, Shield, RefreshCw, ClipboardList, Wallet, Receipt, Percent, Scale, DoorOpen,
@@ -116,7 +116,6 @@ function buildSections(labels: CompanyLabels): NavSection[] {
       label: 'AI & Analytics',
       items: [
         { to: '/ai-categorie', icon: Sparkles, label: 'AI Categorie', roles: ['super_advisor', 'cfo'] },
-        { to: '/margini', icon: PieChart, label: `Margini ${posPlural}`, roles: ['super_advisor', 'ceo', 'cfo'] },
         { to: '/produttivita', icon: Activity, label: 'Produttività', roles: ['super_advisor', 'ceo', 'coo'] },
         { to: '/scenario', icon: Sliders, label: 'Scenario Planning', roles: ['super_advisor', 'ceo'] },
       ],
@@ -174,7 +173,6 @@ export function buildBreadcrumbMap(
     '/liquidazione-iva': { section: 'Ciclo Passivo', page: 'Liquidazione IVA' },
     '/dipendenti': { section: 'Risorse', page: 'Dipendenti' },
     '/ai-categorie': { section: 'AI & Analytics', page: 'AI Categorie' },
-    '/margini': { section: 'AI & Analytics', page: `Margini ${posPlural}` },
     '/produttivita': { section: 'AI & Analytics', page: 'Produttività' },
     '/scenario': { section: 'AI & Analytics', page: 'Scenario Planning' },
     '/import-hub': { section: 'Sistema', page: 'Import Hub' },
@@ -266,7 +264,7 @@ export default function Sidebar({ mobileOpen, setMobileOpen, badges = {} }: Side
   const VIEWER_ROUTES = new Set<string>([
     '/', '/banche', '/cash-flow', '/fabbisogno', '/conto-economico', '/outlet',
     '/confronto-outlet', '/budget', '/fornitori', '/fatturazione',
-    '/scadenzario', '/margini', '/produttivita', '/scenario',
+    '/scadenzario', '/produttivita', '/scenario',
     '/dipendenti', '/ticket',
     // Consultazione pura: leggere il documento o il riepilogo, senza toccarlo.
     '/archivio', '/storico-distinte', '/liquidazione-iva', '/incassi-giornalieri',

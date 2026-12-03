@@ -327,7 +327,7 @@ export default function ScenarioPlanning() {
       <div className="p-4 sm:p-6 space-y-6 max-w-[1600px] mx-auto">
         <PageHeader
           title="Scenario Planning"
-          subtitle={`Simula variazioni di ricavi, costi e apertura nuovo ${labels.pointOfSaleLower} - Anno ${year}`}
+          subtitle={`Simula variazioni partendo dal PREVENTIVO ${year} (budget), non dal consuntivo`}
           actions={
             <>
               <div className="flex items-center gap-2">
@@ -380,7 +380,7 @@ export default function ScenarioPlanning() {
             {/* LEFT: Baseline Info + Sliders */}
             <div className="space-y-6">
               <div className="bg-white rounded-xl border border-slate-200 p-6 shadow-sm">
-                <h2 className="text-lg font-semibold text-slate-900 mb-4">Baseline {year}</h2>
+                <h2 className="text-lg font-semibold text-slate-900 mb-4">Punto di partenza: preventivo {year}</h2>
                 <div className="space-y-3">
                   <div className="flex justify-between">
                     <span className="text-slate-600">{labels.pointOfSalePlural} attivi</span>

@@ -552,7 +552,7 @@ export default function Produttivita() {
       <div className="p-4 sm:p-6 space-y-6 max-w-[1600px] mx-auto">
         <PageHeader
           title="Analisi Produttività"
-          subtitle={`Analytics sulla performance dei dipendenti per ${labels.pointOfSaleLower} - Anno ${year}`}
+          subtitle={`Ricavi del PREVENTIVO ${year} (budget), persone dai cedolini veri, per ${labels.pointOfSaleLower}: è una stima, non il risultato consuntivo`}
           actions={
             <div className="flex items-center gap-2">
               <label className="text-sm font-medium text-slate-700">Anno:</label>

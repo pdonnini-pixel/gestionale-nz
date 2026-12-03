@@ -24,6 +24,7 @@
 // - Solo Tailwind utility classes (no CSS custom).
 // ═══════════════════════════════════════════════════════════════════
 
+import { useConferma } from '../components/ui/Conferma'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useParams, useLocation } from 'react-router-dom'
 import {
@@ -359,6 +360,13 @@ function CreateTicketModal({ open, onClose, onCreated }: CreateTicketModalProps)
   // Il campo allegati non gli si mostra, così il ticket parte pulito invece di
   // dare l'avviso «allegati non caricati».
   const puoAllegare = profile?.role !== 'viewer'
+  // chiudendo con testo o allegati si chiede prima (revisione del 02/12/2026: X ed Esc li buttavano via)
+  const { conferma } = useConferma()
+  const chiudi = async () => {
+    if ((titolo.trim() || descrizione.trim() || files.length) && !submitting
+      && !(await conferma({ titolo: 'Chiudere la segnalazione?', testo: 'Hai scritto qualcosa o allegato file: chiudendo si perde tutto.', ok: 'Chiudi senza inviare', annulla: 'Resta qui', pericolo: true }))) return
+    onClose()
+  }
 
   useEffect(() => {
     if (!open) {
@@ -476,7 +484,7 @@ function CreateTicketModal({ open, onClose, onCreated }: CreateTicketModalProps)
   return (
     <Modal
       open={open}
-      onClose={onClose}
+      onClose={() => void chiudi()}
       bare
       ariaLabel="Nuova segnalazione"
       closeOnBackdrop={false}
@@ -489,7 +497,7 @@ function CreateTicketModal({ open, onClose, onCreated }: CreateTicketModalProps)
           <h3 className="text-lg font-semibold text-slate-900">Nuova segnalazione</h3>
           <button
             type="button"
-            onClick={onClose}
+            onClick={() => void chiudi()}
             className="p-1 text-slate-400 hover:text-slate-700 rounded-lg"
             aria-label="Chiudi"
           >
@@ -601,7 +609,7 @@ function CreateTicketModal({ open, onClose, onCreated }: CreateTicketModalProps)
         <div className="px-6 py-4 border-t border-slate-200 flex justify-end gap-2">
           <button
             type="button"
-            onClick={onClose}
+            onClick={() => void chiudi()}
             disabled={submitting}
             className="px-4 py-2 text-sm font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg disabled:opacity-50"
           >
@@ -1243,9 +1251,10 @@ function TicketDetail({ ticket, onBack, onUpdated, onDeleted }: TicketDetailProp
       for (const att of (ticket.allegati || [])) {
         let p = att.path ?? null
         if (!p && att.url) { const i = att.url.indexOf('/media/'); if (i >= 0) p = att.url.slice(i + 7) }
-        if (p) paths.push(p)
+        // solo i file nella cartella di questo ticket (revisori, 02/12/2026)
+        if (p && p.startsWith(`tickets/${ticket.id}/`)) paths.push(p)
       }
-      if (ticket.screenshot_url) { const i = ticket.screenshot_url.indexOf('/media/'); if (i >= 0) paths.push(ticket.screenshot_url.slice(i + 7)) }
+      if (ticket.screenshot_url) { const i = ticket.screenshot_url.indexOf('/media/'); if (i >= 0 && ticket.screenshot_url.slice(i + 7).startsWith(`tickets/${ticket.id}/`)) paths.push(ticket.screenshot_url.slice(i + 7)) }
       if (paths.length > 0) {
         const { error: rmErr } = await supabase.storage.from('media').remove(paths)
         // Best-effort: se la pulizia storage fallisce non blocco la cancellazione

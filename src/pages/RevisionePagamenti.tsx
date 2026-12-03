@@ -7,6 +7,7 @@
 // reviewed_by = chi ha proposto, applied_by/applied_at = chi ha applicato,
 // prev_* = valori precedenti per l'annullo. Vengono applicate SOLO le proposte
 // appena salvate (RPC per singolo id), mai quelle in sospeso di altri.
+import { useAvvisoModifiche } from '../hooks/useAvvisoModifiche'
 import { useState, useEffect, useMemo, useCallback } from 'react'
 import { Link } from 'react-router-dom'
 import PageHeader from '../components/PageHeader'
@@ -168,6 +169,8 @@ export default function RevisionePagamenti() {
   }
 
   const editedList = useMemo(() => suppliers.filter(isEdited), [suppliers, isEdited])
+  // uscendo con righe gialle non salvate si avvisa (revisione del 02/12/2026)
+  useAvvisoModifiche(editedList.length ? `${editedList.length} ${editedList.length === 1 ? 'fornitore modificato' : 'fornitori modificati'}` : null)
 
   // Fornitori la cui modalità è ancora da definire: sono quelli su cui le
   // scadenze vengono calcolate con la regola predefinita, non con un accordo.
@@ -290,7 +293,7 @@ export default function RevisionePagamenti() {
       </div>
 
       <p className="text-xs text-slate-500">
-        Modifica solo i fornitori sbagliati (la riga diventa gialla) e premi <b>Salva e applica</b>: le TUE correzioni vengono applicate subito ai fornitori, sotto la tua responsabilità. Ogni applicazione resta tracciata (chi ha proposto, chi ha applicato, quando) e salva il valore precedente, così è sempre annullabile.
+        Modifica solo i fornitori sbagliati (la riga diventa gialla) e premi <b>Salva e applica</b>: le TUE correzioni vengono applicate subito ai fornitori, sotto la tua responsabilità. Ogni applicazione resta tracciata (chi ha proposto, chi ha applicato, quando) e salva il valore precedente.
       </p>
 
       {/* Griglia */}
