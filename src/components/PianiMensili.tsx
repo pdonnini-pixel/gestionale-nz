@@ -227,7 +227,7 @@ export default function PianiMensili({ companyId, outletId, nomeNegozio, dati, p
   }, [companyId]);
   const [aperto, setAperto] = useState<string | null>(null);
   const [versione, setVersione] = useState(0);
-  // Il giro del piano scelto con la referente (03/12/2026, migration 530): null = nessun giro o 530 assente.
+  // Il giro del piano scelto con la referente (03/12/2026, migration 531): null = nessun giro o 531 assente.
   // undefined = non ancora letto (o lettura non riuscita): i turni restano fermi finché non si sa.
   const [giroPiano, setGiroPiano] = useState<{ giro: Giro; modifiche: ModificaGiro[] } | null | undefined>(undefined);
   const [turniPiano, setTurniPiano] = useState<TurnoDb[]>([]);
@@ -961,7 +961,7 @@ export default function PianiMensili({ companyId, outletId, nomeNegozio, dati, p
   const togli = async (p: Piano) => {
     setLavoro(p.id);
     try {
-      // prima di cancellare qualsiasi cosa: un piano nel giro con la referente non si toglie (migration 530)
+      // prima di cancellare qualsiasi cosa: un piano nel giro con la referente non si toglie (migration 531)
       const giro = await caricaGiroDelPiano(p.id);
       if (giro && ['alla_referente', 'all_azienda', 'da_pubblicare'].includes(giro.giro.stato)) {
         toast({ type: 'error', duration: 10000, message: `«${p.nome}» è nel giro con la referente: apri il piano e premi «Ritira il giro», poi toglilo.` });

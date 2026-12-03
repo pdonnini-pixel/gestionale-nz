@@ -1,8 +1,8 @@
-// Letture e scritture del giro del piano turni (migration 530). L'azienda passa da
+// Letture e scritture del giro del piano turni (migration 531). L'azienda passa da
 // turni_giro_invia / _ritira / _decidi; il telefono del negozio (account di cassa) passa solo da
 // turni_giro_negozio_*, che controllano negozio, referente o vice e PIN. Le tabelle si leggono
 // dall'API solo dall'azienda; nessuno ci scrive direttamente.
-// Dove la 530 non c'e' (Made, tenant senza migration) le letture restituiscono «non disponibile»
+// Dove la 531 non c'e' (Made, tenant senza migration) le letture restituiscono «non disponibile»
 // e la pagina resta com'era.
 
 import type { SupabaseClient } from '@supabase/supabase-js';
@@ -71,18 +71,18 @@ function messaggio(e: { message?: string } | null | undefined, ripiego: string):
   return m && !/^(JWT|permission denied|function .* does not exist)/i.test(m) ? m : ripiego;
 }
 
-const manca530 = (e: { code?: string; message?: string } | null) =>
+const manca531 = (e: { code?: string; message?: string } | null) =>
   !!e && (e.code === 'PGRST202' || e.code === '42P01' || e.code === '42883' || /does not exist|Could not find the function/i.test(e.message ?? ''));
 
 export class ErroreGiro extends Error {}
 
 // ── Azienda ─────────────────────────────────────────────────────────────
 
-/** Il giro piu' recente del piano (aperto prima), con le modifiche; null se non c'e' o la 530 manca. */
+/** Il giro piu' recente del piano (aperto prima), con le modifiche; null se non c'e' o la 531 manca. */
 export async function caricaGiroDelPiano(planId: string): Promise<{ giro: Giro; modifiche: ModificaGiro[] } | null> {
   const { data, error } = await db.from('shift_giri').select('*').eq('plan_id', planId).neq('stato', 'ritirato')
     .order('inviato_il', { ascending: false }).limit(5);
-  if (error) { if (manca530(error)) return null; throw new ErroreGiro(messaggio(error, 'Non riesco a leggere il giro del piano.')); }
+  if (error) { if (manca531(error)) return null; throw new ErroreGiro(messaggio(error, 'Non riesco a leggere il giro del piano.')); }
   const righe = (data ?? []) as Giro[];
   const giro = righe.find((g) => g.stato === 'alla_referente' || g.stato === 'all_azienda' || g.stato === 'da_pubblicare') ?? righe[0];
   if (!giro) return null;
@@ -97,10 +97,10 @@ export interface PinGuida {
   telefono: boolean;
 }
 
-/** Chi fra referente e vice ha il PIN attivo, e se il negozio ha l'account di cassa. Null se la 530 manca. */
+/** Chi fra referente e vice ha il PIN attivo, e se il negozio ha l'account di cassa. Null se la 531 manca. */
 export async function pinDellaGuida(outletId: string): Promise<PinGuida | null> {
   const { data, error } = await db.rpc('turni_giro_pin_guida', { p_outlet: outletId });
-  if (error) { if (manca530(error)) return null; throw new ErroreGiro(messaggio(error, 'Non riesco a leggere i PIN del negozio.')); }
+  if (error) { if (manca531(error)) return null; throw new ErroreGiro(messaggio(error, 'Non riesco a leggere i PIN del negozio.')); }
   return data as PinGuida;
 }
 
@@ -125,7 +125,7 @@ export async function decidiGiro(giroId: string, decisioni: { id: string; decisi
 
 export async function datiNegozio(): Promise<NegozioGiro[] | null> {
   const { data, error } = await db.rpc('turni_giro_negozio_dati');
-  if (error) { if (manca530(error)) return null; throw new ErroreGiro(messaggio(error, 'Non riesco a leggere i turni del negozio.')); }
+  if (error) { if (manca531(error)) return null; throw new ErroreGiro(messaggio(error, 'Non riesco a leggere i turni del negozio.')); }
   return (data ?? []) as NegozioGiro[];
 }
 

@@ -1,5 +1,5 @@
 // Il giro del piano turni fra l'azienda e la referente del negozio (Patrizio, 03/12/2026,
-// migration 530). L'azienda manda il piano scelto del mese; la referente lo cambia su una
+// migration 531). L'azienda manda il piano scelto del mese; la referente lo cambia su una
 // copia dal telefono del negozio, con il suo PIN, e lo rinvia vedendo le regole non
 // rispettate; l'azienda approva o rifiuta ogni modifica; la referente pubblica.
 //

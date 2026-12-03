@@ -1,7 +1,7 @@
 // Edge Function: turni-giro-mail
 //
 // La mail che accompagna ogni passaggio del giro del piano turni (Patrizio, 03/12/2026,
-// migration 530). Il giro vale anche senza mail: se la mail non e' configurata la funzione
+// migration 531). Il giro vale anche senza mail: se la mail non e' configurata la funzione
 // risponde mail = "skipped" e nessuno perde niente.
 //
 //   inviato    l'azienda ha mandato il piano      → al negozio (account di cassa e mail del negozio)

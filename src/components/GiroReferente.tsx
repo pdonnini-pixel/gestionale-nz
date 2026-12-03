@@ -1,4 +1,4 @@
-// Il giro del piano con la referente, lato azienda (Patrizio, 03/12/2026, migration 530).
+// Il giro del piano con la referente, lato azienda (Patrizio, 03/12/2026, migration 531).
 // Sta nel piano del mese scelto: chi e' nell'elenco HR lo manda al negozio, vede quando torna,
 // approva o rifiuta ogni modifica e lo rimanda alla referente, che lo pubblica.
 // Mentre il piano e' dalla referente o in attesa di decisione i turni del piano non si
@@ -55,7 +55,7 @@ export default function GiroReferente(props: {
     return avvisiDelGiro(giro.contesto, conModifiche(giro.turni_azienda ?? [], approvate))
   }, [giro, props.modifiche, decisioni])
 
-  // La 530 non c'e' su questo gestionale: niente giro.
+  // La 531 non c'e' su questo gestionale: niente giro.
   if (pin === null && !giro) return null
   if (pin === undefined && !giro) return null
 

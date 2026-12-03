@@ -1,5 +1,5 @@
 -- =====================================================================
--- Migrazione 530 — Il giro del piano turni fra l'azienda e la referente
+-- Migrazione 531 — Il giro del piano turni fra l'azienda e la referente
 -- =====================================================================
 -- Richiesta di Patrizio del 03/12/2026 (anteprime approvate lo stesso giorno,
 -- «vai, parti con il codice»):
@@ -184,6 +184,9 @@ DROP POLICY IF EXISTS shift_giro_registro_leggi ON public.shift_giro_registro;
 CREATE POLICY shift_giro_registro_leggi ON public.shift_giro_registro FOR SELECT TO authenticated
   USING (company_id = (SELECT public.get_my_company_id()) AND (SELECT public.organico_puo_scrivere()));
 
+-- lo schema da' tutto ad authenticated e anon per default: qui si legge soltanto, si scrive dalle funzioni
+REVOKE INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER ON public.shift_giri, public.shift_giro_modifiche, public.shift_giro_registro FROM authenticated, anon;
+REVOKE ALL ON public.shift_giri, public.shift_giro_modifiche, public.shift_giro_registro FROM anon;
 GRANT SELECT ON public.shift_giri, public.shift_giro_modifiche, public.shift_giro_registro TO authenticated;
 GRANT SELECT, INSERT, UPDATE, DELETE ON public.shift_giri, public.shift_giro_modifiche, public.shift_giro_registro TO service_role;
 

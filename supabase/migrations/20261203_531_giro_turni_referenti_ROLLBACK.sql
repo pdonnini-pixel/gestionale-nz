@@ -1,4 +1,4 @@
--- Rollback della 530 (giro del piano turni fra azienda e referente).
+-- Rollback della 531 (giro del piano turni fra azienda e referente).
 -- ATTENZIONE: togliere le tabelle cancella i giri e il loro registro. Prima di
 -- eseguirlo salvare i dati (SELECT * da shift_giri, shift_giro_modifiche,
 -- shift_giro_registro) e avere la conferma di Patrizio. I turni veri (shifts)

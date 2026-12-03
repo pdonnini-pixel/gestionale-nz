@@ -1,5 +1,5 @@
 // Turni del negozio: la pagina del telefono del negozio (account di cassa) per il giro del
-// piano turni (Patrizio, 03/12/2026, migration 530).
+// piano turni (Patrizio, 03/12/2026, migration 531).
 //
 //   1. L'azienda manda il piano del mese: qui compare con i turni, settimana per settimana.
 //   2. La referente o la vice sceglie il suo nome e mette il suo PIN personale: da quel momento
