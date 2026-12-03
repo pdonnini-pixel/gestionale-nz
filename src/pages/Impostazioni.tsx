@@ -1201,7 +1201,7 @@ function CostSection({ showToast, companyId: COMPANY_ID }: SectionProps) {
       if (error) throw error
       setCosts(data || [])
     } catch (err) {
-      showToast?.('Errore caricamento voci di costo', 'error')
+      showToast?.('Errore caricamento voci del conto economico', 'error')
     } finally {
       setLoading(false)
     }
@@ -1284,7 +1284,7 @@ function CostSection({ showToast, companyId: COMPANY_ID }: SectionProps) {
       resetForm()
       showToast?.(editingId ? 'Voce aggiornata' : 'Voce creata')
     } catch (err) {
-      showToast?.('Errore salvataggio voce di costo', 'error')
+      showToast?.('Errore salvataggio voce del conto economico', 'error')
     } finally {
       setSaving(false)
     }
@@ -1342,7 +1342,7 @@ function CostSection({ showToast, companyId: COMPANY_ID }: SectionProps) {
       setConfirmDelete(null)
       showToast?.('Voce eliminata')
     } catch (err) {
-      showToast?.('Errore eliminazione voce di costo', 'error')
+      showToast?.('Errore eliminazione voce del conto economico', 'error')
     }
   }
 
@@ -1447,7 +1447,7 @@ function CostSection({ showToast, companyId: COMPANY_ID }: SectionProps) {
       {/* Form */}
       {showForm && (
         <div className="bg-emerald-50/50 border border-emerald-200 rounded-xl p-5 space-y-4">
-          <h4 className="text-sm font-semibold text-slate-800">{editingId ? 'Modifica voce di costo' : 'Nuova voce di costo'}</h4>
+          <h4 className="text-sm font-semibold text-slate-800">{editingId ? 'Modifica voce del conto economico' : 'Nuova voce del conto economico'}</h4>
           <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
             <div>
               <label className="block text-xs font-medium text-slate-600 mb-1">Codice *</label>
@@ -1765,7 +1765,7 @@ function CentriDiCostoSection({ showToast, companyId: COMPANY_ID }: SectionProps
       if (nBudget > 0 || nDefault > 0 || nUsers > 0) {
         const parts: string[] = []
         if (nBudget > 0) parts.push(`${nBudget} righe di budget`)
-        if (nDefault > 0) parts.push(`${nDefault} voci di costo`)
+        if (nDefault > 0) parts.push(`${nDefault} voci del conto economico`)
         if (nUsers > 0) parts.push(`${nUsers} utenti`)
         showToast?.(`Impossibile eliminare: il centro è collegato a ${parts.join(', ')}. Rimuovi prima i collegamenti.`, 'error')
         setConfirmDelete(null)
@@ -2498,7 +2498,6 @@ function ReportSection({ showToast, companyId: COMPANY_ID }: SectionProps) {
 }
 
 export default function Impostazioni() {
-  const labels = useCompanyLabels()
   const { profile, loading: authLoading } = useAuth()
   const COMPANY_ID = profile?.company_id
   // Fail-safe: in assenza di un ruolo caricato NON si assume super_advisor (era un
@@ -2516,7 +2515,7 @@ export default function Impostazioni() {
   const sections = [
     { id: 'company', icon: Building2, title: 'Dati azienda', subtitle: 'Visura e compagine societaria', component: CompanySection },
     { id: 'users', icon: Users, title: 'Utenti', subtitle: 'Gestione utenti, ruoli e accessi', component: UserSection },
-    { id: 'costs', icon: Tag, title: 'Voci di costo', subtitle: `Piano dei conti con il preventivo dell'anno diviso per centro di costo (${labels.pointOfSaleLower})`, component: CostSection },
+    { id: 'costs', icon: Tag, title: 'Voci del conto economico', subtitle: 'Il piano dei conti: serve a budget, conto economico e bilancio. Come si paga un tipo di spesa si decide nelle categorie di spesa dei fornitori (Scadenzario).', component: CostSection },
     { id: 'centri', icon: Shield, title: 'Centri di costo', subtitle: 'Punti vendita, sede, magazzino — entità di allocazione', component: CentriDiCostoSection },
     { id: 'sdi', icon: FileText, title: 'Fatturazione SDI', subtitle: 'Accreditamento, certificati e configurazione Sistema di Interscambio', component: SdiSection },
     { id: 'report', icon: Mail, title: 'Report incassi serale', subtitle: 'Mail automatica ogni sera con le chiusure di cassa di tutti i punti vendita', component: ReportSection },

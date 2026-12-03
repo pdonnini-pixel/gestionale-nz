@@ -19,6 +19,8 @@ import {
 } from 'lucide-react';
 import { supabase } from '../lib/supabase';
 import { useToast } from './Toast';
+import { useAuth } from '../hooks/useAuth';
+import { aggiungiHr, caricaHr, togliHr } from '../lib/regoleNuoveDb';
 import {
   ETICHETTE_VOCE_BREVI, formattaOre, formattaData, formattaDataLunga,
   totaliPerVoce, type VoceFerie, type GiornoRichiesto,
@@ -96,6 +98,10 @@ const periodo = (giorni: { data: string }[]): string => {
 
 export default function ApprovazioniFerie({ companyId, userId }: Props) {
   const { toast } = useToast();
+  const { profile } = useAuth();
+  // Chi decide ferie e permessi lo sceglie solo il Super Advisor (CLAUDE.md, punto 11)
+  const superAdvisor = String(profile?.role ?? '') === 'super_advisor';
+  const [hr, setHr] = useState<string[]>([]);
 
   const [richieste, setRichieste] = useState<Richiesta[]>([]);
   const [referenti, setReferenti] = useState<Referente[]>([]);
@@ -180,6 +186,7 @@ export default function ApprovazioniFerie({ companyId, userId }: Props) {
       }));
 
       setReferenti((appr.data as Referente[]) ?? []);
+      setHr((await caricaHr(companyId)).utenti);
       // Nella scelta del referente solo chi può decidere le ferie: niente account
       // del telefono di negozio (operatore_cassa), niente dipendenti dell'app,
       // niente account di prova (indirizzi .local: dipendente demo, utente della CI).
@@ -293,13 +300,54 @@ export default function ApprovazioniFerie({ companyId, userId }: Props) {
     }
   }
 
+  // Un solo elenco di chi decide (Patrizio, 03/12/2026, priorità 3 della revisione delle pagine). Prima
+  // c'erano «Chi approva le ferie» qui (leave_approvers) e «Chi è HR» in Turni → Ferie del negozio
+  // (leave_hr): appena l'elenco HR aveva qualcuno decideva solo chi era lì, e Denise, che era solo nel
+  // primo, riceveva le mail ma non poteva decidere. Ora una riga per persona: «Decide» è l'elenco HR,
+  // «Riceve la mail» sono i referenti attivi. Lo cambia solo il Super Advisor.
+  const RUOLI_SENZA_DECISIONE = ['dipendente', 'operatore_cassa', 'responsabile'];
+  type RigaChi = { chiave: string; nome: string; email: string | null; userId: string | null; ruolo: string; decide: boolean; mail: Referente | null };
+  const righeChi: RigaChi[] = useMemo(() => {
+    const out: RigaChi[] = [];
+    const visti = new Set<string>();
+    for (const r of referenti) {
+      const u = r.user_id ? utenti.find((x) => x.id === r.user_id) : undefined;
+      if (r.user_id) { if (visti.has(r.user_id)) continue; visti.add(r.user_id); }
+      out.push({ chiave: r.user_id ?? `m:${r.id}`, nome: u?.nome ?? r.nome, email: r.email, userId: r.user_id, ruolo: u?.ruolo ?? '', decide: !!r.user_id && hr.includes(r.user_id), mail: r });
+    }
+    for (const id of hr) {
+      if (visti.has(id)) continue;
+      const u = utenti.find((x) => x.id === id);
+      out.push({ chiave: id, nome: u?.nome ?? 'Utente non più attivo', email: u?.email ?? null, userId: id, ruolo: u?.ruolo ?? '', decide: true, mail: null });
+    }
+    return out.sort((a, b) => a.nome.localeCompare(b.nome, 'it'));
+  }, [referenti, utenti, hr]);
+  const puoDecidere = (r: { userId: string | null; ruolo: string }) => !!r.userId && !RUOLI_SENZA_DECISIONE.includes(r.ruolo);
+
+  async function cambiaDecide(r: RigaChi) {
+    if (!companyId || !r.userId) return;
+    const err = r.decide ? await togliHr(companyId, r.userId) : await aggiungiHr(companyId, r.userId);
+    if (err) { toast({ type: 'error', message: err.includes('row-level security') ? 'Chi decide lo sceglie solo il Super Advisor.' : err }); return; }
+    toast({ type: 'success', message: r.decide ? `${r.nome} non decide più ferie e permessi.` : `${r.nome} decide ferie e permessi.` });
+    await carica();
+  }
+
+  async function cambiaMail(r: RigaChi) {
+    if (!companyId) return;
+    const { error } = r.mail
+      ? await supabase.from('leave_approvers').update({ attivo: !r.mail.attivo }).eq('id', r.mail.id)
+      : await supabase.from('leave_approvers').insert({ company_id: companyId, user_id: r.userId, email: r.email, nome: r.nome, outlet_code: null, created_by: userId ?? null });
+    if (error) { toast({ type: 'error', message: error.message }); return; }
+    const ora = r.mail ? !r.mail.attivo : true;
+    toast({ type: 'success', message: ora ? `${r.nome} riceve le mail delle richieste.` : `${r.nome} non riceve più le mail.` });
+    await carica();
+  }
+
   async function aggiungiReferente() {
     if (!companyId) return;
+    const u = nuovoTipo === 'utente' ? utenti.find((x) => x.id === nuovoUtente) : undefined;
     const riga = nuovoTipo === 'utente'
-      ? (() => {
-          const u = utenti.find((x) => x.id === nuovoUtente);
-          return u ? { user_id: u.id, email: u.email, nome: u.nome } : null;
-        })()
+      ? (u ? { user_id: u.id, email: u.email, nome: u.nome } : null)
       : (nuovoNome.trim() && nuovaEmail.trim()
           ? { user_id: null, email: nuovaEmail.trim(), nome: nuovoNome.trim() }
           : null);
@@ -309,25 +357,22 @@ export default function ApprovazioniFerie({ companyId, userId }: Props) {
       return;
     }
 
-    const { error } = await supabase.from('leave_approvers').insert({
-      company_id: companyId,
-      ...riga,
-      outlet_code: nuovoOutlet || null,
-      created_by: userId ?? null,
-    });
+    // una persona del gestionale entra con «decide» e «riceve la mail»; un indirizzo solo con la mail
+    if (u && puoDecidere({ userId: u.id, ruolo: u.ruolo }) && !hr.includes(u.id)) {
+      const err = await aggiungiHr(companyId, u.id);
+      if (err) { toast({ type: 'error', message: err.includes('row-level security') ? 'Chi decide lo sceglie solo il Super Advisor.' : err }); return; }
+    }
+    const gia = u ? referenti.find((r) => r.user_id === u.id) : undefined;
+    const { error } = gia
+      ? (gia.attivo ? { error: null } : await supabase.from('leave_approvers').update({ attivo: true }).eq('id', gia.id))
+      : await supabase.from('leave_approvers').insert({ company_id: companyId, ...riga, outlet_code: nuovoOutlet || null, created_by: userId ?? null });
     if (error) {
-      toast({ type: 'error', message: error.message.includes('duplicate') ? 'Questa persona è già fra i referenti.' : error.message });
+      toast({ type: 'error', message: error.message.includes('duplicate') ? 'Questa persona è già nell’elenco.' : error.message });
+      await carica();
       return;
     }
-    toast({ type: 'success', message: `${riga.nome} è fra i referenti.` });
+    toast({ type: 'success', message: `${riga.nome} è nell’elenco.` });
     setNuovoUtente(''); setNuovoNome(''); setNuovaEmail(''); setNuovoOutlet('');
-    await carica();
-  }
-
-  async function togliReferente(r: Referente) {
-    const { error } = await supabase.from('leave_approvers').update({ attivo: !r.attivo }).eq('id', r.id);
-    if (error) { toast({ type: 'error', message: error.message }); return; }
-    toast({ type: 'success', message: r.attivo ? `${r.nome} non è più referente.` : `${r.nome} è di nuovo referente.` });
     await carica();
   }
 
@@ -576,43 +621,68 @@ export default function ApprovazioniFerie({ companyId, userId }: Props) {
         </div>
       )}
 
-      {/* Referenti */}
+      {/* Chi decide: un solo elenco */}
       <div className="bg-white rounded-xl border border-slate-200 p-4 sm:p-5">
         <div className="flex items-start gap-3">
           <ShieldCheck className="text-slate-400 shrink-0 mt-0.5" size={20} />
           <div className="min-w-0 flex-1">
-            <h4 className="font-medium text-slate-800">Chi approva le ferie</h4>
+            <h4 className="font-medium text-slate-800">Chi decide ferie e permessi</h4>
             <p className="text-sm text-slate-600 mt-1">
-              Chi è in questo elenco può decidere sulle richieste, qualunque sia il suo ruolo nel gestionale.
-              Si può aggiungere anche qualcuno che non ha un accesso: in quel caso riceve soltanto l'avviso
-              per mail. Chi gestisce il personale (super advisor, contabile, direzione operativa) decide comunque.
+              Un solo elenco per tutta l’azienda. «Decide» vuol dire che può approvare e respingere le richieste
+              di tutti i negozi, qualunque sia il suo profilo; «Riceve la mail» che gli arriva l’avviso di ogni
+              richiesta. Si può aggiungere anche solo un indirizzo, che riceve la mail ma non decide. Il Super
+              Advisor decide sempre; in ogni negozio, in Turni → Ferie del negozio, si sceglie se approva la
+              responsabile, l’HR di questo elenco o una delle due. {superAdvisor ? '' : 'L’elenco lo cambia solo il Super Advisor.'}
             </p>
 
-            <div className="mt-3 space-y-1.5">
-              {referenti.length === 0 && (
-                <p className="text-sm text-slate-500">
-                  Ancora nessun referente: per ora decidono solo i ruoli che gestiscono il personale.
-                </p>
-              )}
-              {referenti.map((r) => (
-                <div key={r.id} className={`flex flex-wrap items-center gap-2 text-sm rounded-lg border px-3 py-2 ${r.attivo ? 'border-slate-200' : 'border-slate-100 bg-slate-50 text-slate-400'}`}>
-                  <span className="font-medium">{r.nome}</span>
-                  {r.user_id
-                    ? <span className="text-xs text-emerald-700 bg-emerald-50 rounded px-1.5 py-0.5">decide nel gestionale</span>
-                    : <span className="text-xs text-slate-500 bg-slate-100 rounded px-1.5 py-0.5 inline-flex items-center gap-1"><Mail size={11} /> solo avviso</span>}
-                  {r.email && <span className="text-xs text-slate-500">{r.email}</span>}
-                  <span className="text-xs text-slate-400">{r.outlet_code || 'tutti i punti vendita'}</span>
-                  <button
-                    type="button"
-                    onClick={() => void togliReferente(r)}
-                    className="ml-auto text-xs text-slate-500 hover:text-rose-600 inline-flex items-center gap-1"
-                  >
-                    <Trash2 size={13} /> {r.attivo ? 'Togli' : 'Rimetti'}
-                  </button>
-                </div>
-              ))}
+            <div className="mt-3 overflow-x-auto">
+              <table className="w-full text-sm">
+                <thead>
+                  <tr className="text-left text-[11px] uppercase tracking-wide text-slate-500 border-b border-slate-200">
+                    <th className="py-1.5 pr-2 font-semibold">Persona</th>
+                    <th className="py-1.5 px-2 font-semibold">Decide</th>
+                    <th className="py-1.5 pl-2 font-semibold">Riceve la mail</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {righeChi.length === 0 && (
+                    <tr><td colSpan={3} className="py-2 text-slate-500">Nessuno in elenco: decide il Super Advisor.</td></tr>
+                  )}
+                  {righeChi.map((r) => {
+                    const mailAttiva = !!r.mail?.attivo;
+                    return (
+                      <tr key={r.chiave} className="border-b border-slate-100">
+                        <td className="py-2 pr-2">
+                          <span className="font-medium text-slate-800">{r.nome}</span>
+                          {r.email && <span className="block text-xs text-slate-500">{r.email}</span>}
+                          {r.mail?.outlet_code && <span className="block text-xs text-slate-400">mail solo per {r.mail.outlet_code}</span>}
+                        </td>
+                        <td className="py-2 px-2">
+                          {r.ruolo === 'super_advisor'
+                            ? <span className="text-xs text-emerald-700 bg-emerald-50 rounded px-1.5 py-0.5">sempre</span>
+                            : !puoDecidere(r)
+                              ? <span className="text-xs text-slate-500 bg-slate-100 rounded px-1.5 py-0.5 inline-flex items-center gap-1">{r.userId ? 'non con questo profilo' : <><Mail size={11} /> solo indirizzo</>}</span>
+                              : <button type="button" disabled={!superAdvisor} onClick={() => void cambiaDecide(r)}
+                                  aria-label={`${r.nome}: decide ferie e permessi`}
+                                  className={`text-xs font-semibold rounded-full px-2.5 py-1 border ${r.decide ? 'bg-emerald-50 border-emerald-300 text-emerald-800' : 'bg-white border-slate-300 text-slate-500'} disabled:cursor-default`}>
+                                  {r.decide ? 'sì' : 'no'}
+                                </button>}
+                        </td>
+                        <td className="py-2 pl-2">
+                          <button type="button" disabled={!superAdvisor || (!r.email && !r.mail)} onClick={() => void cambiaMail(r)}
+                            aria-label={`${r.nome}: riceve la mail`}
+                            className={`text-xs font-semibold rounded-full px-2.5 py-1 border ${mailAttiva ? 'bg-emerald-50 border-emerald-300 text-emerald-800' : 'bg-white border-slate-300 text-slate-500'} disabled:cursor-default`}>
+                            {mailAttiva ? 'sì' : 'no'}
+                          </button>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
             </div>
 
+            {superAdvisor && (
             <div className="mt-4 border-t border-slate-100 pt-3 space-y-2">
               <div className="flex items-center gap-1 rounded-lg border border-slate-200 p-0.5 w-fit">
                 {([['utente', 'Una persona del gestionale'], ['email', 'Solo un indirizzo']] as const).map(([k, label]) => (
@@ -665,7 +735,7 @@ export default function ApprovazioniFerie({ companyId, userId }: Props) {
                 )}
 
                 <label className="text-sm">
-                  <span className="text-slate-600">Punto vendita</span>
+                  <span className="text-slate-600">Mail per</span>
                   <select
                     value={nuovoOutlet}
                     onChange={(e) => setNuovoOutlet(e.target.value)}
@@ -685,6 +755,7 @@ export default function ApprovazioniFerie({ companyId, userId }: Props) {
                 </button>
               </div>
             </div>
+            )}
           </div>
         </div>
       </div>

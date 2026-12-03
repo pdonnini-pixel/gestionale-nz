@@ -246,8 +246,10 @@ function AppRoutes() {
           <Route path="impostazioni" element={<Impostazioni />} />
           <Route path="report-sincronizzazioni" element={<ReportSincronizzazioni />} />
           <Route path="profilo" element={<Profilo />} />
-          <Route path="ticket" element={<Ticket />} />
-          <Route path="ticket/admin" element={<TicketAdmin />} />
+          {/* /ticket: per il super_advisor con gli strumenti in più (TicketAdmin);
+              /ticket/admin resta solo come indirizzo vecchio e porta a /ticket. */}
+          <Route path="ticket" element={<TicketAdmin />} />
+          <Route path="ticket/admin" element={<Navigate to="/ticket" replace />} />
           <Route path="ticket/:ticketId" element={<Ticket />} />
         </Route>
         <Route path="*" element={<Navigate to="/" replace />} />

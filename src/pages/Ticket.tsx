@@ -344,7 +344,8 @@ interface CreateTicketModalProps {
   onCreated: (t: Ticket) => void
 }
 
-function CreateTicketModal({ open, onClose, onCreated }: CreateTicketModalProps) {
+// Esportata per riuso nella vista del super_advisor (TicketAdmin.tsx).
+export function CreateTicketModal({ open, onClose, onCreated }: CreateTicketModalProps) {
   const { toast } = useToast()
   const { profile, session } = useAuth()
   const labels = useCompanyLabels()
@@ -667,19 +668,24 @@ interface TicketListProps {
   onOpenDetail: (id: string) => void
   onCreate: () => void
   initialStato?: TicketStato | 'tutti'
-  /** Modalita' admin: mostra checkbox per selezione + barra bulk actions. */
+  /** Modalita' admin (super_advisor): mostra in cima alla lista il pulsante
+   *  «Seleziona più segnalazioni» e gli strumenti in più. Le caselle di
+   *  selezione e la barra delle azioni in blocco compaiono solo dopo aver
+   *  attivato la selezione. */
   adminMode?: boolean
   /** Render della barra bulk visibile sopra la tabella quando ci sono selezionati.
    *  Riceve gli id selezionati e una funzione per pulire la selezione. */
   renderAdminBulkBar?: (selectedIds: string[], clear: () => void) => React.ReactNode
-  /** Render extra in header destra (es. bottone esporta CSV). */
+  /** Strumenti admin accanto a «Seleziona più segnalazioni» (Importa, Esporta, Tempi di risposta). */
   renderAdminHeaderExtras?: () => React.ReactNode
+  /** Riquadro admin aperto sotto gli strumenti (es. tempi di risposta). */
+  adminPanel?: React.ReactNode
 }
 
 // Esportata per riuso in TicketAdmin (stessa vista, layout uniforme).
 export function TicketList({
   tickets, loading, onRefresh, onOpenDetail, onCreate, initialStato,
-  adminMode = false, renderAdminBulkBar, renderAdminHeaderExtras,
+  adminMode = false, renderAdminBulkBar, renderAdminHeaderExtras, adminPanel,
 }: TicketListProps) {
   const labels = useCompanyLabels()
   // Default: 'da_lavorare' = aperti + in_corso (no chiusi/risolti).
@@ -689,6 +695,9 @@ export function TicketList({
   const [filtroTipo, setFiltroTipo] = useState<TicketTipo | 'tutti'>('tutti')
   const [filtroModulo, setFiltroModulo] = useState<string>('tutti')
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set())
+  // Selezione multipla: spenta finché il super_advisor non la chiede.
+  const [selezioneAttiva, setSelezioneAttiva] = useState(false)
+  const conSelezione = adminMode && selezioneAttiva
 
   // Reagisce a navigation con state.initialStato (es. da banner "ticket risolti")
   useEffect(() => {
@@ -750,6 +759,10 @@ export function TicketList({
     })
   }
   const clearSelection = () => setSelectedIds(new Set())
+  const toggleSelezione = () => {
+    setSelezioneAttiva(prev => !prev)
+    setSelectedIds(new Set())
+  }
 
   return (
     <div className="space-y-5">
@@ -763,7 +776,6 @@ export function TicketList({
           <AutoFixCountdown />
         </div>
         <div className="flex items-center gap-2">
-          {renderAdminHeaderExtras?.()}
           <button
             type="button"
             onClick={onRefresh}
@@ -782,6 +794,29 @@ export function TicketList({
           </button>
         </div>
       </div>
+
+      {/* Strumenti del super_advisor, in cima alla lista */}
+      {adminMode && (
+        <div className="space-y-3">
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={toggleSelezione}
+              aria-pressed={selezioneAttiva}
+              className={`px-3 py-2 text-sm font-medium rounded-lg flex items-center gap-2 border ${
+                selezioneAttiva
+                  ? 'text-blue-800 bg-blue-50 border-blue-300 hover:bg-blue-100'
+                  : 'text-slate-700 bg-white border-slate-200 hover:bg-slate-50'
+              }`}
+            >
+              <CheckSquare className="w-4 h-4" />
+              {selezioneAttiva ? 'Fine selezione' : 'Seleziona più segnalazioni'}
+            </button>
+            {renderAdminHeaderExtras?.()}
+          </div>
+          {adminPanel}
+        </div>
+      )}
 
       {/* Stat cards (7 colonne: stati + tipi + totali) */}
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-7 gap-3">
@@ -832,7 +867,7 @@ export function TicketList({
       </div>
 
       {/* Bulk action bar (solo admin con selezione attiva e visibile) */}
-      {adminMode && selectedVisibleIds.length > 0 && renderAdminBulkBar?.(selectedVisibleIds, clearSelection)}
+      {conSelezione && selectedVisibleIds.length > 0 && renderAdminBulkBar?.(selectedVisibleIds, clearSelection)}
 
       {/* Tabella */}
       <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
@@ -851,7 +886,7 @@ export function TicketList({
             <table className="min-w-full text-sm">
               <thead className="bg-slate-50 text-slate-600 text-xs uppercase tracking-wide">
                 <tr>
-                  {adminMode && (
+                  {conSelezione && (
                     <th className="px-3 py-2 w-8">
                       <button
                         type="button"
@@ -883,12 +918,12 @@ export function TicketList({
                       key={t.id}
                       onClick={(e) => {
                         // In admin mode, click sulla checkbox non apre il dettaglio
-                        if (adminMode && (e.target as HTMLElement).closest('[data-select-cell]')) return
+                        if (conSelezione && (e.target as HTMLElement).closest('[data-select-cell]')) return
                         onOpenDetail(t.id)
                       }}
                       className={`hover:bg-slate-50 cursor-pointer ${isSel ? 'bg-blue-50/40' : ''}`}
                     >
-                      {adminMode && (
+                      {conSelezione && (
                         <td className="px-3 py-2.5" data-select-cell>
                           <button
                             type="button"

@@ -21,6 +21,7 @@ vi.mock('../lib/regoleNuoveDb', () => ({
 import FeriePermessiNegozio from './FeriePermessiNegozio';
 import { BarraSalvaProvider } from './ui/BarraSalva';
 import { ToastProvider } from './Toast';
+import { MemoryRouter } from 'react-router-dom';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 let root: Root | null = null;
@@ -31,8 +32,8 @@ describe('Ferie del negozio nella barra Salva', () => {
     const el = document.createElement('div'); document.body.appendChild(el);
     root = createRoot(el);
     await act(async () => {
-      root!.render(h(ToastProvider, null, h(BarraSalvaProvider, null,
-        h(FeriePermessiNegozio, { companyId: 'c', outletId: 'o', nomeNegozio: 'Valmontone', puoScrivere: true, superAdvisor: true, giorniCaldiTutti: false }))));
+      root!.render(h(MemoryRouter, null, h(ToastProvider, null, h(BarraSalvaProvider, null,
+        h(FeriePermessiNegozio, { companyId: 'c', outletId: 'o', nomeNegozio: 'Valmontone', puoScrivere: true, superAdvisor: true, giorniCaldiTutti: false })))));
     });
     await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
     expect(el.textContent).toContain('non è ancora stata salvata');
