@@ -231,7 +231,7 @@ export function avvisiDelGiro(ctx: ContestoGiro, turniGiro: TurnoGiro[]): Avviso
 }
 
 /** Le ferie approvate che cadono su un turno della lista, e quelle entrate nella copia durante il giro. */
-export function avvisiFerie(ctx: ContestoGiro, turni: TurnoGiro[], ferie: { employee_id: string; data: string; tipo: string; ore: number }[], entrate: TurnoGiro[] = []): AvvisoGiro[] {
+export function avvisiFerie(ctx: ContestoGiro, turni: TurnoGiro[], ferie: { employee_id: string; data: string; tipo: string; ore?: number }[], entrate: TurnoGiro[] = []): AvvisoGiro[] {
   const nome = (id: string) => ctx.persone.find((p) => p.id === id)?.nome ?? 'Una persona';
   const out: AvvisoGiro[] = [];
   for (const t of entrate) {

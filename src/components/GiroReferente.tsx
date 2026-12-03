@@ -20,6 +20,8 @@ export default function GiroReferente(props: {
   planId: string
   giro: Giro | null
   modifiche: ModificaGiro[]
+  /** il piano e' ancora quello che vale: se no del giro aperto resta solo «Ritira» */
+  pianoScelto: boolean
   /** chi e' nell'elenco HR, puo' scrivere i turni e il mese e' aperto */
   puoAgire: boolean
   occupato: boolean
@@ -108,7 +110,11 @@ export default function GiroReferente(props: {
         )}
       </div>
 
-      {!aperto && (
+      {aperto && !props.pianoScelto && (
+        <p className="text-red-800">Questo piano non è più quello che vale per il mese, ma ha ancora un giro aperto con la referente: ritira il giro.</p>
+      )}
+
+      {!aperto && props.pianoScelto && (
         <>
           {giro?.stato === 'chiuso' && <p className="text-emerald-800">Ultimo giro chiuso: pubblicato da {giro.pubblicato_da_nome ?? 'la referente'} il {quando(giro.pubblicato_il)}.</p>}
           <p className="text-slate-600">Manda il piano al negozio: la referente o la vice lo guarda dal telefono del negozio con il suo PIN, cambia quello che serve e lo rinvia. Finché il giro è aperto i turni qui non si cambiano.</p>

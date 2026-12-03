@@ -11,7 +11,7 @@
 //      settimana a video. Ogni dipendente riceve i suoi turni nell'app.
 // Chi e' in cassa senza PIN vede e non tocca. Il PIN resta solo in memoria nella pagina.
 
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { AlertTriangle, CalendarDays, Check, ChevronLeft, ChevronRight, Loader2, Lock, Send, Unlock, X } from 'lucide-react'
 import PageHeader from '../components/PageHeader'
 import { Modal } from '../components/ui/Modal'
@@ -23,8 +23,9 @@ import {
 } from '../lib/giroTurni'
 import {
   avvisaPerMail, controllaPin, datiNegozio, pubblicaDalNegozio, rinviaAllAzienda, salvaNellaCopia,
-  type NegozioGiro, type OrarioGiro,
+  type FerieGiro, type NegozioGiro, type OrarioGiro,
 } from '../lib/giroTurniDb'
+import type { ContestoGiro } from '../lib/giroTurni'
 
 const MESI = ['gennaio', 'febbraio', 'marzo', 'aprile', 'maggio', 'giugno', 'luglio', 'agosto', 'settembre', 'ottobre', 'novembre', 'dicembre']
 const meseInParole = (mese: string) => `${MESI[Number(mese.slice(5, 7)) - 1]} ${mese.slice(0, 4)}`
@@ -49,6 +50,8 @@ export default function TurniNegozio() {
   const [chi, setChi] = useState<string | null>(null)
   const [pin, setPin] = useState('')
   const [sbloccato, setSbloccato] = useState(false)
+  // Il contesto intero (ore di contratto, ferie, riposi) arriva solo con il PIN: senza, nomi e turni.
+  const [pieno, setPieno] = useState<{ giro: string; contesto: ContestoGiro; ferie: FerieGiro[] } | null>(null)
   const [lavoro, setLavoro] = useState(false)
   const [cella, setCella] = useState<{ persona: string; data: string } | null>(null)
   const [rinvio, setRinvio] = useState(false)
@@ -70,7 +73,9 @@ export default function TurniNegozio() {
 
   const n = negozi?.[scelto] ?? null
   const giro = n?.giro ?? null
-  const ctx = giro?.contesto ?? null
+  const completo = !!pieno && !!giro && pieno.giro === giro.id
+  const ctx = completo ? pieno!.contesto : (giro?.contesto ?? null)
+  const ferieMese = completo ? pieno!.ferie : (n?.ferie ?? [])
   const settimane = useMemo(() => (ctx ? settimaneDelMese(ctx) : []), [ctx])
   const sett = settimane[Math.min(settimana, Math.max(0, settimane.length - 1))]
 
@@ -90,9 +95,9 @@ export default function TurniNegozio() {
   }, [giro, n?.turni_piano])
 
   const avvisi: AvvisoGiro[] = useMemo(() => {
-    if (!ctx) return []
-    return [...avvisiFerie(ctx, turni, n?.ferie ?? [], n?.ferie_entrate ?? []), ...avvisiDelGiro(ctx, turni)]
-  }, [ctx, turni, n?.ferie, n?.ferie_entrate])
+    if (!ctx || !completo) return []
+    return [...avvisiFerie(ctx, turni, ferieMese, n?.ferie_entrate ?? []), ...avvisiDelGiro(ctx, turni)]
+  }, [ctx, completo, turni, ferieMese, n?.ferie_entrate])
 
   const modifiche = useMemo(() => (giro ? differenze(giro.turni_azienda ?? [], giro.copia ?? []) : []), [giro])
   const cambiati = useMemo(() => new Set(modifiche.map((m) => chiaveGiorno(m.employee_id, m.data))), [modifiche])
@@ -103,7 +108,9 @@ export default function TurniNegozio() {
   // Il PIN e' cambiato o si e' bloccato: si torna in sola lettura.
   const esitoPin = (msg: string) => {
     avvisa('error', msg)
-    if (/PIN/.test(msg)) { setSbloccato(false); setPin('') }
+    // si chiude ogni finestra: il clic dopo non deve consumare un altro tentativo del PIN
+    setCella(null); setRinvio(false); setPubblica(false)
+    if (/PIN/.test(msg)) blocca()
   }
 
   const sblocca = async () => {
@@ -113,16 +120,43 @@ export default function TurniNegozio() {
       const r = await controllaPin(giro.id, chi, pin)
       if (r.errore !== null) { esitoPin(r.errore); return }
       setSbloccato(true)
+      setPieno({ giro: giro.id, contesto: r.contesto, ferie: r.ferie ?? [] })
       avvisa('success', 'Sbloccato: ora puoi cambiare i turni.')
     } catch (e) {
       avvisa('error', e instanceof Error ? e.message : 'Non riesco a controllare il PIN.')
     } finally { setLavoro(false) }
   }
 
-  const blocca = () => { setSbloccato(false); setPin('') }
+  const blocca = () => { setSbloccato(false); setPin(''); setPieno(null) }
+
+  // Il telefono è condiviso: dopo 3 minuti senza tocchi, o se si passa ad altro, si blocca da solo.
+  const ultimoTocco = useRef(Date.now())
+  useEffect(() => {
+    if (!sbloccato) return
+    const tocca = () => { ultimoTocco.current = Date.now() }
+    const nascosta = () => { if (document.visibilityState === 'hidden') blocca() }
+    const timer = window.setInterval(() => { if (Date.now() - ultimoTocco.current > 3 * 60 * 1000) blocca() }, 15000)
+    tocca()
+    window.addEventListener('pointerdown', tocca)
+    window.addEventListener('keydown', tocca)
+    document.addEventListener('visibilitychange', nascosta)
+    return () => {
+      window.clearInterval(timer)
+      window.removeEventListener('pointerdown', tocca)
+      window.removeEventListener('keydown', tocca)
+      document.removeEventListener('visibilitychange', nascosta)
+    }
+  }, [sbloccato]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  // un errore che non è del PIN (per esempio il piano è già tornato all'azienda): si chiude e si rilegge
+  const altroErrore = (e: unknown, ripiego: string) => {
+    avvisa('error', e instanceof Error ? e.message : ripiego)
+    setCella(null); setRinvio(false); setPubblica(false)
+    void carica()
+  }
 
   const salvaCella = async (persona: string, data: string, o: OrarioGiro | null) => {
-    if (!giro || !chi) return
+    if (!giro || !chi || !pin || !sbloccato) return
     setLavoro(true)
     try {
       const r = await salvaNellaCopia(giro.id, chi, pin, persona, data, o)
@@ -130,7 +164,7 @@ export default function TurniNegozio() {
       setNegozi((v) => v?.map((x, i) => (i === scelto && x.giro ? { ...x, giro: { ...x.giro, copia: r.copia } } : x)) ?? v)
       setCella(null)
     } catch (e) {
-      avvisa('error', e instanceof Error ? e.message : 'Non riesco a salvare il turno.')
+      altroErrore(e, 'Non riesco a salvare il turno.')
     } finally { setLavoro(false) }
   }
 
@@ -238,7 +272,7 @@ export default function TurniNegozio() {
                 <tbody>
                   {ctx.persone.map((p) => {
                     const ore = oreSettimanaPersona(ctx, turni, sett.lunedi, p.id)
-                    const oltre = p.oreSett != null && ore.fatte > ore.disponibili + 0.25
+                    const oltre = completo && p.oreSett != null && ore.fatte > ore.disponibili + 0.25
                     return (
                       <tr key={p.id} className="border-t border-slate-100">
                         <td className="px-2 py-2 font-medium text-slate-800 whitespace-nowrap sticky left-0 bg-white">{p.nome}</td>
@@ -246,13 +280,13 @@ export default function TurniNegozio() {
                           const g = ctx.giorni.find((x) => x.data === d)
                           if (!g) return <td key={d} className="px-2 py-2 text-center text-slate-300">·</td>
                           const del = turni.filter((t) => t.employee_id === p.id && t.data === d)
-                          const ferie = (n.ferie ?? []).find((f) => f.employee_id === p.id && f.data === d)
+                          const ferie = ferieMese.find((f) => f.employee_id === p.id && f.data === d)
                           const cambiato = cambiati.has(chiaveGiorno(p.id, d))
                           const bozza = del.some((t) => t.stato === 'bozza') && (giro.stato === 'da_pubblicare' || giro.stato === 'chiuso')
                           const contenuto = del.length
                             ? del.map((t) => <div key={t.inizio}>{orario(t)}{t.pausa_minuti ? <span className="text-slate-400"> · {t.pausa_minuti}'</span> : null}</div>)
                             : ferie?.tipo === 'giornata' ? <span className="text-emerald-700">ferie</span>
-                            : p.nonDisponibile.includes(d) ? <span className="text-slate-400">non disp.</span>
+                            : (p.nonDisponibile ?? []).includes(d) ? <span className="text-slate-400">non disp.</span>
                             : <span className="text-slate-400">riposo</span>
                           return (
                             <td key={d} className="px-1 py-1 text-center">
@@ -268,7 +302,7 @@ export default function TurniNegozio() {
                           )
                         })}
                         <td className={`px-2 py-2 text-right whitespace-nowrap ${oltre ? 'text-amber-700 font-semibold' : 'text-slate-600'}`}>
-                          {oreEMinuti(ore.fatte)}{p.oreSett != null ? ` / ${oreEMinuti(ore.disponibili)}` : ''}
+                          {oreEMinuti(ore.fatte)}{completo && p.oreSett != null ? ` / ${oreEMinuti(ore.disponibili)}` : ''}
                         </td>
                       </tr>
                     )
@@ -285,6 +319,9 @@ export default function TurniNegozio() {
           {/* Da guardare, settimana a video */}
           {sett && (() => {
             const qui = avvisi.filter((a) => a.settimana === sett.lunedi)
+            if (!completo) return giro.stato === 'alla_referente'
+              ? <p className="text-xs text-slate-500">Le regole da guardare (straordinario, ore sotto MODA, riposi) compaiono dopo il PIN della referente o della vice.</p>
+              : null
             return (
               <section aria-label="Da guardare" className={`rounded-xl border p-3 text-sm ${qui.length ? 'border-amber-300 bg-amber-50 text-amber-900' : 'border-slate-200 bg-white text-slate-600'}`}>
                 <h3 className="font-semibold flex items-center gap-2">{qui.length > 0 && <AlertTriangle size={15} />} Da guardare{qui.length ? ` (${qui.length})` : ''}</h3>
@@ -359,6 +396,7 @@ export default function TurniNegozio() {
           lavoro={lavoro}
           onClose={() => setRinvio(false)}
           onInvia={async (motivi, nota) => {
+            if (!pin || !sbloccato) { setRinvio(false); return }
             setLavoro(true)
             try {
               const r = await rinviaAllAzienda(giro.id, chi, pin, motivi, avvisi, nota)
@@ -369,7 +407,7 @@ export default function TurniNegozio() {
               setFinito(`Finito: il piano è tornato all'azienda con ${r.modifiche} ${r.modifiche === 1 ? 'modifica' : 'modifiche'}${mail === 'inviata' ? ' ed è partita la mail' : ''}. Ti arriva una mail quando l'azienda ha deciso.`)
               await carica()
             } catch (e) {
-              avvisa('error', e instanceof Error ? e.message : 'Non riesco a rinviare il piano.')
+              altroErrore(e, 'Non riesco a rinviare il piano.')
             } finally { setLavoro(false) }
           }}
         />
@@ -382,18 +420,20 @@ export default function TurniNegozio() {
           lavoro={lavoro}
           onClose={() => setPubblica(false)}
           onPubblica={async (dal, al) => {
+            if (!pin || !sbloccato) { setPubblica(false); return }
             setLavoro(true)
             try {
               const r = await pubblicaDalNegozio(giro.id, chi, pin, dal, al)
               if (r.errore !== null) { esitoPin(r.errore); return }
               setPubblica(false)
+              blocca()
               void avvisaPerMail(giro.id, 'pubblicato')
               setFinito(r.restano === 0
                 ? `Finito, tutti i turni del mese sono pubblicati (${r.pubblicati} in questa volta): ogni persona li vede nell'app.`
                 : `Pubblicati ${r.pubblicati} turni: ogni persona li vede nell'app. Restano ${r.restano} turni da pubblicare nelle altre settimane.`)
               await carica()
             } catch (e) {
-              avvisa('error', e instanceof Error ? e.message : 'Non riesco a pubblicare i turni.')
+              altroErrore(e, 'Non riesco a pubblicare i turni.')
             } finally { setLavoro(false) }
           }}
         />

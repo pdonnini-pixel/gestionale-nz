@@ -51,7 +51,7 @@ BEGIN;
 CREATE TABLE IF NOT EXISTS public.shift_giri (
   id               uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   company_id       uuid NOT NULL REFERENCES public.companies(id) ON DELETE CASCADE,
-  outlet_id        uuid NOT NULL REFERENCES public.outlets(id) ON DELETE CASCADE,
+  outlet_id        uuid NOT NULL REFERENCES public.outlets(id) ON DELETE RESTRICT,
   plan_id          uuid NOT NULL REFERENCES public.shift_plans(id) ON DELETE CASCADE,
   mese             date NOT NULL,
   stato            text NOT NULL DEFAULT 'alla_referente'
@@ -83,6 +83,7 @@ CREATE TABLE IF NOT EXISTS public.shift_giri (
 CREATE UNIQUE INDEX IF NOT EXISTS shift_giri_un_aperto_per_piano
   ON public.shift_giri (plan_id) WHERE stato IN ('alla_referente', 'all_azienda', 'da_pubblicare');
 CREATE INDEX IF NOT EXISTS shift_giri_outlet_mese ON public.shift_giri (outlet_id, mese);
+CREATE INDEX IF NOT EXISTS shift_giri_plan ON public.shift_giri (plan_id);
 CREATE INDEX IF NOT EXISTS shift_giri_company ON public.shift_giri (company_id);
 
 CREATE TABLE IF NOT EXISTS public.shift_giro_modifiche (
@@ -116,15 +117,57 @@ CREATE INDEX IF NOT EXISTS shift_giro_registro_giro ON public.shift_giro_registr
 CREATE INDEX IF NOT EXISTS shift_giro_registro_company ON public.shift_giro_registro (company_id);
 
 -- il registro non si ritocca
+-- Unica eccezione: la DELETE che arriva a cascata da un piano tolto (profondita' dei trigger > 1):
+-- il piano non c'e' piu' e il suo giro con lui. Un piano con un giro aperto non si toglie (sotto).
 CREATE OR REPLACE FUNCTION public.shift_giro_registro_fermo()
 RETURNS trigger LANGUAGE plpgsql AS $fn$
 BEGIN
+  IF TG_OP = 'DELETE' AND pg_trigger_depth() > 1 THEN RETURN OLD; END IF;
   RAISE EXCEPTION 'Il registro del giro dei turni non si modifica e non si cancella.';
 END;
 $fn$;
 DROP TRIGGER IF EXISTS trg_shift_giro_registro_fermo ON public.shift_giro_registro;
 CREATE TRIGGER trg_shift_giro_registro_fermo BEFORE UPDATE OR DELETE ON public.shift_giro_registro
   FOR EACH ROW EXECUTE FUNCTION public.shift_giro_registro_fermo();
+
+-- Un piano con un giro aperto non si toglie e non smette di essere quello scelto: prima si ritira il giro.
+CREATE OR REPLACE FUNCTION public.shift_plans_giro_aperto()
+RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public', 'pg_temp' AS $fn$
+BEGIN
+  IF TG_OP = 'UPDATE' AND (NEW.stato IS NOT DISTINCT FROM OLD.stato OR OLD.stato <> 'scelto') THEN RETURN NEW; END IF;
+  IF EXISTS (SELECT 1 FROM public.shift_giri g WHERE g.plan_id = OLD.id AND g.stato IN ('alla_referente', 'all_azienda', 'da_pubblicare')) THEN
+    RAISE EXCEPTION 'Il piano è nel giro con la referente: ritira il giro prima di %.',
+      CASE WHEN TG_OP = 'DELETE' THEN 'toglierlo' ELSE 'sceglierne un altro' END;
+  END IF;
+  RETURN CASE WHEN TG_OP = 'DELETE' THEN OLD ELSE NEW END;
+END;
+$fn$;
+DROP TRIGGER IF EXISTS trg_shift_plans_giro_aperto ON public.shift_plans;
+CREATE TRIGGER trg_shift_plans_giro_aperto BEFORE DELETE OR UPDATE OF stato ON public.shift_plans
+  FOR EACH ROW EXECUTE FUNCTION public.shift_plans_giro_aperto();
+
+-- Mentre il piano e' dalla referente o aspetta la decisione i suoi turni non si scrivono (gestionale,
+-- piano settimanale, ricalcoli): la copia della referente parte da quei turni. L'unica eccezione
+-- e' turni_giro_decidi, che scrive le modifiche approvate (segnale locale alla transazione).
+CREATE OR REPLACE FUNCTION public.shifts_giro_fermo()
+RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public', 'pg_temp' AS $fn$
+DECLARE v_giro uuid;
+BEGIN
+  SELECT g.id INTO v_giro FROM public.shift_giri g
+   WHERE g.plan_id IN (CASE WHEN TG_OP = 'DELETE' THEN NULL ELSE NEW.plan_id END, CASE WHEN TG_OP = 'INSERT' THEN NULL ELSE OLD.plan_id END)
+     AND g.stato IN ('alla_referente', 'all_azienda')
+   LIMIT 1;
+  IF v_giro IS NOT NULL AND COALESCE(current_setting('turni.giro_decide', true), '') <> v_giro::text THEN
+    RAISE EXCEPTION 'Questo piano è nel giro con la referente: i turni non si cambiano finché non torna deciso (oppure ritira il giro).';
+  END IF;
+  RETURN CASE WHEN TG_OP = 'DELETE' THEN OLD ELSE NEW END;
+END;
+$fn$;
+DROP TRIGGER IF EXISTS trg_shifts_giro_fermo ON public.shifts;
+CREATE TRIGGER trg_shifts_giro_fermo BEFORE INSERT OR UPDATE OR DELETE ON public.shifts
+  FOR EACH ROW EXECUTE FUNCTION public.shifts_giro_fermo();
+REVOKE ALL ON FUNCTION public.shifts_giro_fermo() FROM public, anon, authenticated;
+REVOKE ALL ON FUNCTION public.shift_plans_giro_aperto() FROM public, anon, authenticated;
 
 -- 2. RLS: si legge solo dall'azienda; nessuna scrittura diretta -------------
 ALTER TABLE public.shift_giri ENABLE ROW LEVEL SECURITY;
@@ -251,7 +294,7 @@ BEGIN
   SELECT NULLIF(btrim(COALESCE(first_name, '') || ' ' || COALESCE(last_name, '')), '') INTO v_nome
     FROM public.user_profiles WHERE id = auth.uid();
   INSERT INTO public.shift_giri (company_id, outlet_id, plan_id, mese, contesto, turni_azienda, copia, nota_azienda, inviato_da, inviato_da_nome)
-  VALUES (p.company_id, p.outlet_id, p.id, p.mese, p_contesto, v_turni, v_turni, NULLIF(btrim(COALESCE(p_nota, '')), ''), auth.uid(), v_nome)
+  VALUES (p.company_id, p.outlet_id, p.id, p.mese, p_contesto, v_turni, v_turni, NULLIF(btrim(left(COALESCE(p_nota, ''), 1000)), ''), auth.uid(), v_nome)
   RETURNING id INTO v_id;
   INSERT INTO public.shift_giro_registro (giro_id, company_id, azione, dettagli)
   VALUES (v_id, p.company_id, 'inviato', jsonb_build_object('turni', jsonb_array_length(v_turni), 'da', v_nome));
@@ -294,6 +337,7 @@ DECLARE
   v_dec text;
   v_nome text;
   v_primo uuid;
+  v_vivo jsonb;
   v_app int := 0;
   v_rif int := 0;
 BEGIN
@@ -310,6 +354,8 @@ BEGIN
   END IF;
   SELECT NULLIF(btrim(COALESCE(first_name, '') || ' ' || COALESCE(last_name, '')), '') INTO v_nome
     FROM public.user_profiles WHERE id = auth.uid();
+  -- solo questa transazione puo' scrivere i turni del piano mentre il giro e' all'azienda
+  PERFORM set_config('turni.giro_decide', g.id::text, true);
 
   FOR m IN SELECT * FROM public.shift_giro_modifiche WHERE giro_id = g.id ORDER BY data, employee_id LOOP
     SELECT x->>'decisione' INTO v_dec FROM jsonb_array_elements(COALESCE(p_decisioni, '[]'::jsonb)) x
@@ -319,6 +365,16 @@ BEGIN
     END IF;
     UPDATE public.shift_giro_modifiche SET decisione = v_dec, deciso_il = now(), deciso_da = auth.uid() WHERE id = m.id;
     IF v_dec = 'rifiutata' THEN v_rif := v_rif + 1; CONTINUE; END IF;
+    -- il turno vivo deve essere ancora quello che la referente ha visto: altrimenti si ferma tutto
+    SELECT jsonb_build_object('inizio', to_char(s.inizio, 'HH24:MI'), 'fine', to_char(s.fine, 'HH24:MI'), 'pausa_minuti', COALESCE(s.pausa_minuti, 0))
+      INTO v_vivo FROM public.shifts s
+     WHERE s.plan_id = g.plan_id AND s.employee_id = m.employee_id AND s.data = m.data AND s.stato <> 'annullato'
+     ORDER BY s.inizio LIMIT 1;
+    IF v_vivo IS DISTINCT FROM (CASE WHEN m.prima IS NULL THEN NULL ELSE jsonb_build_object(
+         'inizio', left(m.prima->>'inizio', 5), 'fine', left(m.prima->>'fine', 5), 'pausa_minuti', COALESCE((m.prima->>'pausa_minuti')::int, 0)) END) THEN
+      RAISE EXCEPTION 'Il turno di % del % è cambiato nel piano dopo l''invio alla referente: rifiuta questa modifica oppure ritira il giro e rimandalo.',
+        public.turni_giro_nome(m.employee_id), to_char(m.data, 'DD/MM');
+    END IF;
     v_app := v_app + 1;
     -- il turno che c'e' oggi nel piano per quella persona e quel giorno (di norma uno)
     SELECT s.id INTO v_primo FROM public.shifts s
@@ -343,7 +399,7 @@ BEGIN
   END LOOP;
 
   UPDATE public.shift_giri SET stato = 'da_pubblicare', deciso_il = now(), deciso_da = auth.uid(), deciso_da_nome = v_nome,
-         nota_decisione = NULLIF(btrim(COALESCE(p_nota, '')), ''), updated_at = now()
+         nota_decisione = NULLIF(btrim(left(COALESCE(p_nota, ''), 1000)), ''), updated_at = now()
    WHERE id = g.id;
   INSERT INTO public.shift_giro_registro (giro_id, company_id, azione, dettagli)
   VALUES (g.id, g.company_id, 'deciso', jsonb_build_object('approvate', v_app, 'rifiutate', v_rif, 'da', v_nome));
@@ -379,6 +435,21 @@ REVOKE ALL ON FUNCTION public.turni_giro_pin_guida(uuid) FROM public, anon;
 GRANT EXECUTE ON FUNCTION public.turni_giro_pin_guida(uuid) TO authenticated, service_role;
 
 -- 5. Telefono del negozio --------------------------------------------------
+-- Le ferie e i permessi approvati del mese per le persone del giro.
+CREATE OR REPLACE FUNCTION public.turni_giro_ferie(p_giro uuid)
+RETURNS jsonb LANGUAGE sql STABLE SECURITY DEFINER SET search_path TO 'public' AS $fn$
+  SELECT COALESCE(jsonb_agg(jsonb_build_object('employee_id', r.employee_id, 'data', d.data, 'tipo', d.tipo, 'ore', d.ore) ORDER BY d.data), '[]'::jsonb)
+    FROM public.shift_giri g
+    JOIN public.leave_requests r ON r.company_id = g.company_id
+     AND r.employee_id IN (SELECT (p->>'id')::uuid FROM jsonb_array_elements(g.contesto->'persone') p)
+    JOIN public.leave_request_days d ON d.request_id = r.id
+   WHERE g.id = p_giro
+     AND r.stato IN ('approvata', 'approvata_parziale', 'chiusa') AND d.stato = 'approvato'
+     AND d.data >= g.mese AND d.data < (g.mese + interval '1 month')::date;
+$fn$;
+REVOKE ALL ON FUNCTION public.turni_giro_ferie(uuid) FROM public, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.turni_giro_ferie(uuid) TO service_role;
+
 -- Tutto quello che serve alla pagina «Turni del negozio»: il giro piu' recente di ogni negozio
 -- dell'account (aperto prima), le modifiche, le ferie approvate del mese. Se il giro e' dalla
 -- referente, una ferie approvata nel frattempo entra subito nella copia.
@@ -391,7 +462,7 @@ DECLARE
   g public.shift_giri%ROWTYPE;
   v_ferie jsonb;
   v_tolti jsonb;
-  v_ids uuid[];
+  v_copia jsonb;
 BEGIN
   IF COALESCE((SELECT public.get_my_role())::text, '') <> 'operatore_cassa' THEN
     RAISE EXCEPTION 'Questa pagina è del telefono del negozio.' USING ERRCODE = '42501';
@@ -404,18 +475,11 @@ BEGIN
     SELECT * INTO g FROM public.shift_giri x
      WHERE x.outlet_id = o.id AND x.stato <> 'ritirato'
      ORDER BY (x.stato IN ('alla_referente', 'all_azienda', 'da_pubblicare')) DESC, x.inviato_il DESC
-     LIMIT 1 FOR UPDATE;
+     LIMIT 1;
     v_ferie := '[]'::jsonb;
     v_tolti := '[]'::jsonb;
     IF g.id IS NOT NULL THEN
-      SELECT array_agg((p->>'id')::uuid) INTO v_ids FROM jsonb_array_elements(g.contesto->'persone') p;
-      SELECT COALESCE(jsonb_agg(jsonb_build_object('employee_id', r.employee_id, 'data', d.data, 'tipo', d.tipo, 'ore', d.ore)
-               ORDER BY d.data), '[]'::jsonb)
-        INTO v_ferie
-        FROM public.leave_request_days d JOIN public.leave_requests r ON r.id = d.request_id
-       WHERE r.company_id = g.company_id AND r.employee_id = ANY (COALESCE(v_ids, '{}'))
-         AND r.stato IN ('approvata', 'approvata_parziale', 'chiusa') AND d.stato = 'approvato'
-         AND d.data >= g.mese AND d.data < (g.mese + interval '1 month')::date;
+      v_ferie := public.turni_giro_ferie(g.id);
       IF g.stato = 'alla_referente' THEN
         -- i turni della copia che cadono in un giorno di ferie a giornata approvata
         SELECT COALESCE(jsonb_agg(t), '[]'::jsonb) INTO v_tolti
@@ -423,13 +487,19 @@ BEGIN
          WHERE EXISTS (SELECT 1 FROM jsonb_array_elements(v_ferie) f
                         WHERE f->>'employee_id' = t->>'employee_id' AND f->>'data' = t->>'data' AND f->>'tipo' = 'giornata');
         IF jsonb_array_length(v_tolti) > 0 THEN
-          UPDATE public.shift_giri SET updated_at = now(),
-                 copia = (SELECT COALESCE(jsonb_agg(t), '[]'::jsonb) FROM jsonb_array_elements(g.copia) t
-                           WHERE NOT EXISTS (SELECT 1 FROM jsonb_array_elements(v_tolti) x
-                                              WHERE x->>'employee_id' = t->>'employee_id' AND x->>'data' = t->>'data'))
-           WHERE id = g.id RETURNING * INTO g;
-          INSERT INTO public.shift_giro_registro (giro_id, company_id, azione, dettagli)
-          VALUES (g.id, g.company_id, 'ferie_nella_copia', jsonb_build_object('turni_tolti', v_tolti));
+          -- si toglie sulla copia di adesso (la riga si blocca solo qui, non a ogni lettura)
+          UPDATE public.shift_giri x SET updated_at = now(),
+                 copia = (SELECT COALESCE(jsonb_agg(t), '[]'::jsonb) FROM jsonb_array_elements(x.copia) t
+                           WHERE NOT EXISTS (SELECT 1 FROM jsonb_array_elements(v_ferie) f
+                                              WHERE f->>'employee_id' = t->>'employee_id' AND f->>'data' = t->>'data' AND f->>'tipo' = 'giornata'))
+           WHERE x.id = g.id AND x.stato = 'alla_referente' RETURNING x.copia INTO v_copia;
+          IF FOUND THEN
+            g.copia := v_copia;
+            INSERT INTO public.shift_giro_registro (giro_id, company_id, azione, dettagli)
+            VALUES (g.id, g.company_id, 'ferie_nella_copia', jsonb_build_object('turni_tolti', v_tolti));
+          ELSE
+            v_tolti := '[]'::jsonb;
+          END IF;
         END IF;
       END IF;
     END IF;
@@ -437,10 +507,15 @@ BEGIN
       'outlet', jsonb_build_object('id', o.id, 'nome', o.name),
       'referente', CASE WHEN o.referente_employee_id IS NULL THEN NULL ELSE jsonb_build_object('id', o.referente_employee_id, 'nome', public.turni_giro_nome(o.referente_employee_id)) END,
       'vice', CASE WHEN o.vice_referente_employee_id IS NULL THEN NULL ELSE jsonb_build_object('id', o.vice_referente_employee_id, 'nome', public.turni_giro_nome(o.vice_referente_employee_id)) END,
-      'giro', CASE WHEN g.id IS NULL THEN NULL ELSE to_jsonb(g) END,
+      -- senza PIN: del contesto solo giorni, regole e nomi; ore di contratto, ferie, riposi e
+      -- disponibilita' arrivano con il PIN (turni_giro_negozio_pin)
+      'giro', CASE WHEN g.id IS NULL THEN NULL ELSE to_jsonb(g) || jsonb_build_object('contesto',
+                 (g.contesto - 'riposi' - 'giornoLibero' - 'chiavi' - 'lunediPrima') || jsonb_build_object('ridotto', true, 'persone',
+                   (SELECT COALESCE(jsonb_agg(jsonb_build_object('id', p->'id', 'nome', p->'nome')), '[]'::jsonb)
+                      FROM jsonb_array_elements(g.contesto->'persone') p))) END,
       'modifiche', CASE WHEN g.id IS NULL THEN '[]'::jsonb ELSE (SELECT COALESCE(jsonb_agg(to_jsonb(m) ORDER BY m.data, m.employee_id), '[]'::jsonb)
                       FROM public.shift_giro_modifiche m WHERE m.giro_id = g.id) END,
-      'ferie', v_ferie,
+      'ferie', (SELECT COALESCE(jsonb_agg(f - 'ore'), '[]'::jsonb) FROM jsonb_array_elements(v_ferie) f WHERE f->>'tipo' = 'giornata'),
       'ferie_entrate', v_tolti,
       -- turni ancora in bozza nel piano: servono per sapere cosa resta da pubblicare
       'bozze', CASE WHEN g.id IS NULL THEN '[]'::jsonb ELSE (SELECT COALESCE(jsonb_agg(DISTINCT s.data ORDER BY s.data), '[]'::jsonb)
@@ -462,7 +537,10 @@ DECLARE v_errore text;
 BEGIN
   v_errore := public.turni_giro_negozio_controllo(p_giro, p_employee, p_pin);
   IF v_errore IS NOT NULL THEN RETURN jsonb_build_object('errore', v_errore); END IF;
-  RETURN jsonb_build_object('ok', true);
+  -- con il PIN giusto: il contesto intero (ore di contratto, ferie, riposi) e le ferie con le ore
+  RETURN jsonb_build_object('ok', true,
+    'contesto', (SELECT contesto FROM public.shift_giri WHERE id = p_giro),
+    'ferie', public.turni_giro_ferie(p_giro));
 END;
 $fn$;
 REVOKE ALL ON FUNCTION public.turni_giro_negozio_pin(uuid, uuid, text) FROM public, anon;
@@ -556,14 +634,14 @@ BEGIN
   )
   INSERT INTO public.shift_giro_modifiche (giro_id, company_id, employee_id, data, prima, dopo, motivo)
   SELECT g.id, g.company_id, d.emp::uuid, d.dt::date, d.prima, d.dopo,
-         NULLIF(btrim(COALESCE(p_motivi->>(d.emp || '|' || d.dt), '')), '')
+         NULLIF(btrim(left(COALESCE(p_motivi->>(d.emp || '|' || d.dt), ''), 300)), '')
     FROM diff d
    WHERE d.prima IS DISTINCT FROM d.dopo OR d.n_az <> d.n_co;
   GET DIAGNOSTICS v_n = ROW_COUNT;
   UPDATE public.shift_giri SET stato = 'all_azienda', rinviato_il = now(), rinviato_da = p_employee,
          rinviato_da_nome = public.turni_giro_nome(p_employee),
-         avvisi = CASE WHEN jsonb_typeof(p_avvisi) = 'array' THEN p_avvisi ELSE '[]'::jsonb END,
-         nota_referente = NULLIF(btrim(COALESCE(p_nota, '')), ''), updated_at = now()
+         avvisi = CASE WHEN jsonb_typeof(p_avvisi) = 'array' AND jsonb_array_length(p_avvisi) <= 500 AND length(p_avvisi::text) <= 200000 THEN p_avvisi ELSE '[]'::jsonb END,
+         nota_referente = NULLIF(btrim(left(COALESCE(p_nota, ''), 1000)), ''), updated_at = now()
    WHERE id = g.id;
   INSERT INTO public.shift_giro_registro (giro_id, company_id, employee_id, azione, dettagli)
   VALUES (g.id, g.company_id, p_employee, 'rinviato',

@@ -228,7 +228,8 @@ export default function PianiMensili({ companyId, outletId, nomeNegozio, dati, p
   const [aperto, setAperto] = useState<string | null>(null);
   const [versione, setVersione] = useState(0);
   // Il giro del piano scelto con la referente (03/12/2026, migration 530): null = nessun giro o 530 assente.
-  const [giroPiano, setGiroPiano] = useState<{ giro: Giro; modifiche: ModificaGiro[] } | null>(null);
+  // undefined = non ancora letto (o lettura non riuscita): i turni restano fermi finché non si sa.
+  const [giroPiano, setGiroPiano] = useState<{ giro: Giro; modifiche: ModificaGiro[] } | null | undefined>(undefined);
   const [turniPiano, setTurniPiano] = useState<TurnoDb[]>([]);
   const [liberiPiano, setLiberiPiano] = useState<{ employee_id: string; data: string }[]>([]);
   const [lavoro, setLavoro] = useState<string | null>(null);
@@ -960,6 +961,12 @@ export default function PianiMensili({ companyId, outletId, nomeNegozio, dati, p
   const togli = async (p: Piano) => {
     setLavoro(p.id);
     try {
+      // prima di cancellare qualsiasi cosa: un piano nel giro con la referente non si toglie (migration 530)
+      const giro = await caricaGiroDelPiano(p.id);
+      if (giro && ['alla_referente', 'all_azienda', 'da_pubblicare'].includes(giro.giro.stato)) {
+        toast({ type: 'error', duration: 10000, message: `«${p.nome}» è nel giro con la referente: apri il piano e premi «Ritira il giro», poi toglilo.` });
+        return;
+      }
       const pub = await supabase.from('shifts').select('id', { count: 'exact', head: true }).eq('plan_id', p.id).eq('stato', 'pubblicato');
       if (pub.error) throw pub.error;
       if ((pub.count ?? 0) > 0) {
@@ -1060,13 +1067,17 @@ export default function PianiMensili({ companyId, outletId, nomeNegozio, dati, p
   // Giro con la referente: mentre il piano e' da lei o aspetta la decisione i turni non si cambiano da qui.
   useEffect(() => {
     let vivo = true;
-    setGiroPiano(null);
-    if (!pianoAperto || pianoAperto.stato !== 'scelto' || pianoAperto.simulazione) return;
-    caricaGiroDelPiano(pianoAperto.id).then((g) => { if (vivo) setGiroPiano(g); }).catch(() => { if (vivo) setGiroPiano(null); });
+    if (!pianoAperto || pianoAperto.simulazione) { setGiroPiano(null); return; }
+    setGiroPiano(undefined);
+    caricaGiroDelPiano(pianoAperto.id).then((g) => { if (vivo) setGiroPiano(g); }).catch((e) => {
+      if (!vivo) return;
+      setGiroPiano(undefined);
+      toast({ type: 'error', message: `${e instanceof Error ? e.message : 'Non riesco a leggere il giro con la referente.'} I turni restano fermi finché non si legge: ricarica la pagina.` });
+    });
     return () => { vivo = false; };
-  }, [pianoAperto?.id, pianoAperto?.stato, versione]); // eslint-disable-line react-hooks/exhaustive-deps
-  const giroGira = !!giroPiano && ['alla_referente', 'all_azienda', 'da_pubblicare'].includes(giroPiano.giro.stato);
-  const giroFermo = !!giroPiano && ['alla_referente', 'all_azienda'].includes(giroPiano.giro.stato);
+  }, [pianoAperto?.id, pianoAperto?.stato, pianoAperto?.simulazione, versione]); // eslint-disable-line react-hooks/exhaustive-deps
+  const giroGira = giroPiano === undefined || (!!giroPiano && ['alla_referente', 'all_azienda', 'da_pubblicare'].includes(giroPiano.giro.stato));
+  const giroFermo = giroPiano === undefined || (!!giroPiano && ['alla_referente', 'all_azienda'].includes(giroPiano.giro.stato));
   // Mettere e togliere turni a mano dal calendario: la responsabile HR, a mese aperto, fuori dal giro con la referente.
   const puoModificare = eHr && puoScrivere && !chiuso && !giroFermo;
   // Ore da lavorare dal vivo: contratto del mese meno le ferie e i permessi di
@@ -2163,8 +2174,8 @@ export default function PianiMensili({ companyId, outletId, nomeNegozio, dati, p
               <div><b>Bozza.</b> È una delle varianti da confrontare: non vale finché la responsabile HR non la sceglie con «Scegli questo».</div>
             </div>
           )}
-          {puoScrivere && pianoAperto.stato === 'scelto' && !pianoAperto.simulazione && (
-            <GiroReferente outletId={outletId} planId={pianoAperto.id} giro={giroPiano?.giro ?? null} modifiche={giroPiano?.modifiche ?? []}
+          {puoScrivere && !pianoAperto.simulazione && (pianoAperto.stato === 'scelto' || (giroPiano && giroGira)) && (
+            <GiroReferente outletId={outletId} planId={pianoAperto.id} giro={giroPiano?.giro ?? null} modifiche={giroPiano?.modifiche ?? []} pianoScelto={pianoAperto.stato === 'scelto'}
               puoAgire={eHr && puoScrivere && !chiuso} occupato={!!lavoro}
               contesto={async () => {
                 try { return await contestoDelGiro(); }

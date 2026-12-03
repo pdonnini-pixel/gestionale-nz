@@ -51,7 +51,7 @@ export interface ModificaGiro {
   decisione: 'approvata' | 'rifiutata' | null;
 }
 
-export interface FerieGiro { employee_id: string; data: string; tipo: string; ore: number }
+export interface FerieGiro { employee_id: string; data: string; tipo: string; ore?: number }
 
 export interface NegozioGiro {
   outlet: { id: string; nome: string };
@@ -139,7 +139,7 @@ async function chiama<T>(fn: string, args: Record<string, unknown>, ripiego: str
 }
 
 export const controllaPin = (giro: string, employee: string, pin: string) =>
-  chiama<{ ok: true }>('turni_giro_negozio_pin', { p_giro: giro, p_employee: employee, p_pin: pin }, 'Non riesco a controllare il PIN.');
+  chiama<{ ok: true; contesto: ContestoGiro; ferie: FerieGiro[] }>('turni_giro_negozio_pin', { p_giro: giro, p_employee: employee, p_pin: pin }, 'Non riesco a controllare il PIN.');
 
 export const salvaNellaCopia = (giro: string, employee: string, pin: string, persona: string, data: string, orario: OrarioGiro | null) =>
   chiama<{ copia: TurnoGiro[] }>('turni_giro_negozio_salva', {
