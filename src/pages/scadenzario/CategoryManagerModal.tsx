@@ -11,6 +11,13 @@
 // pannello in sola lettura. Il `code` è una chiave stabile (usata da
 // ce_account_code e dai vincoli di unicità): si genera automaticamente alla
 // creazione e non è modificabile.
+//
+// Dal 03/12/2026 (decisione di Patrizio) la finestra si chiama «Categorie di
+// spesa dei fornitori» e ogni categoria mostra, in sola lettura, a quale voce
+// del conto economico va: cost_categories.ce_account_code, o se vuota il code
+// della categoria (stessa regola della Prima Nota), cercata in chart_of_accounts
+// dell'azienda attiva. Le voci si gestiscono in Impostazioni → «Voci del conto
+// economico».
 
 import { useEffect, useMemo, useState } from 'react';
 import { Plus, Pencil, ChevronDown, X, Save, Users, ArrowRightLeft, CheckSquare, Square } from 'lucide-react';
@@ -123,6 +130,39 @@ export function CategoryManagerModal({
   const [selectedSup, setSelectedSup] = useState<Set<string>>(new Set());
   const [moveTarget, setMoveTarget] = useState('');
   useEffect(() => { setSelectedSup(new Set()); setMoveTarget(''); }, [expandedId]);
+
+  // Voce del conto economico di ogni categoria (sola lettura). Letta qui, non
+  // dal genitore, così la finestra resta autonoma: ce_account_code per id
+  // categoria e nome della voce per codice del piano dei conti.
+  const [ceCodeByCat, setCeCodeByCat] = useState<Record<string, string | null>>({});
+  const [voceByCode, setVoceByCode] = useState<Record<string, string>>({});
+  useEffect(() => {
+    if (!open || !companyId) return;
+    let annullato = false;
+    (async () => {
+      const [catRes, coaRes] = await Promise.all([
+        supabase.from('cost_categories').select('id, ce_account_code').eq('company_id', companyId),
+        supabase.from('chart_of_accounts').select('code, name').eq('company_id', companyId),
+      ]);
+      if (annullato) return;
+      const ce: Record<string, string | null> = {};
+      for (const r of (catRes.data ?? []) as Array<{ id: string; ce_account_code: string | null }>) ce[r.id] = r.ce_account_code;
+      const voci: Record<string, string> = {};
+      for (const r of (coaRes.data ?? []) as Array<{ code: string | null; name: string | null }>) {
+        if (r.code) voci[r.code] = String(r.name || '');
+      }
+      setCeCodeByCat(ce);
+      setVoceByCode(voci);
+    })();
+    return () => { annullato = true; };
+  }, [open, companyId, categories]);
+
+  const voceDi = (c: CatRow): string => {
+    const codice = String((c.id && ceCodeByCat[c.id]) || c.code || '').trim();
+    if (!codice || !(codice in voceByCode)) return 'nessuna voce collegata';
+    const nome = voceByCode[codice];
+    return nome ? `${codice} · ${nome}` : codice;
+  };
 
   // Fornitori collegati per categoria (suppliers.default_cost_category_id).
   const suppliersByCat = useMemo(() => {
@@ -303,10 +343,10 @@ export function CategoryManagerModal({
   );
 
   return (
-    <Modal open={open} onClose={onClose} title="Gestione categorie di costo" wide>
+    <Modal open={open} onClose={onClose} title="Categorie di spesa dei fornitori" wide>
       <div className="space-y-4">
         <p className="text-sm text-slate-500">
-          Le categorie classificano le fatture passive e alimentano Conto Economico, budget e report.
+          Dicono come si paga un tipo di spesa (carta, RID, bonifico) e a quale voce del conto economico va.
           {canEdit
             ? ' Modifica nome, gruppo e colore, oppure creane di nuove.'
             : ' Solo un utente con ruolo super advisor può crearle o modificarle.'}
@@ -388,6 +428,9 @@ export function CategoryManagerModal({
                         )}
                       </div>
                       <div className="text-xs text-slate-400">{macroLabel(c.macro_group)} · {String(c.code || '')}</div>
+                      <div className="text-xs text-slate-500 truncate" title="Voce del conto economico (si gestisce in Impostazioni → Voci del conto economico)">
+                        Voce del conto economico: {voceDi(c)}
+                      </div>
                     </div>
                     <button
                       onClick={() => setExpandedId(isExpanded ? null : (c.id || null))}

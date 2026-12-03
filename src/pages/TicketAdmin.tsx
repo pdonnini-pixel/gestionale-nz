@@ -1,29 +1,24 @@
 // ═══════════════════════════════════════════════════════════════════
-// Segnalazioni — Cruscotto Admin
+// Segnalazioni — pagina /ticket (unica voce di menu)
 //
-// Pagina dedicata a super_advisor (Patrizio + Lilian) per la gestione
-// operativa delle segnalazioni.
+// Dal 03/12/2026 (decisione di Patrizio) «Admin Segnalazioni» non e' piu'
+// una voce di menu a parte: /ticket/admin porta a /ticket, e /ticket mostra
+// al super_advisor gli strumenti in piu' direttamente sopra la lista:
+//  - «Seleziona più segnalazioni»: caselle di selezione + barra delle
+//    azioni in blocco (prendi in carico, risolvi con AI, chiudi senza
+//    lavorare, riapri, cancella con conferma, irreversibile)
+//  - «Importa» (CSV/XLSX), «Esporta» (CSV)
+//  - «Tempi di risposta»: segnalazioni ferme da 3 giorni o piu'
+//  - Timeline ultimi commenti AutoFix sotto la lista
 //
-// La VISTA LISTA e' la STESSA di /ticket (componente TicketList con
-// adminMode=true), per coerenza tra operatori e admin (richiesto
-// esplicitamente). In modalita' admin la lista mostra:
-//  - Checkbox di selezione su ogni riga
-//  - Barra bulk actions sopra la tabella quando hai selezioni attive
-//
-// Bonus admin sopra/sotto la lista:
-//  - SLA card: ticket fermi >= 3 giorni
-//  - Bottone "Esporta CSV"
-//  - Timeline ultimi commenti AutoFix
-//  - Modale "Chiudi senza lavorarlo": chiude direttamente con motivo
-//    (l'AutoFix non tocca i ticket chiusi)
-//
-// Accesso: solo role === 'super_advisor'.
+// Chi non e' super_advisor vede la pagina normale (TicketPage).
+// La lista e' sempre la stessa (TicketList di Ticket.tsx).
 // ═══════════════════════════════════════════════════════════════════
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useLocation, useNavigate } from 'react-router-dom'
 import {
-  ArrowLeft, Clock, Download, MessageSquare, RefreshCw, Shield, Sparkles, Trash2, Upload, X, XCircle,
+  Clock, Download, MessageSquare, RefreshCw, Sparkles, Trash2, Upload, X, XCircle,
 } from 'lucide-react'
 import { supabase } from '../lib/supabase'
 import { useToast } from '../components/Toast'
@@ -33,7 +28,7 @@ import {
   type Ticket, type TicketCommento, type TicketStato,
   TICKET_STATO_LABEL,
 } from '../types/ticket'
-import { TicketList } from './Ticket'
+import TicketPage, { CreateTicketModal, TicketList } from './Ticket'
 import { Modal } from '../components/ui/Modal'
 import { archiviaFile } from '../lib/archivioFile'
 
@@ -60,10 +55,22 @@ function csvEscape(v: string | number | null | undefined): string {
   return s
 }
 
-export default function TicketAdminPage() {
+// Pagina /ticket: il super_advisor ha gli strumenti in piu', gli altri la
+// vista normale. Due componenti separati per non chiamare hook a condizione.
+export default function TicketHome() {
+  const { profile } = useAuth()
+  if (profile?.role === 'super_advisor') return <TicketAdminView />
+  return <TicketPage />
+}
+
+function TicketAdminView() {
   const { profile, session } = useAuth()
   const { toast } = useToast()
   const navigate = useNavigate()
+  const location = useLocation()
+  const initialStato = (location.state as { initialStato?: TicketStato } | null)?.initialStato
+  const [createOpen, setCreateOpen] = useState(false)
+  const [tempiAperti, setTempiAperti] = useState(false)
 
   const [tickets, setTickets] = useState<Ticket[]>([])
   const [loading, setLoading] = useState(true)
@@ -426,63 +433,45 @@ export default function TicketAdminPage() {
     toast({ type: 'success', message: `Esportati ${tickets.length} ticket in CSV` })
   }
 
-  // ────────── Gate UI ──────────
-  if (!isAdmin) {
-    return (
-      <PageShell>
-        <div className="bg-white border border-slate-200 rounded-xl p-8 text-center">
-          <Shield className="w-10 h-10 text-amber-500 mx-auto mb-2" />
-          <h2 className="text-lg font-semibold text-slate-900">Accesso riservato</h2>
-          <p className="text-sm text-slate-500 mt-1">
-            Il cruscotto admin è riservato ai super_advisor.
-          </p>
-          <button
-            type="button"
-            onClick={() => navigate('/ticket')}
-            className="mt-4 px-4 py-2 text-sm font-medium text-white bg-blue-600 hover:bg-blue-700 rounded-lg"
-          >
-            Vai a Ticket &amp; Segnalazioni
-          </button>
-        </div>
-      </PageShell>
-    )
-  }
-
   return (
     <PageShell>
-      {/* Barra admin sopra la TicketList */}
-      <div className="bg-blue-50 border border-blue-200 rounded-xl p-3 flex items-center justify-between flex-wrap gap-3">
-        <div className="flex items-center gap-3 text-sm">
-          <button
-            type="button"
-            onClick={() => navigate('/ticket')}
-            className="text-xs text-blue-700 hover:text-blue-900 flex items-center gap-1"
-          >
-            <ArrowLeft className="w-3 h-3" /> Vista operatore
-          </button>
-          <div className="h-4 w-px bg-blue-200" />
-          <span className="flex items-center gap-1.5 text-blue-900 font-semibold">
-            <Shield className="w-4 h-4" /> Modalità Admin
-          </span>
-          {fermi.length > 0 && (
-            <span className="ml-2 px-2 py-0.5 text-xs rounded-full bg-orange-100 text-orange-800 border border-orange-200 flex items-center gap-1">
-              <Clock className="w-3 h-3" /> {fermi.length} fermi ≥ 3gg
-            </span>
-          )}
-        </div>
-        <p className="text-xs text-blue-700">
-          In più rispetto alla vista operatore: selezione multipla, esport CSV, chiudi senza lavorare.
-        </p>
-      </div>
-
-      {/* La stessa TicketList di /ticket, con adminMode + bulk bar custom */}
+      {/* La stessa TicketList della vista normale, con adminMode + bulk bar custom */}
       <TicketList
         tickets={tickets}
         loading={loading}
         onRefresh={load}
         onOpenDetail={(id) => navigate(`/ticket/${id}`)}
-        onCreate={() => navigate('/ticket')}  // crea passa dalla vista standard
+        onCreate={() => setCreateOpen(true)}
+        initialStato={initialStato}
         adminMode
+        adminPanel={tempiAperti ? (
+          <div className="bg-white border border-slate-200 rounded-xl p-4">
+            <h2 className="text-sm font-semibold text-slate-900 flex items-center gap-2">
+              <Clock className="w-4 h-4 text-orange-600" /> Tempi di risposta
+            </h2>
+            <p className="text-xs text-slate-500 mt-0.5">
+              Segnalazioni in attesa o in corso da 3 giorni o più.
+            </p>
+            {fermi.length === 0 ? (
+              <p className="text-sm text-emerald-700 mt-3">Nessuna segnalazione ferma da 3 giorni o più.</p>
+            ) : (
+              <ul className="mt-3 divide-y divide-slate-100">
+                {fermi.map(t => (
+                  <li
+                    key={t.id}
+                    className="py-1.5 flex items-center justify-between gap-3 text-sm cursor-pointer hover:bg-slate-50 rounded px-1"
+                    onClick={() => navigate(`/ticket/${t.id}`)}
+                  >
+                    <span className="truncate text-slate-800" title={t.titolo}>{t.titolo}</span>
+                    <span className="shrink-0 text-xs text-slate-500">
+                      {TICKET_STATO_LABEL[t.stato]} · ferma da {daysSince(t.creato_il)} giorni
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        ) : null}
         renderAdminHeaderExtras={() => (
           <>
             <button
@@ -506,7 +495,24 @@ export default function TicketAdminPage() {
               disabled={tickets.length === 0}
               className="px-3 py-2 text-sm font-medium text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 rounded-lg flex items-center gap-2 disabled:opacity-50"
             >
-              <Download className="w-4 h-4" /> Esporta CSV
+              <Download className="w-4 h-4" /> Esporta
+            </button>
+            <button
+              type="button"
+              onClick={() => setTempiAperti(v => !v)}
+              aria-pressed={tempiAperti}
+              className={`px-3 py-2 text-sm font-medium rounded-lg flex items-center gap-2 border ${
+                tempiAperti
+                  ? 'text-orange-800 bg-orange-50 border-orange-300 hover:bg-orange-100'
+                  : 'text-slate-700 bg-white border-slate-200 hover:bg-slate-50'
+              }`}
+            >
+              <Clock className="w-4 h-4" /> Tempi di risposta
+              {fermi.length > 0 && (
+                <span className="px-1.5 py-0.5 text-xs rounded-full bg-orange-100 text-orange-800 border border-orange-200">
+                  {fermi.length}
+                </span>
+              )}
             </button>
           </>
         )}
@@ -609,6 +615,12 @@ export default function TicketAdminPage() {
           </ul>
         </div>
       )}
+
+      <CreateTicketModal
+        open={createOpen}
+        onClose={() => setCreateOpen(false)}
+        onCreated={(t) => setTickets(prev => [t, ...prev])}
+      />
 
       {/* Modal import ticket batch (preview + conferma) */}
       {importModal && (

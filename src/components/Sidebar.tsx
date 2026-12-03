@@ -12,7 +12,7 @@ import {
   CalendarClock, UserCheck, Sparkles, Activity, Sliders,
   Upload, FolderArchive, TrendingUp, ChevronsUpDown, Building,
   Menu, X, ChevronsLeft, ChevronsRight,
-  MessageSquare, Shield, RefreshCw, ClipboardList, Wallet, Receipt, Percent, Scale, DoorOpen,
+  MessageSquare, RefreshCw, ClipboardList, Wallet, Receipt, Percent, Scale, DoorOpen,
   LucideIcon
 } from 'lucide-react'
 import { useState, useRef, useEffect, useMemo, createContext, useContext } from 'react'
@@ -138,9 +138,9 @@ function buildSections(labels: CompanyLabels): NavSection[] {
         // Visibile a TUTTI i ruoli operativi — chiunque incontri un problema
         // deve poter aprire una segnalazione senza chiedere permesso.
         { to: '/ticket', icon: MessageSquare, label: 'Segnalazioni', badgeKey: 'ticket-unseen', roles: ['super_advisor', 'ceo', 'cfo', 'coo', 'contabile', 'budget_approver'] },
-        // Cruscotto Admin: solo super_advisor (Patrizio + Lilian).
-        // Vista gestione con bulk actions, esport CSV, SLA, commenti AutoFix.
-        { to: '/ticket/admin', icon: Shield, label: 'Admin Segnalazioni', roles: ['super_advisor'] },
+        // Dal 03/12/2026 niente piu' «Admin Segnalazioni»: gli strumenti del
+        // super_advisor (selezione multipla, importa, esporta, tempi di
+        // risposta) stanno nella stessa pagina /ticket.
       ],
     },
   ]
@@ -180,7 +180,6 @@ export function buildBreadcrumbMap(
     '/report-sincronizzazioni': { section: 'Sistema', page: 'Report Sincronizzazioni' },
     '/impostazioni': { section: 'Sistema', page: 'Impostazioni' },
     '/ticket': { section: 'Supporto', page: 'Segnalazioni' },
-    '/ticket/admin': { section: 'Supporto', page: 'Admin Segnalazioni' },
   }
 }
 
@@ -260,7 +259,8 @@ export default function Sidebar({ mobileOpen, setMobileOpen, badges = {} }: Side
   // al viewer la scrittura è negata anche chiamando l'API direttamente. Qui
   // decidiamo solo cosa mostrare nel menu. Restano escluse le pagine che
   // esistono per scrivere o per amministrare: Impostazioni, Import Hub, AI
-  // Categorie, Chiusura cassa, Report Sincronizzazioni, Admin Segnalazioni.
+  // Categorie, Chiusura cassa, Report Sincronizzazioni (gli strumenti admin
+  // delle Segnalazioni compaiono solo al super_advisor dentro /ticket).
   const VIEWER_ROUTES = new Set<string>([
     '/', '/banche', '/cash-flow', '/fabbisogno', '/conto-economico', '/outlet',
     '/confronto-outlet', '/budget', '/fornitori', '/fatturazione',
