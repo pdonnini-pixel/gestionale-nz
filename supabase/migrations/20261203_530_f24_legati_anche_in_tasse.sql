@@ -9,6 +9,11 @@
 -- commissione. Vale per la chiusura notturna e per le scadenze già pagate (solo coppie univoche da
 -- tutte e due le parti). Sul movimento già riconciliato non cambia niente; le scadenze ricevono solo
 -- il legame mancante. I legami messi restano in _bkp_530_legami_aggiunti per il rollback.
+-- Voluto (revisore, 03/12/2026): un addebito già nella verifica degli F24 del personale
+-- (payroll_f24_checks.bank_transaction_ids) si lega alla scadenza fiscale dello stesso F24: è lo stesso
+-- pagamento visto da due lati (su NZ: «F24 ritenute e contributi dipendenti, settembre 2026»).
+-- Gli estratti carta (bank_statements.settled_bank_transaction_id) non sono in «tasse»: 0 casi su NZ.
+-- I legami messi dalla chiusura notturna dopo la 530 non sono nel backup, come per la 529.
 
 BEGIN;
 

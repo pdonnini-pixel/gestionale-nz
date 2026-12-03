@@ -82,7 +82,16 @@ $function$;
 UPDATE public.bank_transactions bt SET is_reconciled = false, reconciled_at = NULL
 FROM public._bkp_530_legami_aggiunti b
 JOIN public.fiscal_deadlines f ON f.id = b.fiscal_deadline_id AND f.bank_transaction_id = b.bank_transaction_id
-WHERE bt.id = b.bank_transaction_id AND NOT b.movimento_era_riconciliato;
+WHERE bt.id = b.bank_transaction_id AND NOT b.movimento_era_riconciliato
+  -- non riaprire un movimento che nel frattempo è stato usato per altro
+  AND bt.reconciled_invoice_id IS NULL
+  AND NOT EXISTS (SELECT 1 FROM public.payables x WHERE x.bank_transaction_id = bt.id)
+  AND NOT EXISTS (SELECT 1 FROM public.electronic_invoices x WHERE x.bank_transaction_id = bt.id)
+  AND NOT EXISTS (SELECT 1 FROM public.payroll_payment_links x WHERE x.bank_transaction_id = bt.id)
+  AND NOT EXISTS (SELECT 1 FROM public.outlet_daily_closing_deposits x WHERE x.bank_transaction_id = bt.id)
+  AND NOT EXISTS (SELECT 1 FROM public.acquirer_fees x WHERE x.bank_transaction_id = bt.id)
+  AND NOT EXISTS (SELECT 1 FROM public.closing_bank_matches x WHERE x.bank_transaction_id = bt.id)
+  AND NOT EXISTS (SELECT 1 FROM public.bank_statements x WHERE x.settled_bank_transaction_id = bt.id);
 UPDATE public.fiscal_deadlines f SET bank_transaction_id = NULL, updated_at = now()
 FROM public._bkp_530_legami_aggiunti b WHERE f.id = b.fiscal_deadline_id AND f.bank_transaction_id = b.bank_transaction_id;
 DROP TABLE IF EXISTS public._bkp_530_legami_aggiunti;
