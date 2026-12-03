@@ -68,7 +68,7 @@ const SOTTO: Record<string, Sottopagina> = {
   'presenze/conferme': { titolo: 'Dipendenti: Presenze, da confermare', parole: ['da confermare'] },
   'presenze/riepilogo': { titolo: 'Dipendenti: Presenze, riepilogo del mese', parole: ['riepilogo del mese'] },
   'presenze/studio': { titolo: 'Dipendenti: Presenze, il file per lo studio', parole: ['il file del mese per lo studio'] },
-  'presenze/regole': { titolo: 'Dipendenti: Presenze, regole', parole: ['pausa pagata', 'timbrature dal cellulare'] },
+  'presenze/regole': { titolo: 'Dipendenti: Presenze, regole e avvisi', parole: ['pausa pagata', 'timbrature dal cellulare'] },
   'ferie/richieste': { titolo: 'Dipendenti: Ferie e permessi, le richieste', parole: ['ferie e permessi: le richieste'] },
   'ferie/piano': { titolo: 'Dipendenti: Ferie e permessi, il piano ferie', parole: ['il piano ferie'] },
   'ferie/approvazioni': { titolo: 'Dipendenti: Ferie e permessi, le approvazioni', parole: ['ferie e permessi: le approvazioni'] },
