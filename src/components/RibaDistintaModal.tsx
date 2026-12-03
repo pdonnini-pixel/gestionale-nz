@@ -11,6 +11,8 @@ import { Modal } from './ui/Modal'
 import { supabase } from '../lib/supabase'
 import { useToast } from './Toast'
 import { extractDistinta, DistintaExtractError, type DistintaExtract } from '../lib/ribaDistintaExtract'
+import { leggiDistintaMps } from '../lib/documentiBanca'
+import { extractPdfLines } from '../lib/pdfText'
 import { fmt } from '../pages/scadenzario/helpers'
 import { Upload, CheckCircle2, AlertTriangle, Loader2, ChevronDown, ChevronRight } from 'lucide-react'
 
@@ -153,11 +155,37 @@ export default function RibaDistintaModal({
       if (giaErr) throw new Error(`Controllo della distinta già caricata non riuscito: ${giaErr.message}`)
       const gia = giaRow as { id: string; created_at: string | null; status: string | null } | null
 
+      // Una porta sola per la distinta (revisione del 03/12/2026): si carica in Banche → Documenti
+      // banca, che chiude da sola gli effetti con importo, fornitore e numero di fattura. Qui si
+      // riapre solo una distinta gia' caricata, per abbinare a mano gli effetti rimasti.
+      // Le distinte MPS in PDF le legge Documenti banca: se e' una di quelle e non e' ancora caricata,
+      // si carica li'. Le altre (CSV, Excel, altre banche) Documenti banca non le legge: si registrano qui.
+      // Si rimanda solo quello che Documenti banca accetterebbe davvero: una distinta MPS leggibile e gia'
+      // ricevuta dalla banca (stesso controllo di stato di Documenti banca). Una distinta gia' caricata con
+      // un altro file (stesso numero di supporto) si riapre come quella (revisore, 03/12/2026).
+      let giaDaSupporto: { id: string; created_at: string | null; status: string | null } | null = null
+      if (!gia && /\.pdf$/i.test(file.name)) {
+        let mps = false
+        try {
+          const dist = leggiDistintaMps(await extractPdfLines(file))
+          if (dist?.supporto) {
+            const { data } = await sb.from('riba_distinte').select('id, created_at, status').eq('company_id', companyId).eq('supporto', dist.supporto).maybeSingle()
+            giaDaSupporto = (data as typeof giaDaSupporto) ?? null
+          }
+          mps = !giaDaSupporto && !!dist?.disposizioni?.length && (!dist.stato || /RICEVUT|ESEGUIT|PAGAT|ACCOLT|CONTABILIZZAT/i.test(dist.stato))
+        } catch { mps = false }
+        if (mps) {
+          toast({ type: 'warning', duration: 12000, message: 'Questa distinta MPS non è ancora stata caricata: caricala in Banche → Documenti banca, che chiude da sola gli effetti con importo, fornitore e numero di fattura. Qui poi abbini a mano quelli rimasti.' })
+          setBusy(false)
+          return
+        }
+      }
+      const giaTrovata = gia ?? giaDaSupporto
       let did: string
       let righeNuove = false
-      if (gia) {
-        did = gia.id
-        const quando = gia.created_at ? new Date(gia.created_at).toLocaleDateString('it-IT') : ''
+      if (giaTrovata) {
+        did = giaTrovata.id
+        const quando = giaTrovata.created_at ? new Date(giaTrovata.created_at).toLocaleDateString('it-IT') : ''
         toast({ type: 'info', message: `Questa distinta era già stata caricata${quando ? ` il ${quando}` : ''}: riapro quella, senza registrarla di nuovo.` })
         // Se una prova precedente si era fermata prima delle righe, si completano.
         const { count } = await sb.from('riba_distinta_lines').select('id', { count: 'exact', head: true }).eq('distinta_id', did)
@@ -253,13 +281,13 @@ export default function RibaDistintaModal({
   if (!open) return null
 
   return (
-    <Modal open={open} onClose={onClose} title="Distinta ricevute bancarie (RiBa)" maxWidthClass="max-w-3xl" closeOnBackdrop={false}>
+    <Modal open={open} onClose={onClose} title="Abbina effetti RiBa" maxWidthClass="max-w-3xl" closeOnBackdrop={false}>
       {phase === 'upload' ? (
         <div className="space-y-4">
           <p className="text-sm text-slate-600">
-            Carica la distinta che ti restituisce la banca (PDF, CSV o Excel). Il sistema legge le
-            righe e le confronta con le scadenze RiBa: chiude <strong>solo</strong> ciò che coincide
-            <strong> al centesimo</strong>. Gli effetti cumulativi li componi selezionando le fatture.
+            La distinta si carica in <strong>Banche → Documenti banca</strong>: lì si chiudono da soli gli effetti
+            che tornano <strong>al centesimo</strong> con fornitore e numero di fattura. Qui scegli il file di una
+            distinta <strong>già caricata</strong> per abbinare a mano gli effetti rimasti, selezionando le fatture. Le distinte che Documenti banca non legge (CSV, Excel, altre banche) si caricano da qui.
           </p>
           <div>
             <label className="block text-xs font-medium text-slate-500 mb-1">Banca di addebito (facoltativa)</label>

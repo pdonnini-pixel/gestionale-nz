@@ -9,25 +9,20 @@
 //               il ricavo registrato e' piu' basso del vero. Senza l'estratto
 //               conto quel costo non e' conoscibile.
 //
-// Da qui si caricano gli estratti Amex e Nexi, anche dentro uno zip: gli
+// Gli estratti Amex e Nexi si caricano in Banche → Documenti banca (dal 03/12/2026, porta unica),
+// anche dentro uno zip, con lib/commissioniImport: gli
 // archivi vengono aperti nel browser, ogni PDF viene riconosciuto dal suo
 // contenuto (acquirer, punto vendita, mese), rinominato di conseguenza e messo
 // su Storage (archiviaFile -> import_documents); i numeri finiscono in
 // acquirer_fees con il documento agganciato alla riga.
-import { useState, useEffect, useMemo, useCallback, useRef } from 'react'
-import { Percent, Upload, Loader2, AlertTriangle, CheckCircle2, FileText, RefreshCw } from 'lucide-react'
+import { useState, useEffect, useMemo, useCallback } from 'react'
+import { Percent, Upload, Loader2, FileText, RefreshCw } from 'lucide-react'
 import { supabase } from '../lib/supabase'
 import { useCompany } from '../hooks/useCompany'
-import { useAuth } from '../hooks/useAuth'
 import { useToast } from '../components/Toast'
-import { extractPdfLines } from '../lib/pdfText'
-import { archiviaFile, sostituisciPrecedenti, avvisoArchiviazioneFallita } from '../lib/archivioFile'
-import { espandiZip } from '../lib/zipFiles'
 import TableScroll from '../components/ui/TableScroll'
 import {
   fetchCommissioni, fetchContratti, totaliPerOutlet, fetchRigheCaricate, ultimiCaricamenti, meseAtteso,
-  parseAmexStatement, parseNexiStatement, tipoEstratto,
-  nomeDocumento, funzioneArchivio,
   type CommissioneRiga, type ContrattoAcquirer, type RigaCaricata,
 } from '../lib/acquirerFees'
 import { formatEuro } from '../lib/cashClosings'
@@ -37,11 +32,9 @@ const MESI_LUNGHI = ['gennaio', 'febbraio', 'marzo', 'aprile', 'maggio', 'giugno
 // Importi sempre in euro: «1.234,56 €».
 const eur = formatEuro
 
-type Esito = { file: string; ok: boolean; testo: string }
 
 export default function CommissioniIncasso() {
   const { company } = useCompany()
-  const { profile } = useAuth()
   const { toast } = useToast()
   const companyId = company?.id ?? null
 
@@ -49,11 +42,7 @@ export default function CommissioniIncasso() {
   const [righe, setRighe] = useState<CommissioneRiga[]>([])
   const [contratti, setContratti] = useState<ContrattoAcquirer[]>([])
   const [loading, setLoading] = useState(false)
-  const [caricamento, setCaricamento] = useState(false)
-  const [esiti, setEsiti] = useState<Esito[]>([])
   const [caricate, setCaricate] = useState<RigaCaricata[]>([])
-  const [trascina, setTrascina] = useState(false)
-  const inputFile = useRef<HTMLInputElement>(null)
 
   const carica = useCallback(async () => {
     if (!companyId) return
@@ -101,121 +90,6 @@ export default function CommissioniIncasso() {
   const ultimi = useMemo(() => ultimiCaricamenti(caricate, contratti, atteso), [caricate, contratti, atteso])
   const mancanti = ultimi.filter(u => u.manca).length
   const daStima = useMemo(() => righe.filter(r => r.source !== 'documento'), [righe])
-
-  // --- Caricamento estratti -------------------------------------------------
-
-  const importa = useCallback(async (scelti: FileList | File[]) => {
-    if (!companyId) return
-    setCaricamento(true)
-    const nuovi: Esito[] = []
-    try {
-      // Gli estratti arrivano quasi sempre in un archivio unico: si apre qui,
-      // cosi' nessuno deve estrarlo a mano prima di trascinarlo.
-      const { files, problemi } = await espandiZip(Array.from(scelti), { estensioni: ['pdf'] })
-      for (const p of problemi) nuovi.push({ file: p.zip, ok: false, testo: p.testo })
-
-      for (const { file, daZip } of files) {
-        const etichettaFile = daZip ? `${daZip} › ${file.name}` : file.name
-        try {
-          const lines = await extractPdfLines(file)
-          const tipo = tipoEstratto(lines)
-          if (!tipo) {
-            // I PDF che sono solo immagine (scansioni) non hanno testo da leggere.
-            nuovi.push({ file: etichettaFile, ok: false, testo: lines.length < 5
-              ? 'nessun testo nel PDF: sembra una scansione, serve il documento originale'
-              : 'non sembra un estratto conto Amex o Nexi' })
-            continue
-          }
-
-          const letture = tipo === 'amex'
-            ? (() => {
-                const st = parseAmexStatement(lines)
-                return st ? { anno: st.anno, mese: st.mese, etichetta: `Amex ${st.numero}`,
-                  voci: st.puntiVendita.map(p => ({
-                    code: p.merchant_code, gross: p.lordo, fee: p.commissioni, fixed: 0, stamp: 0, mode: 'lordo' as const,
-                  })) } : null
-              })()
-            : (() => {
-                const st = parseNexiStatement(lines)
-                return st ? { anno: st.anno, mese: st.mese, etichetta: `Nexi ${st.merchant_code}`,
-                  voci: [{ code: st.merchant_code, gross: st.negoziato, fee: st.commissioni,
-                    fixed: st.acquiring, stamp: st.bollo, mode: st.settlement_mode }] } : null
-              })()
-
-          if (!letture || !letture.voci.length) {
-            nuovi.push({ file: etichettaFile, ok: false, testo: 'documento riconosciuto ma non leggibile' })
-            continue
-          }
-
-          // Chi e' il documento lo dice il suo contenuto, non il nome del file:
-          // l'Amex copre tutti i punti vendita, il Nexi ne riguarda uno solo.
-          const contrattiDelFile = letture.voci
-            .map(v => contratti.find(c => c.merchant_code === v.code))
-            .filter((c): c is ContrattoAcquirer => !!c)
-          const chi = tipo === 'nexi'
-            ? (contrattiDelFile[0]?.outlet_code || letture.voci[0].code)
-            : null
-          const nomeNuovo = nomeDocumento({ acquirer: tipo, anno: letture.anno, mese: letture.mese, chi })
-          const funzione = funzioneArchivio(tipo, chi)
-          const rinominato = file.name === nomeNuovo ? file : new File([file], nomeNuovo, { type: file.type || 'application/pdf' })
-
-          // Il file va in archivio prima dei numeri: se Storage non risponde i
-          // dati si salvano lo stesso e l'avviso lo dice (regola di archivioFile).
-          const archiviato = await archiviaFile({
-            file: rinominato, companyId, userId: profile?.id ?? null, modulo: 'Banche',
-            funzione,
-            year: letture.anno, month: letture.mese,
-            referenceTable: 'acquirer_fees',
-            note: `${letture.etichetta}${daZip ? ` (da ${daZip})` : ''} — file originale: ${file.name}`,
-          })
-          if (archiviato.errore) toast({ type: 'warning', message: avvisoArchiviazioneFallita(file.name, archiviato.errore) })
-          // Ricaricare lo stesso estratto sostituisce il precedente, non lo affianca.
-          else await sostituisciPrecedenti({ companyId, funzione, year: letture.anno, month: letture.mese, nuovoId: archiviato.id })
-
-          const senzaContratto: string[] = []
-          for (const v of letture.voci) {
-            const contratto = contratti.find(c => c.merchant_code === v.code)
-            if (!contratto) { senzaContratto.push(v.code); continue }
-            const { error } = await supabase.from('acquirer_fees').upsert({
-              company_id: companyId,
-              contract_id: contratto.id,
-              outlet_id: contratto.outlet_id,
-              period_year: letture.anno,
-              period_month: letture.mese,
-              gross_amount: v.gross,
-              fee_amount: v.fee,
-              fixed_amount: v.fixed,
-              stamp_amount: v.stamp,
-              settlement_mode: v.mode,
-              source: 'documento',
-              document_id: archiviato.id,
-              note: letture.etichetta,
-              updated_at: new Date().toISOString(),
-            }, { onConflict: 'contract_id,period_year,period_month' })
-            if (error) throw error
-          }
-
-          const scritte = letture.voci.length - senzaContratto.length
-          const dove = `archiviato come ${nomeNuovo}`
-          const periodo = `${MESI_BREVI[letture.mese - 1]} ${letture.anno}`
-          nuovi.push({
-            file: etichettaFile, ok: scritte > 0,
-            testo: senzaContratto.length
-              ? `${periodo}: ${scritte} punti vendita aggiornati, ${dove}. Codici non censiti: ${senzaContratto.join(', ')}`
-              : `${periodo}: ${scritte} ${scritte === 1 ? 'punto vendita aggiornato' : 'punti vendita aggiornati'}, ${dove}`,
-          })
-        } catch (e) {
-          nuovi.push({ file: etichettaFile, ok: false, testo: (e as Error).message })
-        }
-      }
-      setEsiti(nuovi)
-      if (nuovi.some(n => n.ok)) { toast({ type: 'success', message: 'Estratti caricati' }); await carica() }
-      else if (nuovi.length) toast({ type: 'warning', message: 'Nessun estratto riconosciuto' })
-    } finally {
-      setCaricamento(false)
-      if (inputFile.current) inputFile.current.value = ''
-    }
-  }, [companyId, contratti, profile, toast, carica])
 
   // --- Vista ----------------------------------------------------------------
 
@@ -288,25 +162,12 @@ export default function CommissioniIncasso() {
       </div>
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-        <div
-          role="button"
-          tabIndex={0}
-          onClick={() => { if (!caricamento) inputFile.current?.click() }}
-          onKeyDown={e => { if ((e.key === 'Enter' || e.key === ' ') && !caricamento) { e.preventDefault(); inputFile.current?.click() } }}
-          onDragOver={e => { e.preventDefault(); setTrascina(true) }}
-          onDragLeave={() => setTrascina(false)}
-          onDrop={e => {
-            e.preventDefault()
-            setTrascina(false)
-            if (!caricamento && e.dataTransfer.files.length) void importa(Array.from(e.dataTransfer.files))
-          }}
-          className={`cursor-pointer rounded-xl border-2 border-dashed p-5 transition-colors ${
-            trascina ? 'border-indigo-500 bg-indigo-50' : 'border-gray-300 bg-white hover:border-indigo-400 hover:bg-gray-50'
-          } ${caricamento ? 'opacity-60' : ''}`}
-        >
+        {/* Una porta sola per i file della banca (revisione del 03/12/2026): gli estratti Amex e Nexi si
+            caricano in Documenti banca, che li riconosce, li archivia e li salva qui (lib/commissioniImport). */}
+        <div className="rounded-xl border-2 border-dashed border-indigo-300 bg-indigo-50/40 p-5">
           <div className="flex items-center gap-2 text-sm font-semibold text-gray-900">
-            {caricamento ? <Loader2 className="h-5 w-5 animate-spin text-indigo-600" /> : <Upload className="h-5 w-5 text-indigo-600" />}
-            {caricamento ? 'Leggo gli estratti…' : 'Trascina qui gli estratti, oppure clicca per sceglierli'}
+            <Upload className="h-5 w-5 text-indigo-600" />
+            Gli estratti si caricano in <a href="/banche?tab=documenti" className="text-indigo-700 underline">Banche → Documenti banca</a>
           </div>
           <div className="mt-3 space-y-2 text-sm text-gray-600">
             <p className="font-medium text-gray-700">Cosa caricare, ogni mese:</p>
@@ -315,20 +176,11 @@ export default function CommissioniIncasso() {
               <li><span className="font-medium">Nexi</span>: l'estratto conto mensile, un PDF per ogni punto vendita.</li>
             </ul>
             <p>
-              Vanno bene i PDF singoli o lo zip ricevuto per mail. I PDF devono essere quelli scaricati dal
-              portale: le scansioni sono fotografie della pagina e non si possono leggere. Il canone dei POS
-              non sta in questi estratti.
+              Vanno bene i PDF singoli o lo zip ricevuto per mail, insieme agli altri file della banca: Documenti banca
+              li riconosce da soli e le commissioni compaiono qui. I PDF devono essere quelli scaricati dal portale:
+              le scansioni non si possono leggere. Il canone dei POS non sta in questi estratti.
             </p>
           </div>
-          <input
-            ref={inputFile}
-            type="file"
-            accept="application/pdf,.zip,application/zip,application/x-zip-compressed"
-            multiple
-            className="hidden"
-            onClick={e => e.stopPropagation()}
-            onChange={e => { if (e.target.files?.length) void importa(e.target.files) }}
-          />
         </div>
 
         <div className="rounded-xl border border-gray-200 bg-white p-5">
@@ -385,23 +237,6 @@ export default function CommissioniIncasso() {
         </div>
       </div>
 
-      {esiti.length > 0 && (
-        <div className="space-y-2">
-          {esiti.map((e, i) => (
-            <div
-              key={`${e.file}-${i}`}
-              className={`flex items-start gap-2 rounded-lg border p-3 text-sm ${
-                e.ok ? 'border-emerald-200 bg-emerald-50 text-emerald-900' : 'border-amber-200 bg-amber-50 text-amber-900'
-              }`}
-            >
-              {e.ok ? <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" /> : <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />}
-              <div>
-                <span className="font-medium">{e.file}</span> — {e.testo}
-              </div>
-            </div>
-          ))}
-        </div>
-      )}
 
       {daStima.length > 0 && (
         <div className="flex items-start gap-2 rounded-lg border border-blue-200 bg-blue-50 p-3 text-sm text-blue-900">

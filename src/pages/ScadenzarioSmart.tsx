@@ -5,7 +5,7 @@ import { creditNoteResidual } from '../lib/payableOpenAmount';
 import {
   Calendar, TrendingUp, TrendingDown, Filter, AlertCircle, Clock,
   DollarSign, BarChart3, Eye, EyeOff, ChevronDown, CheckCircle2,
-  AlertTriangle, Clock3, Plus, Edit2, Trash2, Save, X, Download, Upload, Link2,
+  AlertTriangle, Clock3, Plus, Edit2, Trash2, Save, X, Download, Link2,
   CheckSquare, Square, Settings, Send, Ban, Wallet, Repeat,
   ChevronRight, ChevronLeft, Landmark, Building2, Search, RefreshCw,
   List, CalendarDays, Receipt, Loader2, RotateCcw
@@ -3490,10 +3490,10 @@ const ScadenzarioSmart = () => {
             {canManageRiba && (
               <button
                 onClick={() => setRibaDistintaOpen(true)}
-                title="Carica la distinta della banca (PDF/CSV/Excel): il sistema chiude le scadenze RiBa che coincidono AL CENTESIMO, il resto resta da verificare."
+                title="La distinta si carica in Banche → Documenti banca, che chiude da sola gli effetti con importo, fornitore e numero di fattura. Qui riapri una distinta già caricata per abbinare a mano gli effetti rimasti; le distinte che Documenti banca non legge (CSV, Excel, altre banche) si caricano da qui."
                 className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-medium bg-teal-50 text-teal-700 border-teal-200 hover:bg-teal-100">
-                <Upload size={12} />
-                Carica distinta RiBa
+                <Link2 size={12} />
+                Abbina effetti RiBa
               </button>
             )}
             {canManageRiba && (

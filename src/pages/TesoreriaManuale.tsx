@@ -34,7 +34,6 @@ import PrimaNota from './PrimaNota'
 import CommissioniIncasso from './CommissioniIncasso'
 import OpenBankingAcube from '../components/OpenBankingAcube'
 import FinanziamentiTab from '../components/FinanziamentiTab'
-import EstrattiContoImport from '../components/EstrattiContoImport'
 import DocumentiBanca from '../components/DocumentiBanca'
 import AllegatiMovimento, { contaAllegatiMovimenti } from '../components/AllegatiMovimento'
 import CellTooltip from '../components/Tooltip'
@@ -3771,9 +3770,12 @@ function TabRiconciliazione({ transactions, payables, accounts, companyId, onRef
       {/* Riepilogo del giorno (controllo operativo) */}
       <RiepilogoGiornaliero companyId={companyId} accounts={accounts} />
 
-      {/* Causali estese dall'estratto conto: la banca manda i bonifici senza il
-          nome di chi incassa, nel file dell'estratto conto quel nome c'e'. */}
-      <EstrattiContoImport companyId={companyId} onRefresh={onRefresh} />
+      {/* Le causali estese le scrive Documenti banca quando applica l'estratto conto
+          (apply_bank_statement completa statement_description dove manca): qui c'era un
+          secondo caricamento dello stesso file. Una porta sola (revisione del 03/12/2026). */}
+      <p className="text-sm text-slate-600 bg-slate-50 border border-slate-200 rounded-lg px-3 py-2">
+        Le causali complete dei bonifici arrivano dall'estratto conto: caricalo in <a href="/banche?tab=documenti" className="text-blue-700 underline font-medium">Documenti banca</a>, che applica saldi e causali in un colpo solo.
+      </p>
 
       {/* Toggle vista: Da riconciliare / Riconciliati */}
       <div className="inline-flex rounded-lg border border-slate-200 bg-white p-0.5 shadow-sm">

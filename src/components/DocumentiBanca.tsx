@@ -22,6 +22,8 @@ import {
   type EsitoCarta, type EsitoDistinta, type DistintaRiba,
 } from '../lib/documentiBanca'
 import { sourceLabelOf, type CardStatementParsed } from '../lib/cartaEstratto'
+import { importaEstrattoCommissioni } from '../lib/commissioniImport'
+import { fetchContratti } from '../lib/acquirerFees'
 import { espandiZip } from '../lib/zipFiles'
 import ChatDocumentiBanca from './ChatDocumentiBanca'
 
@@ -59,7 +61,7 @@ const nomeConto = (c: ContoLite): string => {
 
 // Dove si caricano, per ora, i documenti che qui non si applicano.
 const DOVE: Partial<Record<TipoDocumento, string>> = {
-  commissioni: 'Gli estratti commissioni Nexi/Amex per ora si caricano in Banche → Commissioni.',
+  commissioni: 'Gli estratti commissioni Amex e Nexi si leggono solo in PDF: carica il PDF scaricato dal portale. Non è stato toccato niente.',
   sconosciuto: 'Non ho riconosciuto il documento: non è stato toccato niente.',
 }
 
@@ -316,7 +318,7 @@ export default function DocumentiBanca({ companyId, accounts, onRefresh }: Props
       if (tipo === 'distinta_riba') {
         const dist = leggiDistintaMps(righeTesto)
         if (!dist || dist.disposizioni.length === 0) {
-          aggiorna(key, { stato: 'altro', tipo, messaggio: 'Di questa distinta non riesco a leggere gli effetti: si leggono le distinte MPS in PDF («Distinta Effetti Pagati» e la vecchia «Distinta di ritiro effetti pagati»). Le altre per ora si caricano da Scadenzario → «Carica distinta RiBa».' })
+          aggiorna(key, { stato: 'altro', tipo, messaggio: 'Di questa distinta non riesco a leggere gli effetti: si leggono le distinte MPS in PDF («Distinta Effetti Pagati» e la vecchia «Distinta di ritiro effetti pagati»). Le altre si caricano da Scadenzario → «Abbina effetti RiBa».' })
           return
         }
         if (dist.stato && !RE_STATO_OK.test(dist.stato)) {
@@ -325,6 +327,22 @@ export default function DocumentiBanca({ companyId, accounts, onRefresh }: Props
         }
         aggiorna(key, { tipo })
         await applicaDistinta({ ...voce, tipo }, dist, hash, dalPdf)
+        return
+      }
+      // Estratti commissioni Amex e Nexi: si salvano qui (porta unica, 03/12/2026), con la stessa
+      // lettura che aveva la pagina Commissioni (lib/commissioniImport).
+      if (tipo === 'commissioni' && companyId && dalPdf) {
+        let es
+        try {
+          const contratti = await fetchContratti(companyId)
+          es = await importaEstrattoCommissioni({ file, companyId, userId, contratti, righe: righeTesto })
+        } catch (e) {
+          aggiorna(key, { stato: 'errore', tipo, messaggio: `Estratto commissioni letto, ma il salvataggio non è riuscito: ${messaggioErrore(e)}` })
+          return
+        }
+        if (es.ok) aggiorna(key, { stato: 'fatto', tipo, frase: `Commissioni ${es.testo}${es.avvisoArchivio ? ` (${es.avvisoArchivio})` : ''}` })
+        else aggiorna(key, { stato: 'altro', tipo, messaggio: `Estratto commissioni: ${es.testo}. Non è stato salvato niente.` })
+        onRefresh?.()
         return
       }
       if (tipo !== 'estratto_conto') {
