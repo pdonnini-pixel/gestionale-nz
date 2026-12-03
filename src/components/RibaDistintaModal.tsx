@@ -160,20 +160,32 @@ export default function RibaDistintaModal({
       // riapre solo una distinta gia' caricata, per abbinare a mano gli effetti rimasti.
       // Le distinte MPS in PDF le legge Documenti banca: se e' una di quelle e non e' ancora caricata,
       // si carica li'. Le altre (CSV, Excel, altre banche) Documenti banca non le legge: si registrano qui.
+      // Si rimanda solo quello che Documenti banca accetterebbe davvero: una distinta MPS leggibile e gia'
+      // ricevuta dalla banca (stesso controllo di stato di Documenti banca). Una distinta gia' caricata con
+      // un altro file (stesso numero di supporto) si riapre come quella (revisore, 03/12/2026).
+      let giaDaSupporto: { id: string; created_at: string | null; status: string | null } | null = null
       if (!gia && /\.pdf$/i.test(file.name)) {
         let mps = false
-        try { mps = !!leggiDistintaMps(await extractPdfLines(file))?.disposizioni?.length } catch { mps = false }
+        try {
+          const dist = leggiDistintaMps(await extractPdfLines(file))
+          if (dist?.supporto) {
+            const { data } = await sb.from('riba_distinte').select('id, created_at, status').eq('company_id', companyId).eq('supporto', dist.supporto).maybeSingle()
+            giaDaSupporto = (data as typeof giaDaSupporto) ?? null
+          }
+          mps = !giaDaSupporto && !!dist?.disposizioni?.length && (!dist.stato || /RICEVUT|ESEGUIT|PAGAT|ACCOLT|CONTABILIZZAT/i.test(dist.stato))
+        } catch { mps = false }
         if (mps) {
           toast({ type: 'warning', duration: 12000, message: 'Questa distinta MPS non è ancora stata caricata: caricala in Banche → Documenti banca, che chiude da sola gli effetti con importo, fornitore e numero di fattura. Qui poi abbini a mano quelli rimasti.' })
           setBusy(false)
           return
         }
       }
+      const giaTrovata = gia ?? giaDaSupporto
       let did: string
       let righeNuove = false
-      if (gia) {
-        did = gia.id
-        const quando = gia.created_at ? new Date(gia.created_at).toLocaleDateString('it-IT') : ''
+      if (giaTrovata) {
+        did = giaTrovata.id
+        const quando = giaTrovata.created_at ? new Date(giaTrovata.created_at).toLocaleDateString('it-IT') : ''
         toast({ type: 'info', message: `Questa distinta era già stata caricata${quando ? ` il ${quando}` : ''}: riapro quella, senza registrarla di nuovo.` })
         // Se una prova precedente si era fermata prima delle righe, si completano.
         const { count } = await sb.from('riba_distinta_lines').select('id', { count: 'exact', head: true }).eq('distinta_id', did)

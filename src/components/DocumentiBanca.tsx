@@ -61,6 +61,7 @@ const nomeConto = (c: ContoLite): string => {
 
 // Dove si caricano, per ora, i documenti che qui non si applicano.
 const DOVE: Partial<Record<TipoDocumento, string>> = {
+  commissioni: 'Gli estratti commissioni Amex e Nexi si leggono solo in PDF: carica il PDF scaricato dal portale. Non è stato toccato niente.',
   sconosciuto: 'Non ho riconosciuto il documento: non è stato toccato niente.',
 }
 
@@ -331,8 +332,14 @@ export default function DocumentiBanca({ companyId, accounts, onRefresh }: Props
       // Estratti commissioni Amex e Nexi: si salvano qui (porta unica, 03/12/2026), con la stessa
       // lettura che aveva la pagina Commissioni (lib/commissioniImport).
       if (tipo === 'commissioni' && companyId && dalPdf) {
-        const contratti = await fetchContratti(companyId)
-        const es = await importaEstrattoCommissioni({ file, companyId, userId, contratti, righe: righeTesto })
+        let es
+        try {
+          const contratti = await fetchContratti(companyId)
+          es = await importaEstrattoCommissioni({ file, companyId, userId, contratti, righe: righeTesto })
+        } catch (e) {
+          aggiorna(key, { stato: 'errore', tipo, messaggio: `Estratto commissioni letto, ma il salvataggio non è riuscito: ${messaggioErrore(e)}` })
+          return
+        }
         if (es.ok) aggiorna(key, { stato: 'fatto', tipo, frase: `Commissioni ${es.testo}${es.avvisoArchivio ? ` (${es.avvisoArchivio})` : ''}` })
         else aggiorna(key, { stato: 'altro', tipo, messaggio: `Estratto commissioni: ${es.testo}. Non è stato salvato niente.` })
         onRefresh?.()
