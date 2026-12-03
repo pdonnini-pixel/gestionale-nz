@@ -48,6 +48,7 @@ import { etichettaMese, type Mese } from '../lib/periodoVuoto';
 import { isSellingOutlet } from '../hooks/useOutlets';
 import { GlassTooltip, AXIS_STYLE, GRID_STYLE, PALETTE, getOutletColor, fmtEuro } from '../components/ChartTheme';
 import { useAuth } from '../hooks/useAuth';
+import { stessaAzienda } from '../lib/stessaAzienda';
 import { useCompany } from '../hooks/useCompany';
 import { useCompanyLabels, labelsDa, type CompanyLabels } from '../hooks/useCompanyLabels';
 // lib/pdfText importa pdfjs-dist a livello modulo (~350KB gzip): la si carica
@@ -468,7 +469,7 @@ export default function Dipendenti() {
   // montate da quando servono la prima volta: cambiare scheda o area non deve perdere
   // un'anteprima in attesa di conferma né l'esito di un salvataggio (regola fissa dei
   // caricamenti). Si vedono solo quando sono la scheda aperta.
-  const [flussiVivi, setFlussiVivi] = useState<{ costi: boolean; lordi: boolean }>({ costi: false, lordi: false });
+  const [flussiVivi, setFlussiVivi] = useState<{ costi: boolean; lordi: boolean; ratei: boolean }>({ costi: false, lordi: false, ratei: false });
   useEffect(() => {
     if (view === 'costi' || view === 'lordi') setFlussiVivi((f) => (f[view] ? f : { ...f, [view]: true }));
   }, [view]);
@@ -476,7 +477,7 @@ export default function Dipendenti() {
     const nonce = Date.now();
     // La pagina NON cambia scheda da sola: il file si salva nella sua scheda, montata ma
     // nascosta, e la zona di caricamento dice com'è andata ovunque ci si trovi.
-    const dove = f.dest === 'netti' ? 'costi' : 'lordi';
+    const dove = f.dest === 'netti' ? 'costi' : f.dest === 'ratei' ? 'ratei' : 'lordi';
     setFlussiVivi((x) => (x[dove] ? x : { ...x, [dove]: true }));
     // La pagina va sul mese del file: dopo il salvataggio si vede subito cosa
     // e' arrivato (il 08/10 restava sul mese corrente, vuoto).
@@ -1259,9 +1260,17 @@ export default function Dipendenti() {
                 {ferieTab === 'richieste' && <RichiesteFerie companyId={COMPANY_ID} userId={USER_ID} />}
                 {ferieTab === 'piano' && <PianoFerie companyId={COMPANY_ID} />}
                 {ferieTab === 'approvazioni' && <ApprovazioniFerie companyId={COMPANY_ID} userId={USER_ID} />}
-                {ferieTab === 'ratei' && <RateiFerieImport companyId={COMPANY_ID} userId={USER_ID} />}
               </Suspense>
             </>
+          )}
+          {/* «Saldi dalle paghe» resta montata da quando serve: un tabulato dei ratei arrivato dalla zona
+              dei file paghe si salva qui anche se si e' in un'altra scheda (03/12/2026, come costi e lordi). */}
+          {((view === 'ferie' && ferieTab === 'ratei') || flussiVivi.ratei) && (
+            <div className={view === 'ferie' && ferieTab === 'ratei' ? '' : 'hidden'}>
+              <Suspense fallback={<div className="text-slate-400 py-12 text-center">Caricamento…</div>}>
+                <RateiFerieImport companyId={COMPANY_ID} userId={USER_ID} inArrivo={inArrivo} />
+              </Suspense>
+            </div>
           )}
         </>
       )}
@@ -2837,10 +2846,12 @@ function nameIndex(emps: { id: string; nome: string | null; cognome: string | nu
   return out;
 }
 
-function CostiLordoDipendentiBlock({ companyId, userId, outlets, year, month, monthLabel, prospettoByOutlet, prospettoByMonth }: {
+function CostiLordoDipendentiBlock({ companyId, userId, outlets, year, month, monthLabel, prospettoByOutlet, prospettoByMonth, inArrivo }: {
   companyId: string; userId: string | null; outlets: OutletRow[]; year: number; month: number; monthLabel: string;
   prospettoByOutlet: Map<string, number>;
   prospettoByMonth: Map<number, { costo: number; dip: number; outlet: number }>;
+  /** la «Statistica costo orario» trascinata nella zona «Carica i file dello studio paghe» */
+  inArrivo?: FileInArrivo | null;
 }) {
   const labels = useCompanyLabels();
   const { toast } = useToast();
@@ -2864,8 +2875,26 @@ function CostiLordoDipendentiBlock({ companyId, userId, outlets, year, month, mo
   const [companyPick, setCompanyPick] = useState<{ pages: any[][]; companies: { code: string; name: string }[]; fileName: string } | null>(null);
   const [preview, setPreview] = useState<{ companyCode: string; companyName: string; res: ReturnType<typeof parseStatisticaCostoOrario>; fileName: string } | null>(null);
   // Il PDF resta a disposizione fino alla conferma, poi va in archivio.
-  const [fileObj, setFileObj] = useState<File | null>(null);
+  const [fileObjState, setFileObj] = useState<File | null>(null);
+  const fileObj = fileObjState;
   const fileRef = useRef<HTMLInputElement | null>(null);
+  // File arrivato dalla zona dei file paghe (dal 03/12/2026, porta unica): si salva da solo e si
+  // risponde alla zona. Si chiede solo se il file sostituirebbe mesi gia' salvati con cifre diverse,
+  // se i totali non tornano o se nel file ci sono piu' aziende e il nome non dice quale.
+  const { company } = useCompany();
+  const autoNonce = useRef<number | null>(null);
+  const rispondi = (stato: 'salvato' | 'da_confermare' | 'errore', testo: string) => {
+    if (autoNonce.current == null) return;
+    segnalaEsitoPaghe({ nonce: autoNonce.current, stato, testo });
+    if (stato !== 'da_confermare') autoNonce.current = null;
+  };
+  useEffect(() => {
+    if (inArrivo?.dest !== 'statistica' || fileInArrivoAperti.has(inArrivo.nonce)) return;
+    fileInArrivoAperti.add(inArrivo.nonce);
+    autoNonce.current = inArrivo.nonce;
+    void onPick(inArrivo.file, true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [inArrivo?.nonce]);
 
   const load = async () => {
     setLoading(true);
@@ -2940,10 +2969,12 @@ function CostiLordoDipendentiBlock({ companyId, userId, outlets, year, month, mo
   const toggle = (k: string) => setExpanded((s) => { const n = new Set(s); n.has(k) ? n.delete(k) : n.add(k); return n; });
 
   // -------------------------------------------------------------- import
-  const onPick = async (file?: File | null) => {
+  const onPick = async (file?: File | null, dallaZona = false) => {
     if (!file) return;
+    // un file scelto a mano chiude quello della zona ancora in attesa: il suo esito non è di questo file
+    if (!dallaZona && autoNonce.current != null) { rispondi('errore', 'Annullato: è stato scelto un altro file.'); autoNonce.current = null; }
     const isPdf = /\.pdf$/i.test(file.name) || file.type === 'application/pdf';
-    if (!isPdf) { toast({ type: 'error', message: 'Carica la «Statistica costo orario» in formato PDF.' }); return; }
+    if (!isPdf) { toast({ type: 'error', message: 'Carica la «Statistica costo orario» in formato PDF.' }); rispondi('errore', 'La «Statistica costo orario» va caricata in PDF.'); return; }
     setFileObj(file);
     try {
       const { extractPdfItemsOriented } = await import('../lib/pdfText');
@@ -2951,16 +2982,24 @@ function CostiLordoDipendentiBlock({ companyId, userId, outlets, year, month, mo
       const companies = listStatisticaCompanies(pages);
       if (companies.length === 0) {
         toast({ type: 'error', message: 'Il PDF non sembra una «Statistica costo orario»: nessuna azienda riconosciuta. Il file resta in archivio (Archivio documenti → Caricamenti).' });
+        rispondi('errore', 'Non sembra una «Statistica costo orario»: nessuna azienda riconosciuta. Il file resta in archivio.');
         await archiviaFile({ file, companyId, userId, modulo: 'Personale',
           funzione: 'Statistica costo orario · file non riconosciuto', bucket: 'employee-documents',
           note: 'Nessuna azienda riconosciuta nel PDF.' });
         return;
       }
-      if (companies.length === 1) { runParse(pages, companies[0], file.name); return; }
+      // L'azienda di questo gestionale si riconosce dal nome, senza chiedere. Anche con una sola azienda
+      // nel file: se è un'altra (la statistica di Zago trascinata in New Zago) non si salva da sola.
+      const mia = companies.filter((c) => stessaAzienda(c.name, company?.name) === true);
+      if (mia.length === 1) { runParse(pages, mia[0], file.name, file); return; }
+      if (companies.length === 1 && autoNonce.current == null) { runParse(pages, companies[0], file.name, file); return; }
       setCompanyPick({ pages, companies, fileName: file.name });
-    } catch (e) { console.error(e); toast({ type: 'error', message: 'Impossibile leggere il PDF.' }); }
+      rispondi('da_confermare', companies.length === 1
+        ? `Il file è di «${companies[0].name}», non di questa azienda: controlla nella scheda «Costo lordo» prima di salvarlo.`
+        : 'Nel file ci sono più aziende e il nome non basta a capire quale: scegli l’azienda nella scheda «Costo lordo».');
+    } catch (e) { console.error(e); toast({ type: 'error', message: 'Impossibile leggere il PDF.' }); rispondi('errore', 'Non riesco a leggere il PDF.'); }
   };
-  const runParse = (pages: any[][], company: { code: string; name: string }, fileName: string) => {
+  const runParse = (pages: any[][], company: { code: string; name: string }, fileName: string, file?: File) => {
     const res = parseStatisticaCostoOrario(pages, { companyCode: company.code });
     if (!res.isStatistica || res.rows.length === 0) {
       // Il caso piu' frequente non e' «manca l'azienda»: e' il documento
@@ -2972,15 +3011,46 @@ function CostiLordoDipendentiBlock({ companyId, userId, outlets, year, month, mo
       toast({ type: 'error', message: quale
         ? `Questo è ${quale === 'negativi' ? 'l’elenco dei netti negativi' : 'l’elenco netti'}, non la «Statistica costo orario»: il netto in busta si carica dalla scheda «Costi & cedolini».`
         : `Nessun dato per ${company.name} nel file: sembra un altro documento. Qui va la «Statistica costo orario» del software paghe.` });
+      rispondi('errore', quale ? 'È un elenco netti, non la «Statistica costo orario».' : `Nessun dato per ${company.name} nel file.`);
       return;
     }
     setCompanyPick(null);
-    setPreview({ companyCode: company.code, companyName: company.name, res, fileName });
+    const pv = { companyCode: company.code, companyName: company.name, res, fileName };
+    // dalla zona: l'anteprima si apre solo se c'e' da decidere (decidiDaSolo)
+    if (autoNonce.current != null) { void decidiDaSolo(pv, file ?? fileObj); return; }
+    setPreview(pv);
   };
 
-  const confirmSave = async () => {
-    if (!preview) return;
-    const { res, fileName } = preview;
+  // Arrivato dalla zona: si salva da solo se i mesi del file non ci sono ancora o hanno gli stessi
+  // totali. Altrimenti l'anteprima resta aperta e la zona dice che c'e' da confermare.
+  const decidiDaSolo = async (pv: NonNullable<typeof preview>, file: File | null) => {
+    const { res } = pv;
+    if (res.controlTotal != null && Math.abs(res.totalLordo - res.controlTotal) > 0.01) {
+      setPreview(pv);
+      rispondi('da_confermare', `Il totale letto non torna con quello scritto nel file: controlla l’anteprima nella scheda «Costo lordo».`);
+      return;
+    }
+    const anno = res.rows[0]?.year;
+    const nuovi = new Map<number, number>();
+    for (const r of res.rows) nuovi.set(r.month, (nuovi.get(r.month) || 0) + r.lordo);
+    const { data: gia, error } = await sb.from('personnel_gross_cost_employee').select('month, lordo').eq('company_id', companyId).eq('year', anno).in('month', [...nuovi.keys()]);
+    if (error) { setPreview(pv); rispondi('errore', `Non riesco a controllare i mesi già salvati: ${readableDbError(error, labels)}. L’anteprima è aperta: conferma a mano.`); return; }
+    const vecchi = new Map<number, number>();
+    for (const r of (gia as { month: number; lordo: number }[]) || []) vecchi.set(r.month, (vecchi.get(r.month) || 0) + Number(r.lordo || 0));
+    const diversi = [...nuovi.entries()].filter(([m, t]) => vecchi.has(m) && Math.abs((vecchi.get(m) || 0) - t) > 0.5).map(([m]) => MESI_LBL[m]);
+    if (diversi.length) {
+      setPreview(pv);
+      rispondi('da_confermare', `${diversi.join(', ')} c’${diversi.length === 1 ? 'è' : 'erano'} già con totali diversi: il file li sostituirebbe. Controlla e conferma nella scheda «Costo lordo».`);
+      return;
+    }
+    await confirmSave(pv, file);
+  };
+
+  const confirmSave = async (pvArg?: NonNullable<typeof preview>, fileArg?: File | null) => {
+    const pv = pvArg ?? preview;
+    if (!pv) return;
+    const { res, fileName } = pv;
+    const fileObj = fileArg !== undefined ? fileArg : fileObjState;
     // Guardia totale di controllo: se il file stampa "Totale aziendale" e non quadra, blocca.
     if (res.controlTotal != null && Math.abs(res.totalLordo - res.controlTotal) > 0.01) {
       toast({ type: 'error', message: `Totale letto ${eurFmt.format(res.totalLordo)} € ≠ totale di controllo del file ${eurFmt.format(res.controlTotal)} €. Import annullato (parser da rivedere).` });
@@ -3063,11 +3133,13 @@ function CostiLordoDipendentiBlock({ companyId, userId, outlets, year, month, mo
       const unmatched = uniquePayload.filter((p: any) => !p.employee_id).length;
       const mergedTxt = mergedKeys.length ? ` · ${mergedKeys.length} righe doppie sommate` : '';
       toast({ type: 'success', message: `Importati ${res.employees} dipendenti · ${uniquePayload.length} righe mese · totale ${eurFmt.format(res.totalLordo)} €${unmatched ? ` · ${unmatched} righe da assegnare` : ''}${mergedTxt}.` });
+      rispondi('salvato', `Costo lordo per dipendente salvato: ${res.employees} persone, ${months.length} ${months.length === 1 ? 'mese' : 'mesi'}${periodTxt ? ` (${periodTxt})` : ''}, totale ${eurFmt.format(res.totalLordo)} €${unmatched ? `; ${unmatched} righe da assegnare a un negozio` : ''}.`);
       setPreview(null); setFileObj(null);
       await load();
     } catch (e: any) {
       console.error(e);
       toast({ type: 'error', message: `Errore nel salvataggio: ${readableDbError(e, labels)}` });
+      rispondi('errore', `Salvataggio non riuscito: ${readableDbError(e, labels)}`);
     } finally { setImporting(false); }
   };
 
@@ -3203,7 +3275,7 @@ function CostiLordoDipendentiBlock({ companyId, userId, outlets, year, month, mo
 
       {/* Scelta azienda (file multi-azienda) */}
       {companyPick && (
-        <Modal title="Quale azienda importare?" onClose={() => !importing && setCompanyPick(null)} maxW="max-w-md">
+        <Modal title="Quale azienda importare?" onClose={() => { if (importing) return; setCompanyPick(null); rispondi('errore', 'Annullato: non è stato salvato niente.'); }} maxW="max-w-md">
           <div className="text-xs text-slate-500 mb-3">Il file <strong>{companyPick.fileName}</strong> contiene più aziende. Importa quella di questo gestionale.</div>
           <div className="space-y-2">
             {companyPick.companies.map((c) => (
@@ -3218,7 +3290,7 @@ function CostiLordoDipendentiBlock({ companyId, userId, outlets, year, month, mo
 
       {/* Anteprima import */}
       {preview && (
-        <Modal title="Anteprima import — Statistica costo orario" onClose={() => !importing && setPreview(null)} maxW="max-w-2xl">
+        <Modal title="Anteprima import — Statistica costo orario" onClose={() => { if (importing) return; setPreview(null); rispondi('errore', 'Annullato: non è stato salvato niente.'); }} maxW="max-w-2xl">
           <div className="text-xs text-slate-500 mb-3">File: <strong>{preview.fileName}</strong> · Azienda <strong>{preview.companyName}</strong> · {preview.res.employees} dipendenti · {preview.res.rows.length} righe mese.</div>
           <div className="rounded-xl border border-slate-200 overflow-hidden mb-3">
             <table className="w-full text-sm">
@@ -3240,8 +3312,8 @@ function CostiLordoDipendentiBlock({ companyId, userId, outlets, year, month, mo
           <div className="flex items-center justify-between mt-4">
             <div className="text-xs text-slate-400">Salvataggio idempotente: {labels.pointOfSalePluralLower} e amministratori risolti dall’anagrafica.</div>
             <div className="flex gap-2">
-              <button onClick={() => setPreview(null)} disabled={importing} className="px-4 py-2 rounded-lg text-sm font-medium text-slate-600 hover:bg-slate-100">Annulla</button>
-              <button onClick={confirmSave} disabled={importing} className="px-4 py-2 rounded-lg text-sm font-medium text-white bg-blue-600 hover:bg-blue-700 inline-flex items-center gap-1.5"><CheckCircle2 size={15} /> {importing ? 'Salvataggio…' : 'Conferma e salva'}</button>
+              <button onClick={() => { setPreview(null); rispondi('errore', 'Annullato: non è stato salvato niente.'); }} disabled={importing} className="px-4 py-2 rounded-lg text-sm font-medium text-slate-600 hover:bg-slate-100">Annulla</button>
+              <button onClick={() => void confirmSave()} disabled={importing} className="px-4 py-2 rounded-lg text-sm font-medium text-white bg-blue-600 hover:bg-blue-700 inline-flex items-center gap-1.5"><CheckCircle2 size={15} /> {importing ? 'Salvataggio…' : 'Conferma e salva'}</button>
             </div>
           </div>
         </Modal>
@@ -3836,6 +3908,7 @@ function CostiLordoTab({ companyId, userId, outlets, year, month, monthLabel, in
           monthLabel={monthLabel}
           prospettoByOutlet={prospettoByOutlet}
           prospettoByMonth={prospettoByMonth}
+          inArrivo={inArrivo}
         />
       </div>
 

@@ -38,7 +38,7 @@ import type { Json } from '../types/database'
 
 export type FileInArrivo = {
   nonce: number
-  dest: 'netti' | 'prospetto'
+  dest: 'netti' | 'prospetto' | 'statistica' | 'ratei'
   file: File
   year: number | null
   month: number | null
@@ -186,7 +186,7 @@ export default function CaricaFilePaghe({ companyId, userId, onApri, onVai, comp
   const salva = (v: Voce, r: FilePagheRiconosciuto) => {
     coda.current = coda.current.then(() => new Promise<void>((resolve) => {
       aggiorna(v.id, { stato: 'in_corso', nota: undefined })
-      const nonce = onApri({ dest: r.tipo === 'elenco_netti' ? 'netti' : 'prospetto', file: v.file, year: r.year, month: r.month, tipoCedolino: r.tipoCedolino })
+      const nonce = onApri({ dest: r.tipo === 'elenco_netti' ? 'netti' : r.tipo === 'statistica' ? 'statistica' : r.tipo === 'ratei_ferie' ? 'ratei' : 'prospetto', file: v.file, year: r.year, month: r.month, tipoCedolino: r.tipoCedolino })
       aggiorna(v.id, { nonce })
       const timer = window.setTimeout(() => {
         attese.current.delete(nonce)
@@ -289,7 +289,7 @@ export default function CaricaFilePaghe({ companyId, userId, onApri, onVai, comp
               ? `Archiviazione non riuscita: ${esito.errore}`
               : 'Archiviato. Non si importa: chi è in questo elenco quel mese non incassa, e il negativo si recupera dal cedolino successivo.',
           })
-        } else if (r.tipo === 'elenco_netti' || r.tipo === 'prospetto') {
+        } else if (r.tipo === 'elenco_netti' || r.tipo === 'prospetto' || r.tipo === 'statistica' || r.tipo === 'ratei_ferie') {
           aggiorna(v.id, { r, stato: 'pronto' })
           salva(v, r)
         } else if (r.tipo === 'modello_f24') {
@@ -304,26 +304,18 @@ export default function CaricaFilePaghe({ companyId, userId, onApri, onVai, comp
     }
   }
 
-  const apri = (v: Voce) => {
-    if (!v.r) return
-    if (v.r.tipo === 'statistica') onVai('lordi')
-    else if (v.r.tipo === 'ratei_ferie') onVai('ferie')
-  }
-
   // Il messaggio di fine percorso: se non c'e', non si capisce che e' finito.
-  const inCoda = voci.filter((v) => v.stato === 'pronto' && (v.r?.tipo === 'elenco_netti' || v.r?.tipo === 'prospetto' || v.r?.tipo === 'modello_f24')).length
+  const inCoda = voci.filter((v) => v.stato === 'pronto' && (v.r?.tipo === 'elenco_netti' || v.r?.tipo === 'prospetto' || v.r?.tipo === 'modello_f24' || v.r?.tipo === 'statistica' || v.r?.tipo === 'ratei_ferie')).length
   const salvati = voci.filter((v) => v.stato === 'salvato').length
   const daConfermare = voci.filter((v) => v.stato === 'da_confermare').length
   // Solo i file aperti in un'altra scheda fermano la coda; il modello F24 aspetta
   // la conferma qui e gli altri file vanno avanti.
   const bloccanti = voci.filter((v) => v.stato === 'da_confermare' && v.r?.tipo !== 'modello_f24').length
   const errori = voci.filter((v) => v.stato === 'errore').length
-  const altrove = voci.filter((v) => v.stato === 'pronto' && (v.r?.tipo === 'statistica' || v.r?.tipo === 'ratei_ferie')).length
   const sconosciuti = voci.filter((v) => v.stato === 'pronto' && v.r?.tipo === 'sconosciuto').length
   const resta: string[] = []
   if (daConfermare) resta.push(`${daConfermare === 1 ? '1 file aspetta' : `${daConfermare} file aspettano`} la tua conferma: il motivo è scritto accanto${inCoda && bloccanti ? `; dopo salvo ${inCoda === 1 ? "l'altro file" : `gli altri ${inCoda}`}` : ''}`)
   if (errori) resta.push(`${errori === 1 ? '1 file non è riuscito' : `${errori} file non sono riusciti`}: il motivo è scritto accanto`)
-  if (altrove) resta.push(`${altrove === 1 ? '1 file si carica' : `${altrove} file si caricano`} dalla sua scheda (pulsante accanto)`)
   if (sconosciuti) resta.push(`${sconosciuti === 1 ? '1 file non è stato riconosciuto' : `${sconosciuti} file non sono stati riconosciuti`}`)
   // In lavorazione: un file in lettura o in salvataggio, o file in coda senza
   // una conferma che li stia trattenendo.
@@ -335,7 +327,7 @@ export default function CaricaFilePaghe({ companyId, userId, onApri, onVai, comp
 
   // La scheda dove sta l'anteprima del primo file che aspetta una conferma a mano.
   const daConfermareAltrove = voci.find((v) => v.stato === 'da_confermare' && !v.f24 && (v.r?.tipo === 'elenco_netti' || v.r?.tipo === 'prospetto'))
-  const schedaDi = (v: Voce): 'costi' | 'lordi' => (v.r?.tipo === 'elenco_netti' ? 'costi' : 'lordi')
+  const schedaDi = (v: Voce): 'costi' | 'lordi' | 'ferie' => (v.r?.tipo === 'elenco_netti' ? 'costi' : v.r?.tipo === 'ratei_ferie' ? 'ferie' : 'lordi')
 
   if (compatta) {
     // Niente in ballo, o chiusura verde gia' vista: nell'altra area la zona non si vede.
@@ -432,8 +424,6 @@ export default function CaricaFilePaghe({ companyId, userId, onApri, onVai, comp
                 <div className="text-xs text-slate-500">
                   {v.stato === 'lettura' ? 'Lettura…' : v.r ? descriviFilePaghe(v.r) : ''}
                   {v.r?.tipo === 'sconosciuto' && ': non è uno dei documenti dello studio paghe che il gestionale conosce. Se è un Excel di netti, caricalo da «Costi & cedolini».'}
-                  {v.r?.tipo === 'statistica' && ': si carica nel riquadro «Costo lordo per dipendente» della scheda «Costo lordo» (va scelta l\'azienda del file).'}
-                  {v.r?.tipo === 'ratei_ferie' && ': si carica dalla scheda «Ferie e permessi».'}
                   {v.stato === 'in_corso' && ' · salvataggio in corso…'}
                   {v.nota && <> · {v.nota}</>}
                 </div>
@@ -445,17 +435,10 @@ export default function CaricaFilePaghe({ companyId, userId, onApri, onVai, comp
                   <Check size={13} />
                 </button>
               )}
-              {v.stato === 'da_confermare' && !v.f24 && (v.r?.tipo === 'elenco_netti' || v.r?.tipo === 'prospetto') && (
+              {v.stato === 'da_confermare' && !v.f24 && (v.r?.tipo === 'elenco_netti' || v.r?.tipo === 'prospetto' || v.r?.tipo === 'statistica' || v.r?.tipo === 'ratei_ferie') && (
                 <button onClick={() => onVai(schedaDi(v))}
                   className="px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-xs font-medium flex items-center gap-1">
                   Vai alla conferma
-                  <ArrowRight size={13} />
-                </button>
-              )}
-              {v.stato === 'pronto' && v.r && (v.r.tipo === 'statistica' || v.r.tipo === 'ratei_ferie') && (
-                <button onClick={() => apri(v)}
-                  className="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-medium flex items-center gap-1">
-                  {v.r.tipo === 'statistica' ? 'Vai a Costo lordo' : 'Vai a Ferie e permessi'}
                   <ArrowRight size={13} />
                 </button>
               )}
