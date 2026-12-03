@@ -2150,6 +2150,12 @@ const ScadenzarioSmart = () => {
         // e poi si chiede quale addebito l'ha pagata (stessa finestra di Scadenze fiscali),
         // invece di scrivere lo stato pagato senza movimento.
         const daPagare = mapStatusToFiscal(scheduleData.status) === 'paid' && fd?.status !== 'paid';
+        // Come in handleSetStatus: una scadenza legata a un addebito non si riapre da qui,
+        // altrimenti il movimento resterebbe riconciliato su una scadenza da pagare.
+        if (fd?.bank_transaction_id && mapStatusToFiscal(scheduleData.status) !== 'paid') {
+          toast({ type: 'warning', message: 'Questa scadenza è legata a un addebito di banca: lo stato non si cambia da qui.' });
+          return;
+        }
         const { error } = await supabase.from('fiscal_deadlines').update({
           amount: newAmount,
           due_date: scheduleData.due_date,

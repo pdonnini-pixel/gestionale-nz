@@ -1483,7 +1483,7 @@ export const PAGE_GUIDES: PageGuide[] = [
       },
       {
         "q": "Se cambio pagina o punto vendita senza cliccare Salva, perdo i dati inseriti?",
-        "a": "No. Ogni casella si salva automaticamente non appena esci da essa (vedi la conferma verde), compreso il consuntivo annuale. I ricavi della scheda Business Plan non si scrivono lì: arrivano dai mesi inseriti in 'Inserimento Rapido' o in 'Preventivo vs Consuntivo', e il preventivo si aggiorna da solo."
+        "a": "No. Ogni casella si salva automaticamente non appena esci da essa (vedi la conferma verde), compreso il consuntivo annuale. I ricavi della scheda Business Plan si leggono soltanto: i mesi si inseriscono in 'Inserimento Rapido' o in 'Preventivo vs Consuntivo'."
       },
       {
         "q": "Dove inserisco i corrispettivi (ricavi) mese per mese nel modo più veloce?",

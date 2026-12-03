@@ -1290,72 +1290,20 @@ export default function BudgetControl() {
     }
   }
 
-  // ─── RICAVI DEL PREVENTIVO IN budget_entries, DA SOLI (03/12/2026) ───
-  // Fino al 03/12/2026 li scriveva solo il pulsante «Salva» della scheda Business Plan
-  // (saveBP), tolto perché le caselle si salvano già da sole all'uscita. Stesso calcolo di
-  // allora: foglie ricavi del centro (filterRicaviTree, che per un negozio tiene solo il suo
-  // corrispettivo), con sopra i valori già in budget_entries del centro (bpEdits), importo
-  // annuale diviso nei 12 mesi con splitMonthly, upsert sulla chiave unica.
-  // Parte dopo il salvataggio di una casella dei costi (Business Plan, Confronto annuale) e
-  // di una casella mensile dei ricavi (Confronto mensile, Inserimento rapido).
-  // Come il pulsante: solo chi approva il budget, mai su un preventivo approvato, mai per un
-  // centro senza preventivo. Si scrive solo dove il risultato è diverso da quello che c'è già
-  // nel database (letto all'apertura o scritto qui), così non si riscrive a vuoto e
-  // is_approved non si tocca senza motivo. Un errore si dice, ma non fa sembrare non
-  // salvata la casella che l'ha fatto partire (quella è già nel database).
-  const ricaviBPScritti = React.useRef<Record<string, string>>({})
-  const saveRicaviBP = async (code: string): Promise<void> => {
-    if (!CID || !canApproveBudget) return
-    if ((workflow[code]?.status ?? 'bozza') === 'approvato') return
-    const edits = bpEdits[code] || {}
-    if (!Object.keys(edits).length) return
-    try {
-      const ricaviLeaves = flattenLeaves(applyEdits(filterRicaviTree(ricaviTree, code), edits))
-      const daScrivere: Array<{ ac: string; firma: string; months: number[] }> = []
-      for (const [ac, amt] of Object.entries(ricaviLeaves)) {
-        const months = splitMonthly(Number(amt) || 0)
-        const firma = months.join('|')
-        const chiave = `${year}|${code}|${ac}`
-        if (ricaviBPScritti.current[chiave] === firma) continue
-        const nelDb: Array<number | null> = Array(12).fill(null)
-        for (const e of budgetEntries) {
-          const m = Number(e.month) || 0
-          if (e.cost_center !== code || e.account_code !== ac || m < 1 || m > 12) continue
-          nelDb[m - 1] = (nelDb[m - 1] ?? 0) + (Number(e.budget_amount) || 0)
-        }
-        const uguale = nelDb.every((v, i) => v != null && Math.abs(v - months[i]) < 0.005)
-        if (uguale) { ricaviBPScritti.current[chiave] = firma; continue }
-        daScrivere.push({ ac, firma, months })
-      }
-      if (daScrivere.length === 0) return
-      const entries = daScrivere.flatMap(({ ac, months }) => Array.from({ length: 12 }, (_, i) => ({
-        company_id: CID, account_code: ac, account_name: ac, macro_group: 'CE',
-        cost_center: code, year, month: i + 1,
-        budget_amount: months[i], is_approved: false,
-      })))
-      const { rows: uniqEntries } = keepLastByKey(entries as any[], (r: any) => `${r.company_id}|${r.account_code}|${r.cost_center}|${r.year}|${r.month}`)
-      const { error } = await supabase.from('budget_entries').upsert(uniqEntries as never, { onConflict: 'company_id,account_code,cost_center,year,month' })
-      if (error) throw error
-      daScrivere.forEach(({ ac, firma }) => { ricaviBPScritti.current[`${year}|${code}|${ac}`] = firma })
-      // NB: i RICAVI mensili (budget_confronto.rev_monthly/cons_monthly) NON vengono
-      // toccati qui. Si inseriscono a mano mese per mese in PrevVsCons / Inserimento Rapido;
-      // nessuno spalma /12 automatico li sovrascrive. I valori GRANITICI (cons_monthly)
-      // restano intoccati: si modificano solo per azione esplicita dell'utente.
-    } catch (e: unknown) {
-      show(`Ricavi del preventivo ${code} non aggiornati: ${(e as Error).message}`, 'error')
-    }
-  }
-  // Riferimento sempre aggiornato, per chi la chiama da una funzione memorizzata (Inserimento rapido).
-  const saveRicaviBPRef = React.useRef(saveRicaviBP)
-  saveRicaviBPRef.current = saveRicaviBP
+  // ─── RICAVI DEL PREVENTIVO IN budget_entries (03/12/2026) ───
+  // Fino al 03/12/2026 il pulsante «Salva» della scheda Business Plan (saveBP) riscriveva
+  // anche le righe ricavi di budget_entries. Nella scheda i ricavi sono in sola lettura e
+  // arrivano già da budget_entries: il pulsante riscriveva lo stesso valore, ridiviso a /12.
+  // Tolto il pulsante, la riscrittura non si fa più (dal revisore: farla a ogni uscita da una
+  // casella avrebbe potuto ridistribuire i mesi di un preventivo scritto altrove). Se un
+  // giorno budget_entries dovrà seguire la somma dei mesi, lo decide Patrizio.
 
   // ─── AUTOSAVE PER-CONTO ANNUALE (on blur, card preventivo) ──────────
   // Patrizio 01/06/2026: nella card annuale i costi si salvavano solo col
   // bottone "Salva" → se l'utente cambiava outlet/pagina perdeva i dati.
   // Ora ogni cella costo salva da sola al blur, persistendo SOLO quel conto
   // (12 righe budget_entries spalmate con splitMonthly). NON tocca rev_monthly.
-  // I ricavi del preventivo in budget_entries li scrive saveRicaviBP, chiamata subito
-  // dopo da chi usa questa funzione (il pulsante «Salva» non c'è più dal 03/12/2026).
+  // Le righe ricavi di budget_entries non si toccano (vedi sopra, 03/12/2026).
   const saveAnnualCostAccount = async (outletCode: string, accountCode: string, value: number) => {
     if (!CID) throw new Error('CID mancante')
     const months = splitMonthly(value)
@@ -1531,8 +1479,6 @@ export default function BudgetControl() {
       arr[monthIdx] = value
       return { ...prev, [outletCode]: { ...outlet, [accountCode]: arr } }
     })
-    // Ricavi del preventivo in budget_entries (prima solo col pulsante «Salva» del Business Plan).
-    void saveRicaviBPRef.current(outletCode)
   }, [])
 
   // Filtra l'albero ricavi per outlet:
@@ -1559,7 +1505,6 @@ export default function BudgetControl() {
   }
 
   // I costi partono SEMPRE da zero — l'operatore compila manualmente
-  // I ricavi del preventivo in budget_entries li scrive da sola saveRicaviBP (03/12/2026)
 
   // ─── CONFIRM DIALOG STATE ────────────────────────────────
   type ConfirmActionT = { title: string; message: string; action: () => void | Promise<void>; confirmLabel?: string; onCancel?: () => void } | null
@@ -1824,7 +1769,7 @@ export default function BudgetControl() {
                 canApprove={canApproveBudget}
                 onApprove={() => setApproveDialog({ code: HQ_CODE, label: hq.label || HQ_CODE })}
                 onUnlock={() => setUnlockDialog({ code: HQ_CODE, label: hq.label || HQ_CODE })}
-                onSaveAccount={async (ac, v) => { await saveAnnualCostAccount(HQ_CODE, ac, v); await saveRicaviBP(HQ_CODE) }}
+                onSaveAccount={async (ac, v) => { await saveAnnualCostAccount(HQ_CODE, ac, v) }}
                 revYearlyFromMonthly={revYearlyByOutlet[HQ_CODE]}
                 costHasPlaceholder={!!phCostByCenter[HQ_CODE]} />
             )
@@ -1845,7 +1790,7 @@ export default function BudgetControl() {
                 canApprove={canApproveBudget}
                 onApprove={() => setApproveDialog({ code: cc.code, label: prettyCenterLabel(cc) })}
                 onUnlock={() => setUnlockDialog({ code: cc.code, label: prettyCenterLabel(cc) })}
-                onSaveAccount={async (ac, v) => { await saveAnnualCostAccount(cc.code, ac, v); await saveRicaviBP(cc.code) }}
+                onSaveAccount={async (ac, v) => { await saveAnnualCostAccount(cc.code, ac, v) }}
                 revYearlyFromMonthly={revYearlyByOutlet[cc.code]}
                 costHasPlaceholder={!!phCostByCenter[cc.code]} />
             )
@@ -2049,7 +1994,7 @@ export default function BudgetControl() {
                     : (code: string, val: number) => setBpEdits(prev => ({...prev, [confOutlet]: {...(prev[confOutlet]||{}), [code]: val}}))}
                   onPrevCommit={(!canApproveBudget || workflow[confOutlet]?.status === 'approvato')
                     ? undefined
-                    : async (code: string, val: number) => { await saveAnnualCostAccount(confOutlet, code, val); await saveRicaviBP(confOutlet) }}
+                    : async (code: string, val: number) => { await saveAnnualCostAccount(confOutlet, code, val) }}
                   // Imposte: singolo outlet / Sede = quota allocata, sempre READ-ONLY.
                   imposteAmount={imposteByCenter[confOutlet] ?? 0}
                   imposteEditable={false}
@@ -2102,11 +2047,10 @@ export default function BudgetControl() {
                   }}
                   year={year}
                   // Autosave per-cella: ogni input mensile (prev/rev/cons/rett)
-                  // salva su DB on blur. Dopo una casella dei ricavi si aggiornano anche i ricavi
-                  // del preventivo in budget_entries (saveRicaviBP; il pulsante «Salva» non c'è più).
+                  // salva su DB on blur..
                   onCommitPrev={async (code, mi, val) => { await saveCellMonthly(confOutlet, code, mi, val, 'prev_monthly') }}
-                  onCommitRev={async (code, mi, val) => { await saveCellMonthly(confOutlet, code, mi, val, 'rev_monthly'); await saveRicaviBP(confOutlet) }}
-                  onCommitCons={async (code, mi, val) => { await saveCellMonthly(confOutlet, code, mi, val, 'cons_monthly'); await saveRicaviBP(confOutlet) }}
+                  onCommitRev={async (code, mi, val) => { await saveCellMonthly(confOutlet, code, mi, val, 'rev_monthly') }}
+                  onCommitCons={async (code, mi, val) => { await saveCellMonthly(confOutlet, code, mi, val, 'cons_monthly') }}
                   onCommitRett={async (code, mi, val) => { await saveRettCell(confOutlet, code, mi + 1, val, rettBase(confOutlet, code, mi)) }}
                 />
               )}

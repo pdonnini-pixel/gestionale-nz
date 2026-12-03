@@ -117,6 +117,10 @@ export async function cercaAddebitiScadenza(companyId: string | null | undefined
     .eq('company_id', companyId)
     .eq('is_reconciled', false)
     .lt('amount', 0)
+    // Filtro sull'importo già nella query: con tante uscite nella finestra l'addebito giusto
+    // non resta fuori dal limite.
+    .gte('amount', -(amount + 0.02))
+    .lte('amount', -(amount - 0.02))
     .gte('transaction_date', shift(-30))
     .lte('transaction_date', shift(60))
     .order('transaction_date', { ascending: false })

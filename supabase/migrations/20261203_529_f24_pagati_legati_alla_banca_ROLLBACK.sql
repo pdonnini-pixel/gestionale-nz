@@ -55,8 +55,12 @@ BEGIN
 END;
 $function$;
 
+-- Si libera il movimento solo se è ancora legato alla stessa scadenza: se nel frattempo
+-- il legame è stato sciolto e il movimento riconciliato con altro, non si tocca.
 UPDATE public.bank_transactions bt SET is_reconciled = false, reconciled_at = NULL
-FROM public._bkp_529_legami_aggiunti b WHERE bt.id = b.bank_transaction_id;
+FROM public._bkp_529_legami_aggiunti b
+JOIN public.fiscal_deadlines f ON f.id = b.fiscal_deadline_id AND f.bank_transaction_id = b.bank_transaction_id
+WHERE bt.id = b.bank_transaction_id;
 UPDATE public.fiscal_deadlines f SET bank_transaction_id = NULL, updated_at = now()
 FROM public._bkp_529_legami_aggiunti b WHERE f.id = b.fiscal_deadline_id AND f.bank_transaction_id = b.bank_transaction_id;
 DROP TABLE IF EXISTS public._bkp_529_legami_aggiunti;
