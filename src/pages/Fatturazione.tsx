@@ -339,16 +339,19 @@ function FatturePassive() {
     return m ? { year: Number(m[1]), month: Number(m[2]) } : { year: null, month: null }
   }
 
-  // Upload XML FatturaPA
-  const handleXmlUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0]
-    if (!file) return
-    setUploading(true)
+  // Una zona sola per gli XML (Patrizio, 03/12/2026, priorità 2 della revisione delle pagine): prima c'erano
+  // «Importa XML» (un file, fattura nuova o XML mancante) e «Associa XML» (più file, solo XML mancante,
+  // aggancio per numero e P.IVA senza data). Ora ogni file passa dallo stesso motore: fattura nuova
+  // importata, oppure XML aggiunto alla fattura che lo aspettava, oppure «già presente». L'esito si
+  // legge dal database. I file si lavorano uno alla volta e alla fine un riquadro dice se è finito.
+  type EsitoXml = { nome: string; stato: 'attesa' | 'lavoro' | 'ok' | 'gia' | 'avviso' | 'errore'; testo: string }
+  const [esitiXml, setEsitiXml] = useState<EsitoXml[] | null>(null)
+
+  const elaboraXml = async (file: File): Promise<{ stato: EsitoXml['stato']; testo: string }> => {
     try {
       const xmlContent = await file.text()
       if (!xmlContent.includes('FatturaElettronica')) {
-        toast({ type: 'warning', message: 'Il file non sembra essere un XML FatturaPA valido.' })
-        return
+        return { stato: 'errore', testo: 'non è un XML di fattura elettronica' }
       }
       const dati = datiDaXml(xmlContent)
       const prima = await cercaFatturaInDb(dati)
@@ -401,84 +404,49 @@ function FatturePassive() {
           year: per.year, month: per.month,
           referenceTable: 'electronic_invoices', referenceId: dopo?.id ?? null,
         })
-        if (archiviato.errore) toast({ type: 'warning', message: `Fattura importata, ma il file XML non è finito in archivio (${archiviato.errore}).` })
+        if (archiviato.errore) daFare = daFare ? `${daFare}; il file non è finito in archivio` : `il file non è finito in archivio (${archiviato.errore})`
       }
 
       const numero = dopo?.invoice_number || dati.numero || ''
-      if (nuova && daFare) toast({ type: 'warning', message: `Fattura ${numero} importata, ma resta da sistemare: ${daFare}. Controlla le sue scadenze nello Scadenzario.` })
-      else if (nuova) toast({ type: 'success', message: `Fattura importata: ${numero}` })
-      else if (xmlArrivato) toast({ type: 'success', message: `Fattura ${numero}: aggiunto l'XML che mancava.` })
-      else if (prima || giaPresente) toast({ type: 'info', message: `La fattura ${numero} era già presente: niente da aggiungere.` })
-      else toast({ type: 'warning', message: `La fattura ${numero} non risulta salvata: riprova o caricala dall'Hub importazioni.` })
-      loadInvoices()
+      if (nuova && daFare) return { stato: 'avviso', testo: `Fattura ${numero} importata, ma resta da sistemare: ${daFare}. Controlla le sue scadenze nello Scadenzario.` }
+      if (nuova) return { stato: 'ok', testo: `Fattura ${numero} importata` }
+      if (xmlArrivato && daFare) return { stato: 'avviso', testo: `Fattura ${numero}: aggiunto l'XML che mancava, ma ${daFare}` }
+      if (xmlArrivato) return { stato: 'ok', testo: `Fattura ${numero}: aggiunto l'XML che mancava` }
+      if (prima || giaPresente) return { stato: 'gia', testo: `Fattura ${numero} già presente con il suo XML: niente da aggiungere` }
+      return { stato: 'errore', testo: `La fattura ${numero} non risulta salvata: riprova o caricala dall'Hub importazioni` }
     } catch (err: unknown) {
-      toast({ type: 'error', message: 'Errore upload: ' + (err as Error).message })
+      return { stato: 'errore', testo: (err as Error).message || 'errore sconosciuto' }
+    }
+  }
+
+  const caricaXml = async (lista: File[]) => {
+    const files = lista.filter(f => f.name.toLowerCase().endsWith('.xml'))
+    const scartati = lista.filter(f => !f.name.toLowerCase().endsWith('.xml'))
+    if (files.length === 0) {
+      toast({ type: 'warning', message: 'Nessun file XML fra quelli scelti.' })
+      return
+    }
+    const esiti: EsitoXml[] = [
+      ...files.map(f => ({ nome: f.name, stato: 'attesa' as const, testo: 'in coda' })),
+      ...scartati.map(f => ({ nome: f.name, stato: 'errore' as const, testo: 'non è un file XML' })),
+    ]
+    setEsitiXml([...esiti])
+    setUploading(true)
+    try {
+      for (let k = 0; k < files.length; k++) {
+        esiti[k] = { ...esiti[k], stato: 'lavoro', testo: 'lo sto salvando…' }
+        setEsitiXml([...esiti])
+        const r = await elaboraXml(files[k])
+        esiti[k] = { nome: files[k].name, ...r }
+        setEsitiXml([...esiti])
+      }
     } finally {
       setUploading(false)
-      e.target.value = ''
+      loadInvoices()
     }
   }
 
-  // Carica XML multipli per associare xml_content alle fatture esistenti
-  type XmlProgress = { total: number; done: number; matched: number; errors: number; finished?: boolean }
-  const [xmlUpdateProgress, setXmlUpdateProgress] = useState<XmlProgress | null>(null)
-  const handleBulkXmlUpdate = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const files = e.target.files
-    if (!files || files.length === 0) return
-    setXmlUpdateProgress({ total: files.length, done: 0, matched: 0, errors: 0 })
-    let done = 0, matched = 0, errors = 0
-
-    for (const file of files) {
-      try {
-        const xmlText = await file.text()
-        if (!xmlText.includes('FatturaElettronica')) { done++; errors++; continue }
-
-        // Estrai numero fattura e P.IVA dal XML per match
-        const parser = new DOMParser()
-        const doc = parser.parseFromString(xmlText, 'text/xml')
-        const root = doc.documentElement
-        // Cerca numero fattura
-        const numero = root.querySelector('FatturaElettronicaBody DatiGenerali DatiGeneraliDocumento Numero')?.textContent?.trim()
-        // Cerca P.IVA cedente
-        const piva = root.querySelector('FatturaElettronicaHeader CedentePrestatore DatiAnagrafici IdFiscaleIVA IdCodice')?.textContent?.trim()
-
-        if (numero) {
-          // Match per invoice_number (e opzionalmente supplier_vat)
-          let query = supabase.from('electronic_invoices')
-            .update({ xml_content: xmlText })
-            .eq('invoice_number', numero)
-            .is('xml_content', null)
-          if (piva) query = query.eq('supplier_vat', piva)
-          const { data, error } = await query.select('id, invoice_date')
-          if (!error && data && data.length > 0) {
-            matched += data.length
-            // In archivio va solo l'XML che mancava ed e' stato appena agganciato,
-            // con il periodo della fattura. Ricaricare lo stesso blocco non aggiunge
-            // copie: la fattura ha gia' l'XML e l'aggiornamento non trova niente.
-            if (profile?.company_id) {
-              const riga = data[0] as { id: string; invoice_date?: string | null }
-              const per = periodoFattura(riga.invoice_date)
-              await archiviaFile({
-                file, companyId: profile.company_id, userId: profile.id ?? null, modulo: 'Fatturazione',
-                funzione: 'XML FatturaPA caricato in blocco', bucket: 'invoices',
-                year: per.year, month: per.month,
-                referenceTable: 'electronic_invoices', referenceId: riga.id,
-              })
-            }
-          }
-        }
-      } catch (err: unknown) {
-        console.error('Errore XML update:', file.name, err)
-        errors++
-      }
-      done++
-      setXmlUpdateProgress({ total: files.length, done, matched, errors })
-    }
-
-    setXmlUpdateProgress(prev => prev ? { ...prev, finished: true } : prev)
-    loadInvoices()
-    e.target.value = ''
-  }
+  const [sopraZona, setSopraZona] = useState(false)
 
   // Anni disponibili per il filtro: estratti dalle date fatture + anno corrente
   const availableYears = useMemo(() => {
@@ -577,42 +545,58 @@ function FatturePassive() {
           <option value="ALL">Tutti gli anni</option>
           {availableYears.map(y => <option key={y} value={y}>Anno {y}</option>)}
         </select>
-        <label className="flex items-center gap-2 px-4 py-2 bg-blue-600 text-white text-sm rounded-lg hover:bg-blue-700 cursor-pointer transition">
-          <Upload size={16} />
-          {uploading ? 'Importazione...' : 'Importa XML'}
-          <input type="file" accept=".xml" onChange={handleXmlUpload} className="hidden" disabled={uploading} />
-        </label>
-        <label className="flex items-center gap-2 px-3 py-2 bg-white text-slate-700 text-sm rounded-lg hover:bg-slate-50 cursor-pointer transition border border-slate-300"
-          title="Carica gli XML originali per associarli alle fatture già importate (match per numero fattura)">
-          <FileCode size={16} />
-          Associa XML
-          <input type="file" accept=".xml" multiple onChange={handleBulkXmlUpdate} className="hidden" />
-        </label>
         <button onClick={loadInvoices} title="Ricarica" className="p-2 text-slate-500 hover:text-slate-700 rounded-lg hover:bg-slate-100 transition">
           <RefreshCw size={16} className={loading ? 'animate-spin' : ''} />
         </button>
       </div>
 
-      {/* Progresso aggiornamento XML */}
-      {xmlUpdateProgress && (
-        <div className="bg-amber-50 border border-amber-200 rounded-lg p-3 text-sm">
-          <div className="flex items-center justify-between">
-            <span className="text-amber-800">
-              {xmlUpdateProgress.finished
-                ? `Completato: ${xmlUpdateProgress.matched} fatture aggiornate su ${xmlUpdateProgress.total} file`
-                : `Elaborazione ${xmlUpdateProgress.done}/${xmlUpdateProgress.total} file... (${xmlUpdateProgress.matched} match)`
-              }
-              {xmlUpdateProgress.errors > 0 && ` — ${xmlUpdateProgress.errors} errori`}
-            </span>
-            {xmlUpdateProgress.finished && (
-              <button onClick={() => setXmlUpdateProgress(null)} title="Chiudi" className="text-amber-600 hover:text-amber-800">
-                <X size={14} />
-              </button>
+      {/* Una zona sola per gli XML: fatture nuove e XML che mancano, anche più file insieme */}
+      <label
+        onDragOver={(e) => { e.preventDefault(); setSopraZona(true) }}
+        onDragLeave={() => setSopraZona(false)}
+        onDrop={(e) => { e.preventDefault(); setSopraZona(false); if (!uploading) void caricaXml(Array.from(e.dataTransfer.files)) }}
+        className={`flex flex-wrap items-center justify-center gap-2 rounded-xl border-2 border-dashed px-4 py-3 text-sm cursor-pointer transition ${sopraZona ? 'border-blue-500 bg-blue-100 text-blue-900' : 'border-blue-300 bg-blue-50 text-blue-900 hover:bg-blue-100'} ${uploading ? 'opacity-60 cursor-wait' : ''}`}
+      >
+        <Upload size={16} />
+        <span><strong>Carica fatture XML</strong>: trascina qui uno o più file, o tocca per sceglierli. Fattura nuova o XML che mancava a una fattura già arrivata: si salva da solo.</span>
+        <input type="file" accept=".xml" multiple className="hidden" disabled={uploading}
+          onChange={(e) => { const l = Array.from(e.target.files ?? []); e.target.value = ''; if (l.length) void caricaXml(l) }} />
+      </label>
+
+      {esitiXml && (() => {
+        const finito = !esitiXml.some(x => x.stato === 'attesa' || x.stato === 'lavoro')
+        const restano = esitiXml.filter(x => x.stato === 'avviso' || x.stato === 'errore')
+        const icona = (st: EsitoXml['stato']) =>
+          st === 'ok' ? <CheckCircle size={16} className="text-emerald-600 shrink-0" />
+          : st === 'gia' ? <CheckCircle size={16} className="text-slate-400 shrink-0" />
+          : st === 'avviso' ? <AlertTriangle size={16} className="text-amber-600 shrink-0" />
+          : st === 'errore' ? <XCircle size={16} className="text-red-600 shrink-0" />
+          : st === 'lavoro' ? <Loader2 size={16} className="text-blue-600 animate-spin shrink-0" />
+          : <Clock size={16} className="text-slate-400 shrink-0" />
+        return (
+          <div className="space-y-1.5" role="status">
+            {esitiXml.map((x, k) => (
+              <div key={`${x.nome}-${k}`} className="flex items-start gap-2 bg-white border border-slate-200 rounded-lg px-3 py-2 text-sm">
+                {icona(x.stato)}
+                <span className="font-medium text-slate-800 break-all">{x.nome}</span>
+                <span className="text-slate-600">{x.testo}</span>
+              </div>
+            ))}
+            {finito && (
+              <div className={`flex items-start justify-between gap-3 rounded-xl border-2 px-4 py-3 text-sm ${restano.length ? 'border-amber-500 bg-amber-50 text-amber-950' : 'border-emerald-600 bg-emerald-50 text-emerald-950'}`}>
+                <span>
+                  {restano.length === 0
+                    ? <><strong>Finito, tutti i dati sono aggiornati.</strong> {esitiXml.length === 1 ? 'Il file è stato lavorato.' : `I ${esitiXml.length} file sono stati lavorati.`}</>
+                    : <><strong>Quasi finito.</strong> {restano.length === 1 ? 'Resta un file' : `Restano ${restano.length} file`} da guardare: {restano.map(x => `${x.nome} (${x.testo})`).join('; ')}.</>}
+                </span>
+                <button onClick={() => setEsitiXml(null)} title="Chiudi" className="shrink-0 text-slate-500 hover:text-slate-800">
+                  <X size={14} />
+                </button>
+              </div>
             )}
           </div>
-        </div>
-      )}
-
+        )
+      })()}
 
       {/* Errore di caricamento (distinto dall'archivio vuoto) */}
       {loadError && !loading && (
@@ -651,7 +635,7 @@ function FatturePassive() {
                 <tr><td colSpan={8} className="text-center py-12 text-slate-400">
                   {invoices.length === 0 && !loadError ? (
                     // Solo senza nessuna fattura in nessun anno si invita a importare.
-                    <>Nessuna fattura passiva caricata. Usa «Importa XML» qui sopra.</>
+                    <>Nessuna fattura passiva caricata. Trascina gli XML nella zona «Carica fatture XML» qui sopra.</>
                   ) : yearSet.length === 0 && ultimoAnnoFatture != null ? (
                     <div className="text-slate-500">
                       <div>Le fatture passive del <strong className="text-slate-700">{yearFilter}</strong> non sono ancora caricate. L'ultimo anno con fatture è il <strong className="text-slate-700">{ultimoAnnoFatture}</strong>.</div>

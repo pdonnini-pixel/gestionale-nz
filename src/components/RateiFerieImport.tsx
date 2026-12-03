@@ -18,13 +18,21 @@ import { CalendarClock, CheckCircle2, AlertTriangle, Upload, FileText, RefreshCw
 import { supabase } from '../lib/supabase';
 import { useToast } from './Toast';
 import { archiviaFile, avvisoArchiviazioneFallita, sostituisciPrecedenti, urlFileArchiviato } from '../lib/archivioFile';
+import { segnalaEsitoPaghe, type FileInArrivo } from './CaricaFilePaghe';
 import SceltaPersona from './SceltaPersona';
 import {
   parseRatei, isTabulatoRatei, abbinaDipendente, oreSettimanaliDaRateo, oreGiornataDaRateo,
   eAChiamata, VOCI, type RateiParsed, type RateoRow, type Abbinamento, type DipendenteRif,
 } from '../lib/rateiParse';
 
-type Props = { companyId?: string; userId?: string | null };
+type Props = {
+  companyId?: string; userId?: string | null;
+  /** tabulato arrivato dalla zona «Carica i file dello studio paghe» (03/12/2026): si salva da solo */
+  inArrivo?: FileInArrivo | null;
+};
+
+// I file della zona gia' presi in carico: la stessa consegna non si rilavora a ogni rimontaggio.
+const arrivatiVisti = new Set<number>();
 
 type Persona = {
   chiave: string;
@@ -73,7 +81,7 @@ const ore = (n: number | null | undefined) =>
   n == null ? '—' : `${n.toLocaleString('it-IT', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} h`;
 
 
-export default function RateiFerieImport({ companyId, userId }: Props) {
+export default function RateiFerieImport({ companyId, userId, inArrivo }: Props) {
   const { toast } = useToast();
   const fileRef = useRef<HTMLInputElement>(null);
 
@@ -83,6 +91,15 @@ export default function RateiFerieImport({ companyId, userId }: Props) {
   const [letto, setLetto] = useState<RateiParsed | null>(null);
   const [persone, setPersone] = useState<Persona[]>([]);
   const [dipendenti, setDipendenti] = useState<DipendenteRif[]>([]);
+  const [dipPronti, setDipPronti] = useState(false);
+  // consegna in corso dalla zona dei file paghe: a chi rispondere e se si e' gia' deciso
+  const autoNonce = useRef<number | null>(null);
+  const autoDeciso = useRef(false);
+  const rispondi = (stato: 'salvato' | 'da_confermare' | 'errore', testo: string) => {
+    if (autoNonce.current == null) return;
+    segnalaEsitoPaghe({ nonce: autoNonce.current, stato, testo });
+    if (stato !== 'da_confermare') autoNonce.current = null;
+  };
   const [storico, setStorico] = useState<ImportSalvato[]>([]);
   const [apertoId, setApertoId] = useState<string | null>(null);
   const [dettaglio, setDettaglio] = useState<RigaSalvata[]>([]);
@@ -122,6 +139,7 @@ export default function RateiFerieImport({ companyId, userId }: Props) {
       righe.sort((a, b) =>
         `${a.cognome ?? ''} ${a.nome ?? ''}`.localeCompare(`${b.cognome ?? ''} ${b.nome ?? ''}`, 'it'));
       setDipendenti(righe);
+      setDipPronti(true);
     })();
   }, [companyId]);
 
@@ -136,6 +154,7 @@ export default function RateiFerieImport({ companyId, userId }: Props) {
       const pagine = await extractPdfItemsOriented(f);
       if (!isTabulatoRatei(pagine)) {
         toast({ type: 'error', message: 'Questo non sembra il tabulato "Situazione ratei di ferie e permessi".' });
+        rispondi('errore', 'Non sembra il tabulato «Situazione ratei di ferie e permessi».');
         setCaricamento(false);
         return;
       }
@@ -160,6 +179,7 @@ export default function RateiFerieImport({ companyId, userId }: Props) {
       })));
     } catch (e) {
       toast({ type: 'error', message: `Lettura del PDF non riuscita: ${(e as Error).message}` });
+      rispondi('errore', `Lettura del PDF non riuscita: ${(e as Error).message}`);
     } finally {
       setCaricamento(false);
     }
@@ -405,15 +425,45 @@ export default function RateiFerieImport({ companyId, userId }: Props) {
           + (cessate ? ` ${cessate === 1 ? 'Una persona è stata segnata come cessata' : `${cessate} persone sono state segnate come cessate`}, come dice il documento.` : '')
           + (allineate ? ` ${allineate === 1 ? 'Una matricola è stata allineata' : `${allineate} matricole sono state allineate`} a quelle dello studio paghe.` : ''),
       });
+      rispondi('salvato', `Saldi di ${MESI[mese]} ${anno} salvati: ${agganciate} persone su ${persone.length}.`
+        + (cessate ? ` ${cessate} segnat${cessate === 1 ? 'a' : 'e'} come cessat${cessate === 1 ? 'a' : 'e'}, come dice il documento.` : ''));
       setFile(null); setLetto(null); setPersone([]);
       if (fileRef.current) fileRef.current.value = '';
       void caricaStorico();
     } catch (e) {
       toast({ type: 'error', message: `Salvataggio non riuscito: ${(e as Error).message}` });
+      rispondi('errore', `Salvataggio non riuscito: ${(e as Error).message}`);
     } finally {
       setSalvataggio(false);
     }
   };
+
+  // Consegna dalla zona: si legge appena l'anagrafica e' pronta (serve per riconoscere le persone).
+  useEffect(() => {
+    if (inArrivo?.dest !== 'ratei' || arrivatiVisti.has(inArrivo.nonce) || !dipPronti) return;
+    arrivatiVisti.add(inArrivo.nonce);
+    autoNonce.current = inArrivo.nonce;
+    autoDeciso.current = false;
+    void onFile(inArrivo.file);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [inArrivo?.nonce, dipPronti]);
+  // Letto il file: si salva da solo, salvo tre casi in cui decide una persona (regola fissa dei caricamenti).
+  useEffect(() => {
+    if (autoNonce.current == null || autoDeciso.current || caricamento || !letto || !persone.length || !companyId) return;
+    autoDeciso.current = true;
+    void (async () => {
+      if (!letto.periodo) { rispondi('errore', 'Nel tabulato non trovo il mese: caricalo da «Ferie e permessi → Saldi dalle paghe».'); return; }
+      const { anno, mese } = letto.periodo;
+      const { data: gia, error } = await supabase.from('leave_accrual_imports').select('id')
+        .eq('company_id', companyId).eq('periodo_anno', anno).eq('periodo_mese', mese).eq('attivo', true);
+      if (error) { rispondi('da_confermare', `Non riesco a controllare se ${MESI[mese]} ${anno} c'è già: conferma in «Ferie e permessi → Saldi dalle paghe».`); return; }
+      if (gia?.length) { rispondi('da_confermare', `I saldi di ${MESI[mese]} ${anno} ci sono già: il file li sostituirebbe. Controlla e conferma in «Ferie e permessi → Saldi dalle paghe».`); return; }
+      if (letto.quadraturaOk === false) { rispondi('da_confermare', 'I totali del tabulato non tornano: controlla in «Ferie e permessi → Saldi dalle paghe».'); return; }
+      if (daConfermare.length) { rispondi('da_confermare', `${daConfermare.length === 1 ? 'Una persona non è riconosciuta' : `${daConfermare.length} persone non sono riconosciute`}: indicale in «Ferie e permessi → Saldi dalle paghe», poi «Salva i ratei».`); return; }
+      await salva();
+    })();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [letto, persone, caricamento]);
 
   return (
     <div className="space-y-5">

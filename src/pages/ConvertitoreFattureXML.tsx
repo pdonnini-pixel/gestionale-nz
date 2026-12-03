@@ -298,6 +298,10 @@ export default function ConvertitoreFattureXML() {
   const [archivePeriod, setArchivePeriod] = useState('ALL') // 'ALL' o 'YYYY-MM'
   const [deleting, setDeleting] = useState<string | null>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
+  // Il file trascinato genera l'XML da solo (Patrizio, 03/12/2026, regola fissa dei caricamenti): il
+  // pulsante «Genera XML» resta per le righe incollate e per quando serve una conferma.
+  const [storicoPronto, setStoricoPronto] = useState(false)
+  const daGenerare = useRef(false)
 
   // Dati cedente dall'anagrafica del tenant attivo (company_settings, fallback companies)
   useEffect(() => {
@@ -364,6 +368,7 @@ export default function ConvertitoreFattureXML() {
       }
       if (!alive) return
       setHistory({ last, source })
+      setStoricoPronto(true)
       if (!touched) setStartNum(String((last ?? (DEFAULT_START - 1)) + 1))
     })()
     return () => { alive = false }
@@ -464,6 +469,9 @@ export default function ConvertitoreFattureXML() {
       const rows = XLSX.utils.sheet_to_json(ws, { header: 1, raw: true, defval: '' }) as unknown[][]
       setFileRows(rows)
       setFileInfo(`File: ${file.name} — ${Math.max(0, rows.length - 2)} righe dati (dalla riga 3).`)
+      setGenerated([])
+      setAlerts([])
+      daGenerare.current = true
     } catch (err) {
       setFileRows(null)
       setFileInfo('')
@@ -576,6 +584,43 @@ export default function ConvertitoreFattureXML() {
     }
   }, [getRecords, startNum, loadArchive, cedente])
 
+  // Dopo la lettura del file: si genera da solo se niente fa conflitto. Si ferma e chiede (pulsante
+  // «Genera XML») solo se il numero di partenza è già stato usato o se fatture dello stesso numero e
+  // data sono già state convertite: il controllo è sull'archivio nel database.
+  useEffect(() => {
+    if (!daGenerare.current || mode !== 'file' || !fileRows || cedenteLoading || !storicoPronto || busy) return
+    daGenerare.current = false
+    if (!cedenteCompleto(cedente)) return // il riquadro dei dati cedente dice già cosa manca
+    let vivo = true
+    ;(async () => {
+      let recs: Rec[]
+      try { recs = getRecords() } catch (e) { setAlerts([{ kind: 'err', text: (e as Error).message }]); return }
+      if (!recs.length) { setAlerts([{ kind: 'err', text: 'Nessuna fattura valida trovata nel file.' }]); return }
+      const start = parseInt(startNum, 10)
+      if (history.last != null && isFinite(start) && start <= history.last) {
+        setAlerts([{ kind: 'warn', text: `Il numero di partenza ${pad5(start)} è già stato usato (l'ultimo è ${pad5(history.last)}). Controlla il numero e premi «Genera XML».` }])
+        return
+      }
+      const numeri = [...new Set(recs.map((r) => r.numero).filter(Boolean))]
+      const { data, error } = await supabase.from('fattura_xml_export' as never)
+        .select('invoice_number,invoice_date').in('invoice_number' as never, numeri as never)
+      if (!vivo) { daGenerare.current = true; return } // interrotto: si riprova al giro dopo
+      if (error) {
+        setAlerts([{ kind: 'warn', text: `Non riesco a controllare se queste fatture sono già state convertite (${error.message}): premi «Genera XML» per procedere.` }])
+        return
+      }
+      const gia = new Set(((data || []) as unknown as { invoice_number: string | null; invoice_date: string | null }[])
+        .map((r) => `${r.invoice_number}|${r.invoice_date ?? ''}`))
+      const doppie = recs.filter((r) => gia.has(`${r.numero}|${r.dataISO ?? ''}`))
+      if (doppie.length) {
+        setAlerts([{ kind: 'warn', text: `${doppie.length === 1 ? 'Una fattura del file era già stata convertita' : `${doppie.length} fatture del file erano già state convertite`} (${doppie.slice(0, 5).map((r) => r.numero).join(', ')}${doppie.length > 5 ? '…' : ''}): l'XML non si genera da solo. Se vuoi rigenerarle con numeri nuovi premi «Genera XML».` }])
+        return
+      }
+      await generate()
+    })()
+    return () => { vivo = false }
+  }, [fileRows, mode, cedenteLoading, storicoPronto, busy, cedente, getRecords, startNum, history, generate])
+
   const downloadZip = useCallback(async () => {
     if (!generated.length) return
     setZipping(true)
@@ -678,7 +723,7 @@ export default function ConvertitoreFattureXML() {
               className="border-2 border-dashed border-slate-300 rounded-lg p-8 text-center text-slate-500 cursor-pointer hover:border-blue-400 hover:bg-blue-50/40 transition"
             >
               <Upload size={22} className="mx-auto mb-2 text-slate-400" />
-              Trascina qui il file <b className="text-slate-700">.xls / .xlsx</b> oppure <b className="text-blue-600">clicca per selezionarlo</b>
+              Trascina qui il file <b className="text-slate-700">.xls / .xlsx</b> oppure <b className="text-blue-600">clicca per selezionarlo</b>: gli XML si generano da soli
               {fileInfo && <div className="text-xs text-slate-500 mt-2">{fileInfo}</div>}
             </div>
             <input ref={fileInputRef} type="file" accept=".xls,.xlsx" className="hidden"
@@ -721,6 +766,14 @@ export default function ConvertitoreFattureXML() {
           <span>{a.text}</span>
         </div>
       ))}
+
+      {/* Chiusura: il lavoro è finito? */}
+      {generated.length > 0 && !busy && (() => {
+        const restano = alerts.filter((a) => a.kind !== 'info')
+        return restano.length === 0
+          ? <div role="status" className="rounded-xl border-2 border-emerald-600 bg-emerald-50 px-4 py-3 text-sm text-emerald-950"><strong>Finito, tutti i dati sono aggiornati.</strong> {generated.length} XML generati e archiviati: scaricali con «Scarica tutti (.zip)».</div>
+          : <div role="status" className="rounded-xl border-2 border-amber-500 bg-amber-50 px-4 py-3 text-sm text-amber-950"><strong>Quasi finito.</strong> {generated.length} XML generati; resta da guardare quanto scritto sopra ({restano.length === 1 ? 'un avviso' : `${restano.length} avvisi`}).</div>
+      })()}
 
       {/* Riepilogo */}
       {generated.length > 0 && (
@@ -800,7 +853,7 @@ export default function ConvertitoreFattureXML() {
         )}
         {batches.length === 0 ? (
           <div className="px-4 py-8 text-center text-sm text-slate-400">
-            {archiveLoading ? 'Caricamento…' : (archive.length > 0 ? 'Nessun risultato per i filtri selezionati.' : 'Nessuna generazione archiviata. Ogni volta che premi «Genera XML» i file vengono salvati qui.')}
+            {archiveLoading ? 'Caricamento…' : (archive.length > 0 ? 'Nessun risultato per i filtri selezionati.' : 'Nessuna generazione archiviata. Ogni volta che si generano gli XML i file vengono salvati qui.')}
           </div>
         ) : (
           <div className="divide-y divide-slate-100">
