@@ -27,13 +27,12 @@ import { getCurrentTenant } from '../lib/tenants'
 import { RICAVI_SOURCE_LABEL, sedeQuota } from '../lib/outletRevenue'
 import {
   Calculator, ChevronDown, ChevronUp,
-  Store, Building2, Save, Trash2,
+  Store, Building2, Trash2,
   AlertTriangle, CheckCircle2, TrendingUp, TrendingDown, Target,
   BarChart3, Copy, Lock, Unlock, Info, RefreshCw, FileSpreadsheet, Zap, Wallet
 } from 'lucide-react'
 import { supabase } from '../lib/supabase'
 import { Modal } from '../components/ui/Modal'
-import { computeConfrontoDiff, type ConfrontoRow, type ExistingConfrontoRow, type ConfrontoDiff } from './budgetConfrontoDiff'
 import { keepLastByKey } from '../lib/upsertDedupe'
 import { proposeConsuntivo, monthDays as cashMonthDays, type ConsuntivoProposal, BUDGET_VAT_RATE, closingIncasso } from '../lib/cashClosings'
 
@@ -684,7 +683,6 @@ export default function BudgetControl() {
     setSearchParams(params)
   }
   const [loading, setLoading] = useState(true)
-  const [saving, setSaving] = useState(false)
   const [workflow, setWorkflow] = useState<WorkflowMap>({})
   const [approveDialog, setApproveDialog] = useState<{ code: string; label: string } | null>(null)
   const [unlockDialog, setUnlockDialog] = useState<{ code: string; label: string } | null>(null)
@@ -1292,50 +1290,72 @@ export default function BudgetControl() {
     }
   }
 
-  // ─── SAVE BP ───────────────────────────────────────────────
-  const saveBP = async (code: string) => {
-    setSaving(true)
+  // ─── RICAVI DEL PREVENTIVO IN budget_entries, DA SOLI (03/12/2026) ───
+  // Fino al 03/12/2026 li scriveva solo il pulsante «Salva» della scheda Business Plan
+  // (saveBP), tolto perché le caselle si salvano già da sole all'uscita. Stesso calcolo di
+  // allora: foglie ricavi del centro (filterRicaviTree, che per un negozio tiene solo il suo
+  // corrispettivo), con sopra i valori già in budget_entries del centro (bpEdits), importo
+  // annuale diviso nei 12 mesi con splitMonthly, upsert sulla chiave unica.
+  // Parte dopo il salvataggio di una casella dei costi (Business Plan, Confronto annuale) e
+  // di una casella mensile dei ricavi (Confronto mensile, Inserimento rapido).
+  // Come il pulsante: solo chi approva il budget, mai su un preventivo approvato, mai per un
+  // centro senza preventivo. Si scrive solo dove il risultato è diverso da quello che c'è già
+  // nel database (letto all'apertura o scritto qui), così non si riscrive a vuoto e
+  // is_approved non si tocca senza motivo. Un errore si dice, ma non fa sembrare non
+  // salvata la casella che l'ha fatto partire (quella è già nel database).
+  const ricaviBPScritti = React.useRef<Record<string, string>>({})
+  const saveRicaviBP = async (code: string): Promise<void> => {
+    if (!CID || !canApproveBudget) return
+    if ((workflow[code]?.status ?? 'bozza') === 'approvato') return
+    const edits = bpEdits[code] || {}
+    if (!Object.keys(edits).length) return
     try {
-      const costEdits = bpEdits[code] || {}
-      if (!Object.keys(costEdits).length) { show('Inserisci almeno un costo o un ricavo', 'error'); setSaving(false); return }
-
-      // Unisci: costi editati + ricavi (dal bilancio + eventuali override Lilian/Sabrina sulle foglie VdP)
-      const filteredRicavi = filterRicaviTree(ricaviTree, code)
-      const filteredRicaviWithEdits = applyEdits(filteredRicavi, costEdits)
-      const ricaviLeaves = flattenLeaves(filteredRicaviWithEdits)
-      const ricaviCodes = new Set(Object.keys(ricaviLeaves))
-      const allEntries = { ...costEdits }
-      Object.entries(ricaviLeaves).forEach(([ac, amt]) => { allEntries[ac] = amt })
-
-      const entries = Object.entries(allEntries).map(([ac, amt]) => {
-        const months = splitMonthly(amt as number)
-        return Array.from({ length: 12 }, (_, i) => ({
-          company_id: CID, account_code: ac, account_name: ac, macro_group: 'CE',
-          cost_center: code, year, month: i + 1,
-          budget_amount: months[i], is_approved: false,
-        }))
-      }).flat()
+      const ricaviLeaves = flattenLeaves(applyEdits(filterRicaviTree(ricaviTree, code), edits))
+      const daScrivere: Array<{ ac: string; firma: string; months: number[] }> = []
+      for (const [ac, amt] of Object.entries(ricaviLeaves)) {
+        const months = splitMonthly(Number(amt) || 0)
+        const firma = months.join('|')
+        const chiave = `${year}|${code}|${ac}`
+        if (ricaviBPScritti.current[chiave] === firma) continue
+        const nelDb: Array<number | null> = Array(12).fill(null)
+        for (const e of budgetEntries) {
+          const m = Number(e.month) || 0
+          if (e.cost_center !== code || e.account_code !== ac || m < 1 || m > 12) continue
+          nelDb[m - 1] = (nelDb[m - 1] ?? 0) + (Number(e.budget_amount) || 0)
+        }
+        const uguale = nelDb.every((v, i) => v != null && Math.abs(v - months[i]) < 0.005)
+        if (uguale) { ricaviBPScritti.current[chiave] = firma; continue }
+        daScrivere.push({ ac, firma, months })
+      }
+      if (daScrivere.length === 0) return
+      const entries = daScrivere.flatMap(({ ac, months }) => Array.from({ length: 12 }, (_, i) => ({
+        company_id: CID, account_code: ac, account_name: ac, macro_group: 'CE',
+        cost_center: code, year, month: i + 1,
+        budget_amount: months[i], is_approved: false,
+      })))
       const { rows: uniqEntries } = keepLastByKey(entries as any[], (r: any) => `${r.company_id}|${r.account_code}|${r.cost_center}|${r.year}|${r.month}`)
       const { error } = await supabase.from('budget_entries').upsert(uniqEntries as never, { onConflict: 'company_id,account_code,cost_center,year,month' })
       if (error) throw error
-
+      daScrivere.forEach(({ ac, firma }) => { ricaviBPScritti.current[`${year}|${code}|${ac}`] = firma })
       // NB: i RICAVI mensili (budget_confronto.rev_monthly/cons_monthly) NON vengono
-      // più toccati da questo salvataggio. Lilian li inserisce a mano mese per mese in
-      // PrevVsCons / Inserimento Rapido; nessuno spalma /12 automatico li sovrascrive.
-      // In particolare i valori GRANITICI (cons_monthly) restano intoccati: si
-      // modificano solo per azione esplicita dell'utente.
-      const nCosti = Object.keys(costEdits).filter(k => !ricaviCodes.has(k)).length
-      show(`Preventivo ${code} salvato ✓ (${nCosti} costi + ${Object.keys(ricaviLeaves).length} ricavi)`)
-    } catch (e: unknown) { show((e as Error).message, 'error') } finally { setSaving(false) }
+      // toccati qui. Si inseriscono a mano mese per mese in PrevVsCons / Inserimento Rapido;
+      // nessuno spalma /12 automatico li sovrascrive. I valori GRANITICI (cons_monthly)
+      // restano intoccati: si modificano solo per azione esplicita dell'utente.
+    } catch (e: unknown) {
+      show(`Ricavi del preventivo ${code} non aggiornati: ${(e as Error).message}`, 'error')
+    }
   }
+  // Riferimento sempre aggiornato, per chi la chiama da una funzione memorizzata (Inserimento rapido).
+  const saveRicaviBPRef = React.useRef(saveRicaviBP)
+  saveRicaviBPRef.current = saveRicaviBP
 
   // ─── AUTOSAVE PER-CONTO ANNUALE (on blur, card preventivo) ──────────
   // Patrizio 01/06/2026: nella card annuale i costi si salvavano solo col
   // bottone "Salva" → se l'utente cambiava outlet/pagina perdeva i dati.
   // Ora ogni cella costo salva da sola al blur, persistendo SOLO quel conto
-  // (12 righe budget_entries spalmate con splitMonthly). NON tocca i ricavi
-  // né rev_monthly (quelli restano gestiti dal bottone Salva, che avvisa che
-  // sovrascrive le distribuzioni mensili manuali).
+  // (12 righe budget_entries spalmate con splitMonthly). NON tocca rev_monthly.
+  // I ricavi del preventivo in budget_entries li scrive saveRicaviBP, chiamata subito
+  // dopo da chi usa questa funzione (il pulsante «Salva» non c'è più dal 03/12/2026).
   const saveAnnualCostAccount = async (outletCode: string, accountCode: string, value: number) => {
     if (!CID) throw new Error('CID mancante')
     const months = splitMonthly(value)
@@ -1349,8 +1369,7 @@ export default function BudgetControl() {
     if (error) throw error
   }
 
-  // ─── SAVE CONFRONTO (annuale + mensile) ────────────────────
-  // ─── SAVE PER-CELLA (autosave on blur, no Click 'Salva confronto' necessario) ───
+  // ─── SAVE PER-CELLA (autosave on blur; il pulsante «Salva confronto» non c'è più) ───
   // Patrizio 29/05/2026: Lilian inserisce Barberino, cambia outlet senza Salva,
   // dati persi. Fix: ogni cella salva da sola al blur. Indicatore '✓' inline.
   const saveCellMonthly = async (
@@ -1419,110 +1438,61 @@ export default function BudgetControl() {
   const saveAnnualRett = (outletCode: string, accCode: string, value: number) =>
     saveRettCell(outletCode, accCode, 0, value, rettBase(outletCode, accCode, null))
 
-  const saveConfronto = async (outletCode: string) => {
-    setSaving(true)
-    try {
-      type CfInsertRow = { company_id: string; cost_center: string; account_code: string; year: number; month: number; entry_type: string; amount: number; rettifica_amount?: number | null; rettifica_pct?: number | null; stato?: string; updated_at: string }
-      const rows: CfInsertRow[] = []
-      // Annuale: consuntivo
-      Object.entries(consEdits[outletCode] || {}).forEach(([ac, amt]) => {
-        if (typeof amt === 'number' && amt !== 0 && CID) rows.push({ company_id: CID, cost_center: outletCode, account_code: ac, year, month: 0, entry_type: 'consuntivo', amount: amt, updated_at: new Date().toISOString() })
-      })
-      // Annuale: rettifica (in `amount` per compat lettura, e anche su rettifica_amount)
-      Object.entries(rettEdits[outletCode] || {}).forEach(([ac, amt]) => {
-        if (typeof amt === 'number' && amt !== 0 && CID) {
-          // Calcolo % se preventivo annuale != 0
-          const pv = (bpEdits[outletCode] || {})[ac] || 0
-          const pct = pctSicura(pv !== 0 ? (amt / pv) * 100 : null)
-          rows.push({ company_id: CID, cost_center: outletCode, account_code: ac, year, month: 0, entry_type: 'rettifica', amount: amt, rettifica_amount: amt, rettifica_pct: pct, updated_at: new Date().toISOString() })
-        }
-      })
-      // Mensile: prev costi
-      Object.entries(prevMonthly[outletCode] || {}).forEach(([ac, arr]) => {
-        (arr as number[] || []).forEach((v, mi) => {
-          if (typeof v === 'number' && v !== 0 && CID) rows.push({ company_id: CID, cost_center: outletCode, account_code: ac, year, month: mi + 1, entry_type: 'prev_monthly', amount: v, updated_at: new Date().toISOString() })
-        })
-      })
-      // Mensile: ricavi previsti
-      Object.entries(revMonthly[outletCode] || {}).forEach(([ac, arr]) => {
-        (arr as number[] || []).forEach((v, mi) => {
-          if (typeof v === 'number' && v !== 0 && CID) rows.push({ company_id: CID, cost_center: outletCode, account_code: ac, year, month: mi + 1, entry_type: 'rev_monthly', amount: v, updated_at: new Date().toISOString() })
-        })
-      })
-      // Mensile: consuntivo
-      Object.entries(consMonthly[outletCode] || {}).forEach(([ac, arr]) => {
-        (arr as number[] || []).forEach((v, mi) => {
-          if (typeof v === 'number' && v !== 0 && CID) rows.push({ company_id: CID, cost_center: outletCode, account_code: ac, year, month: mi + 1, entry_type: 'cons_monthly', amount: v, stato: 'granitico', updated_at: new Date().toISOString() })
-        })
-      })
-      // Mensile: rettifica (€ + %)
-      Object.entries(rettMonthly[outletCode] || {}).forEach(([ac, arr]) => {
-        const pctArr = (rettMonthlyPct[outletCode] || {})[ac] || []
-        const prevArr = (prevMonthly[outletCode] || {})[ac] || []
-        ;(arr as number[] || []).forEach((v, mi) => {
-          const pctV = pctArr[mi] || 0
-          if (((typeof v === 'number' && v !== 0) || (typeof pctV === 'number' && pctV !== 0)) && CID) {
-            // Se ho solo % calcolo €; se ho solo € calcolo %
-            const prevMonth = prevArr[mi] || 0
-            const amount = v !== 0 ? v : (prevMonth * pctV / 100)
-            const pct = pctSicura(pctV !== 0 ? pctV : (prevMonth !== 0 ? (amount / prevMonth) * 100 : null))
-            rows.push({ company_id: CID, cost_center: outletCode, account_code: ac, year, month: mi + 1, entry_type: 'rett_monthly', amount, rettifica_amount: amount, rettifica_pct: pct, updated_at: new Date().toISOString() })
+  // ─── CONSUNTIVO ANNUALE: salvataggio della singola casella (03/12/2026) ───
+  // Il consuntivo annuale scritto a mano (budget_confronto, entry_type 'consuntivo',
+  // month 0) prima arrivava al database solo con il pulsante «Salva confronto», tolto.
+  // Ora si salva all'uscita dalla casella, come le altre: un numero diverso da zero si
+  // scrive con l'upsert sulla chiave unica (la stessa riga che scriveva il pulsante).
+  // Casella svuotata (0): se nel database c'è una riga si chiede conferma prima di
+  // cancellarla, come faceva il pulsante con le righe svuotate (mai una cancellazione
+  // silenziosa); annullando, la casella torna al valore che c'era. Se la riga non c'è,
+  // non si scrive niente. Chi non approva il budget non ha la casella (consReadOnly).
+  const saveConsAnnual = async (outletCode: string, accCode: string, value: number): Promise<void> => {
+    if (!CID) throw new Error('CID mancante')
+    if (value !== 0) {
+      const { error } = await supabase.from('budget_confronto').upsert({
+        company_id: CID, cost_center: outletCode, account_code: accCode, year, month: 0,
+        entry_type: 'consuntivo', amount: value, updated_at: new Date().toISOString(),
+      } as never, { onConflict: 'company_id,cost_center,account_code,year,month,entry_type' })
+      if (error) throw error
+      return
+    }
+    const togliDaPagina = () => setConsEdits(prev => {
+      const outlet = { ...(prev[outletCode] || {}) }
+      delete outlet[accCode]
+      return { ...prev, [outletCode]: outlet }
+    })
+    const { data: esistenti, error: exErr } = await supabase.from('budget_confronto')
+      .select('id, amount')
+      .eq('company_id', CID).eq('cost_center', outletCode).eq('account_code', accCode)
+      .eq('year', year).eq('month', 0).eq('entry_type', 'consuntivo')
+    if (exErr) throw exErr
+    const righe = (esistenti || []) as Array<{ id: string; amount: number | null }>
+    if (righe.length === 0) { togliDaPagina(); return }
+    const prima = righe.reduce<number>((t, r) => t + (Number(r.amount) || 0), 0)
+    await new Promise<void>((resolve, reject) => {
+      setConfirmAction({
+        title: `Cancella consuntivo annuale — ${outletCode}`,
+        message: `Il consuntivo annuale della voce ${accCode} (€ ${fmt(prima)}) verrà cancellato dal database. Confermi?`,
+        confirmLabel: 'Cancella',
+        action: async () => {
+          try {
+            const { error } = await supabase.from('budget_confronto').delete().in('id', righe.map(r => r.id))
+            if (error) throw error
+            togliDaPagina()
+            show(`Consuntivo annuale ${accCode} cancellato`)
+            resolve()
+          } catch (e: unknown) {
+            show((e as Error).message, 'error')
+            reject(e)
           }
-        })
+        },
+        onCancel: () => {
+          setConsEdits(prev => ({ ...prev, [outletCode]: { ...(prev[outletCode] || {}), [accCode]: prima } }))
+          resolve()
+        },
       })
-
-      if (!CID) return
-      // ─── SALVATAGGIO NON DISTRUTTIVO (NO DATA LOSS, ticket 9bf52ecc) ──────
-      // Il vecchio codice faceva delete(company+cost_center+year) + insert(stato):
-      // se lo stato React era parziale cancellava in silenzio i dati MANUALI di
-      // Lilian. Ora leggo lo stato attuale del DB e applico SOLO il diff:
-      //  • upsert mirato delle celle nuove/cambiate (onConflict sulla unique key);
-      //  • cancellazione delle SOLE chiavi che l'utente ha svuotato, e solo dopo
-      //    conferma esplicita (modale con riepilogo righe/totale prima→dopo).
-      // Mai più un delete in blocco di righe non toccate dall'utente.
-      const { data: existingData, error: exErr } = await supabase
-        .from('budget_confronto')
-        .select('id, entry_type, account_code, month, amount, rettifica_amount, rettifica_pct')
-        .eq('company_id', CID).eq('cost_center', outletCode).eq('year', year)
-        .range(0, 9999)
-      if (exErr) throw exErr
-      const diff = computeConfrontoDiff(rows as ConfrontoRow[], (existingData || []) as ExistingConfrontoRow[])
-
-      if (diff.toUpsert.length === 0 && diff.toDeleteIds.length === 0) {
-        show('Nessuna modifica da salvare'); setSaving(false); return
-      }
-      if (diff.toDeleteIds.length > 0) {
-        // Conferma esplicita prima di rimuovere qualsiasi cella esistente.
-        setConfirmAction({
-          title: `Sovrascrivi Confronto — ${outletCode}`,
-          message: `Righe ${diff.countBefore} → ${diff.countAfter} · Totale € ${fmt(diff.totalBefore)} → € ${fmt(diff.totalAfter)}. Verranno rimosse ${diff.toDeleteIds.length} righe svuotate${diff.toUpsert.length ? ` e aggiornate ${diff.toUpsert.length}` : ''}. Confermi?`,
-          confirmLabel: 'Sovrascrivi',
-          action: () => commitConfronto(outletCode, diff),
-        })
-        setSaving(false); return
-      }
-      // Solo aggiunte/modifiche → upsert mirato, nessuna cancellazione.
-      await commitConfronto(outletCode, diff)
-    } catch (e: unknown) { show((e as Error).message, 'error') } finally { setSaving(false) }
-  }
-
-  // Esegue il diff calcolato da saveConfronto: upsert mirato (onConflict sulla
-  // unique key) + cancellazione SOLO delle chiavi esplicitamente confermate.
-  const commitConfronto = async (outletCode: string, diff: ConfrontoDiff) => {
-    if (!CID) return
-    setSaving(true)
-    try {
-      if (diff.toDeleteIds.length > 0) {
-        const { error: delErr } = await supabase.from('budget_confronto').delete().in('id', diff.toDeleteIds)
-        if (delErr) throw delErr
-      }
-      if (diff.toUpsert.length > 0) {
-        const { error: upErr } = await supabase.from('budget_confronto')
-          .upsert(keepLastByKey(diff.toUpsert as any[], (r: any) => `${r.company_id}|${r.cost_center}|${r.account_code}|${r.year}|${r.month}|${r.entry_type}`).rows as never, { onConflict: 'company_id,cost_center,account_code,year,month,entry_type' })
-        if (upErr) throw upErr
-      }
-      show(`Confronto ${outletCode} salvato ✓ (${diff.toUpsert.length} agg., ${diff.toDeleteIds.length} rim.)`)
-    } catch (e: unknown) { show((e as Error).message, 'error') } finally { setSaving(false) }
+    })
   }
 
   // ─── MAPPA RICAVI → OUTLET ─────────────────────────────────
@@ -1551,7 +1521,8 @@ export default function BudgetControl() {
 
   // Una cella salvata nell'Inserimento rapido aggiorna subito i dati in memoria delle
   // altre schede (Confronto, Business Plan). Prima restavano quelli letti all'apertura
-  // della pagina e «Salva confronto» riscriveva nel database il numero vecchio.
+  // della pagina e il vecchio «Salva confronto» (tolto il 03/12/2026) riscriveva nel
+  // database il numero vecchio.
   const onRapidoSaved = useCallback((outletCode: string, accountCode: string, monthIdx: number, kind: 'prev' | 'cons', value: number) => {
     const setter = kind === 'prev' ? setRevMonthly : setConsMonthly
     setter(prev => {
@@ -1560,6 +1531,8 @@ export default function BudgetControl() {
       arr[monthIdx] = value
       return { ...prev, [outletCode]: { ...outlet, [accountCode]: arr } }
     })
+    // Ricavi del preventivo in budget_entries (prima solo col pulsante «Salva» del Business Plan).
+    void saveRicaviBPRef.current(outletCode)
   }, [])
 
   // Filtra l'albero ricavi per outlet:
@@ -1586,10 +1559,10 @@ export default function BudgetControl() {
   }
 
   // I costi partono SEMPRE da zero — l'operatore compila manualmente
-  // I ricavi vengono dal bilancio filtrato per outlet (read-only, auto-salvati con saveBP)
+  // I ricavi del preventivo in budget_entries li scrive da sola saveRicaviBP (03/12/2026)
 
   // ─── CONFIRM DIALOG STATE ────────────────────────────────
-  type ConfirmActionT = { title: string; message: string; action: () => void | Promise<void>; confirmLabel?: string } | null
+  type ConfirmActionT = { title: string; message: string; action: () => void | Promise<void>; confirmLabel?: string; onCancel?: () => void } | null
   const [confirmAction, setConfirmAction] = useState<ConfirmActionT>(null)
 
   const clearOutlet = (code: string) => {
@@ -1846,12 +1819,12 @@ export default function BudgetControl() {
                 costiTree={costiTree} ricaviTree={filterRicaviTree(ricaviTree, HQ_CODE)}
                 edits={bpEdits[HQ_CODE]||{}} setEdits={(ed: Record<string, number>) => setBpEdits(p => ({...p,[HQ_CODE]:ed}))}
                 onClear={() => clearOutlet(HQ_CODE)}
-                onSave={() => saveBP(HQ_CODE)} saving={saving} color="#f59e0b" year={year}
+                color="#f59e0b" year={year}
                 workflowStatus={status} workflowMeta={meta}
                 canApprove={canApproveBudget}
                 onApprove={() => setApproveDialog({ code: HQ_CODE, label: hq.label || HQ_CODE })}
                 onUnlock={() => setUnlockDialog({ code: HQ_CODE, label: hq.label || HQ_CODE })}
-                onSaveAccount={(ac, v) => saveAnnualCostAccount(HQ_CODE, ac, v)}
+                onSaveAccount={async (ac, v) => { await saveAnnualCostAccount(HQ_CODE, ac, v); await saveRicaviBP(HQ_CODE) }}
                 revYearlyFromMonthly={revYearlyByOutlet[HQ_CODE]}
                 costHasPlaceholder={!!phCostByCenter[HQ_CODE]} />
             )
@@ -1867,12 +1840,12 @@ export default function BudgetControl() {
                 costiTree={costiTree} ricaviTree={filterRicaviTree(ricaviTree, cc.code)}
                 edits={bpEdits[cc.code]||{}} setEdits={(ed: Record<string, number>) => setBpEdits(p => ({...p,[cc.code]:ed}))}
                 onClear={() => clearOutlet(cc.code)}
-                onSave={() => saveBP(cc.code)} saving={saving} color={(cc.color as string | undefined)||'#6366f1'} year={year}
+                color={(cc.color as string | undefined)||'#6366f1'} year={year}
                 workflowStatus={status} workflowMeta={meta}
                 canApprove={canApproveBudget}
                 onApprove={() => setApproveDialog({ code: cc.code, label: prettyCenterLabel(cc) })}
                 onUnlock={() => setUnlockDialog({ code: cc.code, label: prettyCenterLabel(cc) })}
-                onSaveAccount={(ac, v) => saveAnnualCostAccount(cc.code, ac, v)}
+                onSaveAccount={async (ac, v) => { await saveAnnualCostAccount(cc.code, ac, v); await saveRicaviBP(cc.code) }}
                 revYearlyFromMonthly={revYearlyByOutlet[cc.code]}
                 costHasPlaceholder={!!phCostByCenter[cc.code]} />
             )
@@ -1959,10 +1932,6 @@ export default function BudgetControl() {
                       <button onClick={() => confView === 'annuale' ? clearConfrontoAnnuale(confOutlet) : clearConfrontoMensile(confOutlet)}
                         className="px-3 py-2 border border-red-200 text-red-600 rounded-lg text-sm font-medium hover:bg-red-50 flex items-center gap-1.5">
                         <Trash2 size={14} /> Svuota {confView === 'annuale' ? 'annuale' : 'mensile'}
-                      </button>
-                      <button onClick={() => saveConfronto(confOutlet)} disabled={saving}
-                        className="px-4 py-2 bg-indigo-600 text-white rounded-lg text-sm font-medium hover:bg-indigo-700 disabled:opacity-50 flex items-center gap-1.5">
-                        <Save size={14} /> {saving ? 'Salvo...' : 'Salva confronto'}
                       </button>
                     </>
                   )}
@@ -2063,6 +2032,8 @@ export default function BudgetControl() {
                   onRettCommit={canApproveBudget ? ((code: string, val: number) => saveAnnualRett(confOutlet, code, val)) : undefined}
                   rettMonthlyYear={rettMonthlyYear(confOutlet)}
                   consReadOnly={!canApproveBudget}
+                  // Consuntivo annuale scritto a mano: si salva all'uscita dalla casella (03/12/2026).
+                  onConsCommit={canApproveBudget ? ((code: string, val: number) => saveConsAnnual(confOutlet, code, val)) : undefined}
                   costiTree={costiTreeForOutlet}
                   ricaviTree={ricaviTreeForOutlet}
                   year={year}
@@ -2078,7 +2049,7 @@ export default function BudgetControl() {
                     : (code: string, val: number) => setBpEdits(prev => ({...prev, [confOutlet]: {...(prev[confOutlet]||{}), [code]: val}}))}
                   onPrevCommit={(!canApproveBudget || workflow[confOutlet]?.status === 'approvato')
                     ? undefined
-                    : (code: string, val: number) => saveAnnualCostAccount(confOutlet, code, val)}
+                    : async (code: string, val: number) => { await saveAnnualCostAccount(confOutlet, code, val); await saveRicaviBP(confOutlet) }}
                   // Imposte: singolo outlet / Sede = quota allocata, sempre READ-ONLY.
                   imposteAmount={imposteByCenter[confOutlet] ?? 0}
                   imposteEditable={false}
@@ -2131,10 +2102,11 @@ export default function BudgetControl() {
                   }}
                   year={year}
                   // Autosave per-cella: ogni input mensile (prev/rev/cons/rett)
-                  // salva su DB on blur. No click 'Salva confronto' necessario.
+                  // salva su DB on blur. Dopo una casella dei ricavi si aggiornano anche i ricavi
+                  // del preventivo in budget_entries (saveRicaviBP; il pulsante «Salva» non c'è più).
                   onCommitPrev={async (code, mi, val) => { await saveCellMonthly(confOutlet, code, mi, val, 'prev_monthly') }}
-                  onCommitRev={async (code, mi, val) => { await saveCellMonthly(confOutlet, code, mi, val, 'rev_monthly') }}
-                  onCommitCons={async (code, mi, val) => { await saveCellMonthly(confOutlet, code, mi, val, 'cons_monthly') }}
+                  onCommitRev={async (code, mi, val) => { await saveCellMonthly(confOutlet, code, mi, val, 'rev_monthly'); await saveRicaviBP(confOutlet) }}
+                  onCommitCons={async (code, mi, val) => { await saveCellMonthly(confOutlet, code, mi, val, 'cons_monthly'); await saveRicaviBP(confOutlet) }}
                   onCommitRett={async (code, mi, val) => { await saveRettCell(confOutlet, code, mi + 1, val, rettBase(confOutlet, code, mi)) }}
                 />
               )}
@@ -2165,7 +2137,7 @@ export default function BudgetControl() {
           message={confirmAction.message}
           confirmLabel={confirmAction.confirmLabel}
           onConfirm={() => { confirmAction.action(); setConfirmAction(null) }}
-          onCancel={() => setConfirmAction(null)}
+          onCancel={() => { confirmAction.onCancel?.(); setConfirmAction(null) }}
         />
       )}
 
@@ -2226,7 +2198,7 @@ type BPCardProps = {
   label: string; code: string; isHQ: boolean; numOps: number
   costiTree: TreeNodeT[]; ricaviTree: TreeNodeT[]
   edits: Record<string, number>; setEdits: (ed: Record<string, number>) => void
-  onClear: () => void; onSave: () => void | Promise<void>; saving: boolean
+  onClear: () => void
   color: string; year: number
   workflowStatus: WorkflowStatus
   workflowMeta?: WorkflowMeta
@@ -2244,7 +2216,7 @@ type BPCardProps = {
   // true se i costi a budget di questo outlet contengono righe segnaposto (clone 2025)
   costHasPlaceholder?: boolean
 }
-function BPCard({ label, code, isHQ, numOps: _numOps, costiTree, ricaviTree, edits, setEdits, onClear, onSave, saving, color, year, workflowStatus, workflowMeta, canApprove, onApprove, onUnlock, onSaveAccount, revYearlyFromMonthly, costHasPlaceholder }: BPCardProps) {
+function BPCard({ label, code, isHQ, numOps: _numOps, costiTree, ricaviTree, edits, setEdits, onClear, color, year, workflowStatus, workflowMeta, canApprove, onApprove, onUnlock, onSaveAccount, revYearlyFromMonthly, costHasPlaceholder }: BPCardProps) {
   const labels = useCompanyLabels()
   const [open, setOpen] = useState(false)
 
@@ -2262,7 +2234,6 @@ function BPCard({ label, code, isHQ, numOps: _numOps, costiTree, ricaviTree, edi
   // con ConfrontoPanel. Bug 29/05/2026: prima edits[code] vinceva e Lilian
   // dopo aver salvato nel Confronto Mensile (-> budget_confronto) vedeva ancora
   // il vecchio bpEdits (budget_entries placeholder) -> pensava "non si e' salvato".
-  // Edit annuale qui -> spalmato /12 in budget_confronto.rev_monthly al saveBP.
   const apply = (nodes: TreeNodeT[]): TreeNodeT[] => nodes.map(n => {
     const kids = n.children?.length ? apply(n.children) : []
     let amt: number
@@ -2332,7 +2303,7 @@ function BPCard({ label, code, isHQ, numOps: _numOps, costiTree, ricaviTree, edi
           )}
           <div className="flex items-center justify-between mb-3">
             <p className="text-xs text-slate-500">
-              {readOnly ? 'Visualizzazione preventivo' : 'Compila i costi previsti'} — i ricavi vengono dall'inserimento rapido (PrevVsCons), inseriti mese per mese
+              {readOnly ? 'Visualizzazione preventivo' : 'Compila i costi previsti (ogni casella si salva da sola quando ne esci)'} — i ricavi vengono dall'inserimento rapido (PrevVsCons), inseriti mese per mese
             </p>
             <div className="flex items-center gap-2">
               {/* Bottoni di edit visibili solo se l'utente può approvare E il preventivo non è lockato */}
@@ -2343,9 +2314,6 @@ function BPCard({ label, code, isHQ, numOps: _numOps, costiTree, ricaviTree, edi
                       <Trash2 size={12} /> Cancella costi
                     </button>
                   )}
-                  <button onClick={onSave} disabled={saving} className="px-4 py-1.5 bg-indigo-600 text-white rounded-lg text-sm font-medium hover:bg-indigo-700 disabled:opacity-50 flex items-center gap-1.5">
-                    <Save size={14} /> {saving ? 'Salvo...' : 'Salva'}
-                  </button>
                 </>
               )}
               {/* Bottone Approva: solo budget_approver + status=Bozza/Sbloccato */}
@@ -3103,6 +3071,8 @@ type ConfrontoRowProps = { prevNode: TreeNodeT; consNode: TreeNodeT; rettNode: T
   onPrevEdit?: (code: string, val: number) => void; onPrevCommit?: (code: string, val: number) => Promise<void>
   // Rettifica annuale: salvataggio on blur della singola cella (prima si salvava solo con «Salva confronto»).
   onRettCommit?: (code: string, val: number) => Promise<void>
+  // Consuntivo annuale scritto a mano: salvataggio on blur della singola cella (03/12/2026).
+  onConsCommit?: (code: string, val: number) => Promise<void>
   // Sezione ricavi: uno scostamento positivo è un miglioramento (verde), non un peggioramento.
   isRevenue?: boolean
   // Consuntivo annuale come somma dei mesi (Inserimento rapido / vista mensile), per codice.
@@ -3113,7 +3083,7 @@ type ConfrontoRowProps = { prevNode: TreeNodeT; consNode: TreeNodeT; rettNode: T
   rettMonthlyYear?: Record<string, number>
   consReadOnly?: boolean
   rettNota?: string }
-function ConfrontoRow({ prevNode, consNode, rettNode, depth = 0, consEdits, onConsEdit, rettEdits, onRettEdit, onPrevEdit, onPrevCommit, onRettCommit, isRevenue, consMonthlyYear, rettMonthlyYear, consReadOnly, rettNota }: ConfrontoRowProps) {
+function ConfrontoRow({ prevNode, consNode, rettNode, depth = 0, consEdits, onConsEdit, rettEdits, onRettEdit, onPrevEdit, onPrevCommit, onRettCommit, onConsCommit, isRevenue, consMonthlyYear, rettMonthlyYear, consReadOnly, rettNota }: ConfrontoRowProps) {
   const [open, setOpen] = useState(false)
   const hasKids = prevNode.children?.length > 0
   const isMacro = prevNode.level === 0
@@ -3172,6 +3142,7 @@ function ConfrontoRow({ prevNode, consNode, rettNode, depth = 0, consEdits, onCo
             value={consVal}
             edited={consIsEdited}
             onChange={n => onConsEdit(prevNode.code, n)}
+            onCommit={onConsCommit ? (n => onConsCommit(prevNode.code, n)) : undefined}
             onClickStop
             className={`w-full text-right px-1 py-0.5 text-[10px] border rounded tabular-nums focus:outline-none focus:ring-1 focus:ring-emerald-400 ${consIsEdited ? 'bg-emerald-50 border-emerald-300' : 'border-slate-200'}`}
             placeholder="0" />
@@ -3209,7 +3180,7 @@ function ConfrontoRow({ prevNode, consNode, rettNode, depth = 0, consEdits, onCo
         <ConfrontoRow key={`${c.code}-${i}`}
           prevNode={c} consNode={consNode.children?.[i] || c} rettNode={rettNode.children?.[i] || { ...c, amount: 0, children: [] }}
           depth={depth + 1} consEdits={consEdits} onConsEdit={onConsEdit} rettEdits={rettEdits} onRettEdit={onRettEdit}
-          onPrevEdit={onPrevEdit} onPrevCommit={onPrevCommit} onRettCommit={onRettCommit} isRevenue={isRevenue} consMonthlyYear={consMonthlyYear} rettMonthlyYear={rettMonthlyYear}
+          onPrevEdit={onPrevEdit} onPrevCommit={onPrevCommit} onRettCommit={onRettCommit} onConsCommit={onConsCommit} isRevenue={isRevenue} consMonthlyYear={consMonthlyYear} rettMonthlyYear={rettMonthlyYear}
           consReadOnly={consReadOnly} rettNota={rettNota} />
       ))}
     </div>
@@ -3249,14 +3220,16 @@ type ConfrontoPanelProps = {
   // Somma delle rettifiche mensili per codice (solo singolo outlet; nella vista aggregata
   // rettEdits arriva già con la regola annuale/mesi applicata).
   rettMonthlyYear?: Record<string, number>
-  // Consuntivo non scrivibile (vista aggregata, o chi non approva: lì non c'è «Salva confronto»).
+  // Consuntivo non scrivibile (vista aggregata, o chi non approva il budget).
   consReadOnly?: boolean
+  // Consuntivo annuale: salvataggio on blur della cella (solo singolo outlet, chi approva).
+  onConsCommit?: (code: string, val: number) => Promise<void>
   // Spiegazione sulle caselle Rettifica (vista aggregata: rettifica d'azienda).
   rettNota?: string
   // Dati per l'anno proiettato, uno per centro (vista «Tutti»: i centri sommati).
   fontiProiezione?: FonteProiezione[]
 }
-function ConfrontoPanel({ outletCode, outletLabel, prevEdits, consEdits, onConsEdit, rettEdits, onRettEdit, costiTree, ricaviTree, year, revMonthlyOutlet, consMonthlyOutlet, prevHasPlaceholder, onPrevEdit, onPrevCommit, imposteAmount, imposteEditable, onImposteEdit, onImposteCommit, onRettCommit, rettMonthlyYear, consReadOnly, rettNota, fontiProiezione }: ConfrontoPanelProps) {
+function ConfrontoPanel({ outletCode, outletLabel, prevEdits, consEdits, onConsEdit, rettEdits, onRettEdit, costiTree, ricaviTree, year, revMonthlyOutlet, consMonthlyOutlet, prevHasPlaceholder, onPrevEdit, onPrevCommit, imposteAmount, imposteEditable, onImposteEdit, onImposteCommit, onRettCommit, onConsCommit, rettMonthlyYear, consReadOnly, rettNota, fontiProiezione }: ConfrontoPanelProps) {
   const labels = useCompanyLabels()
   // Somma annuale (per code) dei mensili gia' caricati da budget_confronto.
   // Patrizio (29/05/2026): "il numero si popola solo dalla somma dei mensili
@@ -3389,7 +3362,7 @@ function ConfrontoPanel({ outletCode, outletLabel, prevEdits, consEdits, onConsE
             {prevC.map((n, i) => (
               <ConfrontoRow key={`c-${n.code}-${i}`} prevNode={n} consNode={consC[i] || n} rettNode={rettC[i] || { ...n, amount: 0, children: [] }}
                 consEdits={consEdits} onConsEdit={onConsEdit} rettEdits={rettEdits} onRettEdit={onRettEdit}
-                onPrevEdit={onPrevEdit} onPrevCommit={onPrevCommit} onRettCommit={onRettCommit} rettMonthlyYear={rettMonthlyYear}
+                onPrevEdit={onPrevEdit} onPrevCommit={onPrevCommit} onRettCommit={onRettCommit} onConsCommit={onConsCommit} rettMonthlyYear={rettMonthlyYear}
                 consReadOnly={consReadOnly} rettNota={rettNota} />
             ))}
           </div>
@@ -3413,7 +3386,7 @@ function ConfrontoPanel({ outletCode, outletLabel, prevEdits, consEdits, onConsE
             {prevR.map((n, i) => (
               <ConfrontoRow key={`r-${n.code}-${i}`} prevNode={n} consNode={consR[i] || n} rettNode={rettR[i] || { ...n, amount: 0, children: [] }}
                 consEdits={consEdits} onConsEdit={onConsEdit} rettEdits={rettEdits} onRettEdit={onRettEdit}
-                onRettCommit={onRettCommit} isRevenue consMonthlyYear={consYearly} rettMonthlyYear={rettMonthlyYear}
+                onRettCommit={onRettCommit} onConsCommit={onConsCommit} isRevenue consMonthlyYear={consYearly} rettMonthlyYear={rettMonthlyYear}
                 consReadOnly={consReadOnly} rettNota={rettNota} />
             ))}
           </div>

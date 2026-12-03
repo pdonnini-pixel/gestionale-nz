@@ -48,6 +48,7 @@ import { SupplierDetailModal } from './scadenzario/SupplierDetailModal';
 import { CategoryManagerModal, type SupLite } from './scadenzario/CategoryManagerModal';
 import { useCompanyLabels } from '../hooks/useCompanyLabels';
 import { useConferma } from '../components/ui/Conferma'
+import { usePagaScadenzaFiscale, type ScadenzaFiscaleDaPagare } from '../components/PagaScadenzaFiscale'
 
 // Categorie di nominativo che identificano una scadenza FISCALE/INTERNA creata da
 // "Aggiungi scadenza" (il "tipo" scelto nel modale: Fiscale / Interno). Un payable
@@ -1457,10 +1458,63 @@ const ScadenzarioSmart = () => {
     setManualCloseAmount(amount ? String(amount.toFixed(2)) : '');
   };
 
+  // Scadenze fiscali (righe `fiscal_<uuid>`, _isFiscal): si segnano pagate SEMPRE
+  // chiedendo quale addebito di banca le ha pagate, con la stessa finestra di
+  // Scadenze fiscali (components/PagaScadenzaFiscale). Non passano mai da
+  // close_payable_manually, che vuole l'id di un payable vero.
+  const nomiBanche = useMemo(() => {
+    const m: Record<string, string> = {};
+    bankAccounts.forEach(b => { if (b.id) m[String(b.id)] = String(b.bank_name || '—'); });
+    return m;
+  }, [bankAccounts]);
+  const pagaFiscale = usePagaScadenzaFiscale({ companyId: COMPANY_ID, bankNames: nomiBanche, onFatto: fetchData });
+  const segnaFiscalePagata = pagaFiscale.segnaPagata;
+  const scadenzaFiscaleDaRiga = (p: AnyRow): ScadenzaFiscaleDaPagare | null => {
+    const id = String(p.id || '');
+    if (!p._isFiscal || !id.startsWith('fiscal_')) return null;
+    const realId = id.substring('fiscal_'.length);
+    const fd = fiscalDeadlines.find(f => String(f.id) === realId);
+    return {
+      id: realId,
+      title: (fd?.title as string | null | undefined) ?? (p.invoice_number as string | null | undefined) ?? null,
+      amount: (fd?.amount as number | null | undefined) ?? (Number(p.gross_amount) || 0),
+      due_date: (fd?.due_date as string | null | undefined) ?? (p.due_date as string | null | undefined) ?? null,
+    };
+  };
+  const pagaRigaFiscale = (p: AnyRow) => {
+    setStatusDropdownId(null);
+    const dl = scadenzaFiscaleDaRiga(p);
+    if (dl) pagaFiscale.segnaPagata(dl);
+  };
+  const legaRigaFiscale = (p: AnyRow) => {
+    const dl = scadenzaFiscaleDaRiga(p);
+    if (dl) pagaFiscale.legaAllaBanca(dl);
+  };
+
   // Handler: update status inline. La transizione a 'pagato' viene SEMPRE
   // instradata sulla chiusura tracciata (registra in partitario), cosi' nessuna
   // fattura si chiude piu' senza traccia contabile.
   const handleSetStatus = async (payableId: string, newStatus: string) => {
+    // Riga fiscale: lo stato vive su fiscal_deadlines, non su payables.
+    if (payableId.startsWith('fiscal_')) {
+      const riga = fiscalAsPayables.find(r => r.id === payableId);
+      if (newStatus === 'pagato') { if (riga) pagaRigaFiscale(riga); else setStatusDropdownId(null); return; }
+      const fd = fiscalDeadlines.find(f => `fiscal_${f.id}` === payableId);
+      if (fd?.bank_transaction_id) {
+        // Agganciata a un addebito: cambiare lo stato da qui lascerebbe il movimento
+        // riconciliato su una scadenza riaperta.
+        toast({ type: 'warning', message: 'Questa scadenza è legata a un addebito di banca: lo stato non si cambia da qui.' });
+        setStatusDropdownId(null);
+        return;
+      }
+      const { error } = await supabase.from('fiscal_deadlines')
+        .update({ status: mapStatusToFiscal(newStatus) } as never)
+        .eq('id', payableId.substring('fiscal_'.length));
+      if (error) toast({ type: 'error', message: 'Errore aggiornamento stato: ' + error.message });
+      else fetchData();
+      setStatusDropdownId(null);
+      return;
+    }
     if (newStatus === 'pagato') {
       const today = todayYMD();
       await closePayableManually(payableId, today, null);
@@ -1675,6 +1729,8 @@ const ScadenzarioSmart = () => {
       _fiscalType: (fd.deadline_type as string | null) || null,
       _fiscalCode: (fd.f24_code as string | null) || null,
       _fiscalPeriod: (fd.tax_period as string | null) || null,
+      // Addebito di banca che l'ha pagata (migration 165): vuoto su una pagata = «da legare alla banca».
+      _fiscalBankTxId: (fd.bank_transaction_id as string | null) || null,
       invoice_number: (fd.title as string | null) || (fd.deadline_type as string | null),
       invoice_date: (fd.created_at as string | null),
       due_date: (fd.due_date as string | null),
@@ -1925,32 +1981,6 @@ const ScadenzarioSmart = () => {
   }, [payables]);
 
   // Handlers
-  // Override manuale per pagamenti eseguiti fuori dall'app (RID, F24, home banking):
-  // somma additiva su amount_paid (cap a gross_amount), ricalcolo residuo e stato.
-  const handleMarkAsPaid = useCallback(async (payableId: string, amount: number, bankAccountId: string | null) => {
-    try {
-      const payableMod = modals.payment.payable as AnyRow | null;
-      const gross = Number(payableMod?.gross_amount) || 0;
-      const newPaid = Math.min(gross, (Number(payableMod?.amount_paid) || 0) + amount);
-      const newRemaining = Math.max(0, gross - newPaid);
-      const { error } = await supabase.from('payables').update({
-        amount_paid: newPaid,
-        amount_remaining: newRemaining,
-        payment_date: today.toISOString().split('T')[0],
-        payment_bank_account_id: bankAccountId,
-        status: newRemaining <= 0 ? 'pagato' : 'parziale',
-      } as never).eq('id', payableId);
-      if (error) {
-        toast({ type: 'error', message: 'Errore registrazione pagamento: ' + error.message });
-        return;
-      }
-      fetchData();
-    } catch (error) {
-      console.error('Error marking payment:', error);
-      toast({ type: 'error', message: 'Errore registrazione pagamento: ' + (error instanceof Error ? error.message : String(error)) });
-    }
-  }, [today, modals, fetchData, toast]);
-
   const handleCreateInvoice = useCallback(async (invoiceData: InvoiceFormState) => {
     // Validazione minima (niente dialog nativi): nominativo + scadenze + importo.
     const newName = (invoiceData.newSupplierName || '').trim();
@@ -2115,13 +2145,28 @@ const ScadenzarioSmart = () => {
       //          scadenza normale (uuid) → tabella payables
       if (scheduleData.id.startsWith('fiscal_')) {
         const realId = scheduleData.id.substring('fiscal_'.length);
+        const fd = fiscalDeadlines.find(f => String(f.id) === realId);
+        // «Pagato» su una scadenza fiscale non ancora pagata: si salvano importo e data
+        // e poi si chiede quale addebito l'ha pagata (stessa finestra di Scadenze fiscali),
+        // invece di scrivere lo stato pagato senza movimento.
+        const daPagare = mapStatusToFiscal(scheduleData.status) === 'paid' && fd?.status !== 'paid';
         const { error } = await supabase.from('fiscal_deadlines').update({
           amount: newAmount,
           due_date: scheduleData.due_date,
-          status: mapStatusToFiscal(scheduleData.status),
-          amount_paid: newPaid,
+          ...(daPagare ? {} : { status: mapStatusToFiscal(scheduleData.status), amount_paid: newPaid }),
         } as never).eq('id', realId);
         if (error) throw new Error(error.message);
+        if (daPagare) {
+          setModals({ ...modals, editSchedule: { open: false, schedule: null } });
+          await segnaFiscalePagata({
+            id: realId,
+            title: (fd?.title as string | null | undefined) ?? null,
+            amount: newAmount,
+            due_date: scheduleData.due_date ?? (fd?.due_date as string | null | undefined) ?? null,
+          });
+          fetchData();
+          return;
+        }
       } else {
         const { error } = await supabase.from('payables').update({
           gross_amount: newAmount,
@@ -2157,7 +2202,7 @@ const ScadenzarioSmart = () => {
     } finally {
       setIsSaving(false);
     }
-  }, [modals, fetchData, toast]);
+  }, [modals, fetchData, toast, fiscalDeadlines, segnaFiscalePagata]);
 
   // Rimanda scadenza: aggiorna due_date e resetta status a 'da_pagare' (se era scaduto)
   // Dispatch fiscal_deadlines vs payables
@@ -4124,9 +4169,9 @@ const ScadenzarioSmart = () => {
                 <button
                   onClick={() => setShowCategoryManager(true)}
                   className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-medium text-slate-600 border border-slate-200 hover:bg-slate-100 transition"
-                  title="Crea, modifica e vedi i fornitori collegati alle categorie di costo"
+                  title="Dicono come si paga un tipo di spesa (carta, RID, bonifico) e a quale voce del conto economico va"
                 >
-                  <Settings size={13} /> Gestisci categorie
+                  <Settings size={13} /> Categorie di spesa dei fornitori
                 </button>
               </div>
               <div className="overflow-x-auto">
@@ -4412,6 +4457,17 @@ const ScadenzarioSmart = () => {
                                 </UiTooltip>
                               )
                             )}
+                            {/* Scadenza fiscale pagata senza addebito di banca agganciato:
+                                si lega dopo con la stessa finestra di Scadenze fiscali. */}
+                            {p._isFiscal === true && p.status === 'pagato' && !p._fiscalBankTxId && (
+                              <div className="mt-1">
+                                <button type="button" onClick={(e) => { e.stopPropagation(); legaRigaFiscale(p); }}
+                                  className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-amber-50 text-[9px] text-amber-700 font-medium border border-amber-200 hover:bg-amber-100"
+                                  title="Pagata senza movimento bancario: clicca per scegliere l'addebito che l'ha pagata">
+                                  <Landmark size={9} /> da legare alla banca
+                                </button>
+                              </div>
+                            )}
                             {/* Badge "Chiusa a mano" solo finché NON è arrivato il
                                 movimento bancario reale: se poi il bonifico viene
                                 riconciliato (payment_source='movimento'), la verità è
@@ -4442,10 +4498,12 @@ const ScadenzarioSmart = () => {
                                   </button>
                                 ))}
                                 <div className="my-1 border-t border-slate-100" />
-                                <button onClick={() => openManualCloseModal(p)}
+                                {!(p._isFiscal && p.status === 'pagato') && (
+                                <button onClick={() => p._isFiscal ? pagaRigaFiscale(p) : openManualCloseModal(p)}
                                   className="w-full text-left px-3 py-1.5 text-xs hover:bg-violet-50 text-violet-700 font-medium flex items-center gap-2">
                                   ✎ Chiudi a mano…
                                 </button>
+                                )}
                                 {ncCompCandidates(p).length > 0 && (
                                   <button onClick={() => openNcCompModal(p)}
                                     className="w-full text-left px-3 py-1.5 text-xs hover:bg-emerald-50 text-emerald-700 font-medium flex items-center gap-2">
@@ -4646,9 +4704,11 @@ const ScadenzarioSmart = () => {
                               )}
                               {/* Chiudi a mano — chiusura contabile manuale (fatture: totale/parziale; NC: chiusura in AVERE) */}
                               {p.status !== 'pagato' && p.status !== 'annullato' && !p.closed_manually && p.id && (
-                                <button onClick={() => openManualCloseModal(p)}
+                                <button onClick={() => p._isFiscal ? pagaRigaFiscale(p) : openManualCloseModal(p)}
                                   className="p-1 rounded text-slate-400 hover:text-violet-600 hover:bg-violet-50"
-                                  title={(p.status === 'nota_credito' || (Number(p.gross_amount) || 0) < 0)
+                                  title={p._isFiscal
+                                    ? 'Segna pagata: scegli l\'addebito di banca che ha pagato la scadenza'
+                                    : (p.status === 'nota_credito' || (Number(p.gross_amount) || 0) < 0)
                                     ? 'Chiudi a mano la nota di credito — registra in AVERE nel partitario'
                                     : 'Chiudi a mano (totale o parziale) — registra in partitario'}>
                                   <CheckCircle2 size={13} />
@@ -5183,6 +5243,9 @@ const ScadenzarioSmart = () => {
         </Modal>
         );
       })()}
+
+      {/* Scadenza fiscale: quale addebito di banca l'ha pagata (components/PagaScadenzaFiscale) */}
+      {pagaFiscale.finestra}
 
       {/* Chiudi a mano Modal — chiusura contabile manuale (totale o parziale) con registrazione in partitario */}
       {manualCloseModal.open && (() => {

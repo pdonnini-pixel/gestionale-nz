@@ -43,7 +43,6 @@ function resolveGuide(pathname: string): PageGuide | null {
   if (/^\/fornitori\/[^/]+\/scheda-contabile$/.test(path)) return GUIDE_BY_PATH.get('/fornitori/scheda-contabile') ?? null
   if (path.startsWith('/outlet/valutazione')) return GUIDE_BY_PATH.get('/outlet/valutazione') ?? null
   if (path.startsWith('/outlet')) return GUIDE_BY_PATH.get('/outlet/operativi') ?? null
-  if (path.startsWith('/ticket/admin')) return GUIDE_BY_PATH.get('/ticket/admin') ?? null
   if (path.startsWith('/ticket')) return GUIDE_BY_PATH.get('/ticket') ?? null
 
   // Fallback: risali ai percorsi padre (es. sottopagine non mappate)

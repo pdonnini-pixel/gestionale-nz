@@ -11,7 +11,7 @@
 // cambiamenti con i documenti dello studio (ConfrontoStudio).
 
 import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react';
-import { AlertTriangle, CalendarClock, FileUp, Plus, Search, UserPlus, UserRound } from 'lucide-react';
+import { AlertTriangle, CalendarClock, FileUp, Plus, Search, UserRound } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { useAuth } from '../hooks/useAuth';
 import { indirizzoTurni } from '../lib/indirizziTurni';
@@ -32,7 +32,7 @@ type Props = {
   companyId?: string;
   /** cresce quando la pagina ha salvato qualcosa: si ricarica */
   versione?: number;
-  /** cresce quando la pagina chiede «Aggiungi una persona» */
+  /** cresce quando la pagina chiede una persona nuova («+ Dipendente» in alto) */
   richiestaNuova?: number;
   /**
    * Apre la pagina della persona (Patrizio, 16/11/2026: una scheda sola). Il nome apre la
@@ -209,10 +209,9 @@ export default function OrganicoOggi({ companyId, versione = 0, richiestaNuova =
         )}
         {puoScrivere && sotto === 'organico' && (
           <div className="flex flex-wrap gap-2">
-            <button type="button" onClick={() => setModale({ nuova: true })}
-              className="inline-flex items-center gap-1.5 min-h-[40px] px-3.5 rounded-lg border border-slate-300 bg-white text-sm font-medium hover:bg-slate-50">
-              <UserPlus size={15} /> Aggiungi una persona
-            </button>
+            {/* «Aggiungi una persona» non c'è più qui (Patrizio, 03/12/2026): una
+                persona nuova si aggiunge solo da «+ Dipendente» in alto nella
+                pagina, che arriva qui con richiestaNuova. */}
             <button type="button" onClick={() => setModale({})}
               className="inline-flex items-center gap-1.5 min-h-[40px] px-3.5 rounded-lg bg-blue-600 text-white text-sm font-semibold hover:bg-blue-700">
               <Plus size={15} /> Segna un cambiamento

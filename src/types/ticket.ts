@@ -10,7 +10,7 @@
 // ticket-resolve-now, che analizza il file del modulo, apre una PR
 // se sa correggere e lascia un commento per l'utente + note_fix
 // tecniche per Patrizio. Stessa cosa a mano dal bottone
-// "Risolvi con AI" in /ticket/admin.
+// "Risolvi con AI" in /ticket (strumenti del super_advisor).
 // ─────────────────────────────────────────────────────────────
 
 export type TicketStato = 'aperto' | 'in_corso' | 'risolto' | 'chiuso'
