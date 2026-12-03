@@ -412,7 +412,8 @@ export default function OpenBankingAcube({ onSynced }: { onSynced?: () => void }
         </div>
       )}
 
-      {contiPrima && (
+      {/* durante il caricamento la riga non si mostra: niente salti da sopra a sotto */}
+      {accounts.length > 0 && (
         <>
       {/* Stato BR + Consent */}
       <div className="bg-slate-50/50 border border-slate-200/60 rounded-lg p-3 space-y-2">
