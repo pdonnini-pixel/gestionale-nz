@@ -1,0 +1,298 @@
+// Il giro del piano turni fra l'azienda e la referente del negozio (Patrizio, 03/12/2026,
+// migration 531). L'azienda manda il piano scelto del mese; la referente lo cambia su una
+// copia dal telefono del negozio, con il suo PIN, e lo rinvia vedendo le regole non
+// rispettate; l'azienda approva o rifiuta ogni modifica; la referente pubblica.
+//
+// Il telefono del negozio non legge orari, traffico MODA, ferie e regole del negozio (le
+// tabelle sono chiuse all'account di cassa). Per questo, quando l'azienda manda il piano, il
+// gestionale fotografa qui il CONTESTO del mese: i giorni con il fabbisogno MODA gia'
+// calcolato, le persone con le ore di contratto e i giorni in cui non possono lavorare, le
+// regole del negozio. Con il contesto la pagina della referente calcola gli stessi avvisi
+// del piano settimanale (derogheSettimana, ore sotto MODA, straordinario), senza leggere
+// altro. Tutto qui dentro deve stare in JSON: niente Map e niente Set nel contesto.
+
+import {
+  copertura, giornoIso, giorniDellaSettimana, lunediDi, oreLavorate, oreEMinuti, pausaMinimaPerPresenza, minuti, hhmm,
+  oreSottoModa, REGOLE_DEFAULT, type GiornoPiano, type PersonaTurni, type RegoleTurni, type Turno,
+} from './turni';
+import { applicaServizi } from './serviziNegozio';
+import { fabbisognoDaTraffico, tettoDelLunedi } from './pianoMensile';
+import { derogheSettimana, sceltePerLaSettimana, coppieDeiLunedi, type Deroga } from './ottimizzaTurni';
+
+/** Una persona del piano, come la vede il giro. */
+export interface PersonaGiro {
+  id: string;
+  nome: string;
+  /** ore settimanali di contratto (null = a chiamata) */
+  oreSett: number | null;
+  /** giorni del mese in cui non puo' lavorare qui (fuori servizio, altro negozio, ferie a giornata, trasferta, accordi) */
+  nonDisponibile: string[];
+  /** ore di ferie e permessi approvati, per giorno */
+  ferieOre: Record<string, number>;
+  /** ore di trasferta, per giorno */
+  trasfOre: Record<string, number>;
+  /** ore gia' nei turni dei giorni dell'altro mese delle settimane a cavallo, per giorno */
+  oreFuori: Record<string, number>;
+}
+
+/** Il contesto del mese, fotografato all'invio. */
+export interface ContestoGiro {
+  versione: 1;
+  mese: string; // YYYY-MM
+  /** i giorni del mese, con il fabbisogno (MODA o fasce) gia' calcolato */
+  giorni: GiornoPiano[];
+  regole: RegoleTurni;
+  persone: PersonaGiro[];
+  guida: { responsabile: string | null; vice: string | null };
+  /** giorno libero deciso a mano (1-7) */
+  giornoLibero: Record<string, number>;
+  riposi?: { preferiti: Record<string, number[]>; mai: Record<string, number[]> };
+  /** coppie dei lunedi' prima del mese, dalla piu' recente (lunedi' a due) */
+  lunediPrima: string[];
+  chiavi?: { apre: string[]; chiude: string[] };
+  /** da dove viene il fabbisogno, in parole */
+  fonte: string;
+}
+
+/** Un turno del giro: come in shifts, con gli orari HH:MM. */
+export interface TurnoGiro {
+  employee_id: string;
+  data: string;
+  inizio: string;
+  fine: string;
+  pausa_minuti: number;
+  stato?: string;
+}
+
+/** Un avviso del giro: una regola non rispettata, con il giorno e la persona se ci sono. */
+export interface AvvisoGiro {
+  regola: Deroga['regola'] | 'sotto_moda' | 'straordinario' | 'scoperto' | 'ferie';
+  data: string | null;
+  employeeId: string | null;
+  /** lunedi' della settimana dell'avviso */
+  settimana: string;
+  testo: string;
+}
+
+const mappa = <T>(r: Record<string, T> | undefined): Map<string, T> => new Map(Object.entries(r ?? {}));
+const oggetto = <T>(m: Map<string, T> | undefined): Record<string, T> => Object.fromEntries(m ?? []);
+const somma = (r: Record<string, number>, date: string[]) => date.reduce((a, d) => a + Number(r[d] ?? 0), 0);
+
+export const chiaveGiorno = (employeeId: string, data: string) => `${employeeId}|${data}`;
+
+export function versoTurno(t: TurnoGiro): Turno {
+  return { employeeId: t.employee_id, data: t.data, inizio: t.inizio.slice(0, 5), fine: t.fine.slice(0, 5), pausaMinuti: Number(t.pausa_minuti ?? 0) };
+}
+
+/**
+ * Costruisce il contesto del mese da mandare con il piano. Il fabbisogno si calcola come nel
+ * piano settimanale: settimana per settimana, con al massimo le persone disponibili quel giorno.
+ */
+export function costruisciContesto(args: {
+  mese: string;
+  dateMese: string[];
+  /** giorni di orari e fasce (costruisciGiorni) che coprono almeno il mese */
+  giorniBase: GiornoPiano[];
+  /** traffico MODA atteso per giorno (vuoto = negozio senza traffico: comandano le fasce) */
+  atteso: Map<string, number[]>;
+  extra: Map<string, number>;
+  regole: RegoleTurni;
+  persone: { id: string; nome: string; oreSett: number | null; nonDisponibile: Set<string>; ferieOre: Map<string, number>; trasfOre: Map<string, number> }[];
+  oreFuoriMese: Map<string, Map<string, number>>;
+  guida: { responsabile: string | null; vice: string | null };
+  giornoLibero: Map<string, number>;
+  riposi?: { preferiti: Map<string, number[]>; mai: Map<string, number[]> };
+  lunediPrima: string[];
+  chiavi?: { apre: Set<string>; chiude: Set<string> };
+  fonte: string;
+}): ContestoGiro {
+  const nelMese = new Set(args.dateMese);
+  const base = args.giorniBase.filter((g) => nelMese.has(g.data));
+  const settimane = [...new Set(args.dateMese.map(lunediDi))];
+  const giorni: GiornoPiano[] = [];
+  for (const lun of settimane) {
+    const date = giorniDellaSettimana(lun).filter((d) => nelMese.has(d));
+    const gg = base.filter((g) => date.includes(g.data));
+    if (!args.atteso.size) { giorni.push(...gg.map((g) => applicaServizi(tettoDelLunedi(g, args.regole), args.regole.servizi))); continue; }
+    const maxP = new Map(date.map((d) => [d, args.persone.filter((p) => (p.oreSett ?? 0) > 0 && !p.nonDisponibile.has(d)).length]));
+    giorni.push(...fabbisognoDaTraffico(gg, args.atteso, args.regole, maxP, args.extra));
+  }
+  return {
+    versione: 1,
+    mese: args.mese,
+    giorni,
+    regole: args.regole,
+    persone: args.persone.map((p) => ({
+      id: p.id, nome: p.nome, oreSett: p.oreSett,
+      nonDisponibile: [...p.nonDisponibile].filter((d) => nelMese.has(d)).sort(),
+      ferieOre: oggetto(new Map([...p.ferieOre].filter(([d]) => nelMese.has(d)))),
+      trasfOre: oggetto(new Map([...p.trasfOre].filter(([d]) => nelMese.has(d)))),
+      oreFuori: oggetto(args.oreFuoriMese.get(p.id)),
+    })),
+    guida: args.guida,
+    giornoLibero: oggetto(args.giornoLibero),
+    ...(args.riposi ? { riposi: { preferiti: oggetto(args.riposi.preferiti), mai: oggetto(args.riposi.mai) } } : {}),
+    lunediPrima: args.lunediPrima,
+    ...(args.chiavi ? { chiavi: { apre: [...args.chiavi.apre], chiude: [...args.chiavi.chiude] } } : {}),
+    fonte: args.fonte,
+  };
+}
+
+/** Le settimane del mese (lunedi' e giorni del mese di quella settimana). */
+export function settimaneDelMese(ctx: ContestoGiro): { lunedi: string; date: string[] }[] {
+  const date = ctx.giorni.map((g) => g.data).sort();
+  const lunedi = [...new Set(date.map(lunediDi))];
+  return lunedi.map((l) => ({ lunedi: l, date: giorniDellaSettimana(l).filter((d) => date.includes(d)) }));
+}
+
+/** Ore di contratto della settimana per una persona: contratto meno ferie, trasferte e ore gia' fatte nell'altro mese. */
+export function oreDisponibiliSettimana(p: PersonaGiro, lunedi: string, dateMese: string[]): number {
+  if (p.oreSett == null) return 0;
+  const settimana = giorniDellaSettimana(lunedi);
+  const qui = settimana.filter((d) => dateMese.includes(d));
+  const fuori = settimana.filter((d) => !dateMese.includes(d));
+  return Math.max(0, p.oreSett - somma(p.ferieOre, qui) - somma(p.trasfOre, qui) - somma(p.oreFuori, fuori));
+}
+
+/** La pausa per un turno scritto a mano: la piu' corta che rispetta le regole del negozio. */
+export function pausaDelTurno(inizio: string, fine: string, regole: RegoleTurni = REGOLE_DEFAULT): number {
+  return pausaMinimaPerPresenza(minuti(fine) - minuti(inizio), regole);
+}
+
+const NOMI_GIORNO = ['', 'lunedì', 'martedì', 'mercoledì', 'giovedì', 'venerdì', 'sabato', 'domenica'];
+export const giornoInParole = (d: string) => `${NOMI_GIORNO[giornoIso(d)]} ${Number(d.slice(8))}`;
+
+/** Le mezz'ore di apertura senza nessuno, come fasce «10:00-11:30». */
+function buchi(g: GiornoPiano, turni: Turno[]): string[] {
+  if (g.chiuso) return [];
+  const c = copertura(g, turni);
+  const out: string[] = [];
+  let da: number | null = null;
+  for (let i = 0; i <= c.length; i++) {
+    const vuota = i < c.length && c[i] === 0 && !(g.chiusura && g.apre + i * 30 >= g.chiusura.dalle && g.apre + i * 30 < g.chiusura.alle);
+    if (vuota && da == null) da = i;
+    if (!vuota && da != null) { out.push(`${hhmm(g.apre + da * 30)}-${hhmm(g.apre + i * 30)}`); da = null; }
+  }
+  return out;
+}
+
+/**
+ * Gli avvisi di una lista di turni sul contesto del mese: le regole del piano settimanale
+ * (derogheSettimana), le mezz'ore senza nessuno, le ore sotto MODA giorno per giorno e lo
+ * straordinario della settimana per persona. Le ferie approvate durante il giro si
+ * aggiungono da fuori (avvisiFerie).
+ */
+export function avvisiDelGiro(ctx: ContestoGiro, turniGiro: TurnoGiro[]): AvvisoGiro[] {
+  const turni = turniGiro.map(versoTurno);
+  const dateMese = ctx.giorni.map((g) => g.data);
+  const regole = ctx.regole ?? REGOLE_DEFAULT;
+  const preferiti = mappa(ctx.riposi?.preferiti);
+  const mai = mappa(ctx.riposi?.mai);
+  const riposiMotore = preferiti.size || mai.size ? { preferiti, mai } : undefined;
+  const out: AvvisoGiro[] = [];
+  for (const { lunedi, date } of settimaneDelMese(ctx)) {
+    const giorni = ctx.giorni.filter((g) => date.includes(g.data));
+    const delle = turni.filter((t) => date.includes(t.data));
+    const fuori = giorniDellaSettimana(lunedi).filter((d) => !dateMese.includes(d));
+    const persone: (PersonaTurni & { nome: string })[] = ctx.persone.filter((p) => (p.oreSett ?? 0) > 0).map((p) => ({
+      id: p.id, nome: p.nome, ore: oreDisponibiliSettimana(p, lunedi, dateMese), nonDisponibile: new Set(p.nonDisponibile),
+    }));
+    // le coppie dei lunedi' prima di questa settimana: quelle del giro, poi quelle prima del mese
+    const lunediPrima = [...coppieDeiLunedi(turni.filter((t) => t.data < lunedi)), ...ctx.lunediPrima];
+    const giorniGia = new Map(ctx.persone.map((p) => [p.id, fuori.filter((d) => Number(p.oreFuori[d] ?? 0) > 0).length]));
+    const deroghe = delle.length ? derogheSettimana({
+      giorni, turni: delle, persone, regole,
+      giornoLibero: regole.riposiMinSettimana != null ? undefined : mappa(ctx.giornoLibero),
+      guida: ctx.guida,
+      riposi: sceltePerLaSettimana({ giorni, regole, riposi: riposiMotore, giorniFuori: 7 - date.length }).riposi,
+      lunediPrima,
+      giorniGia,
+      chiavi: ctx.chiavi ? { apre: new Set(ctx.chiavi.apre), chiude: new Set(ctx.chiavi.chiude) } : undefined,
+    }) : [];
+    for (const d of deroghe) if (d.regola !== 'vuoto') out.push({ regola: d.regola, data: d.data, employeeId: d.employeeId, settimana: lunedi, testo: d.testo });
+    for (const g of giorni) {
+      if (g.chiuso) continue;
+      const delGiorno = delle.filter((t) => t.data === g.data);
+      const b = buchi(g, delGiorno);
+      if (b.length) out.push({ regola: 'scoperto', data: g.data, employeeId: null, settimana: lunedi, testo: `${giornoInParole(g.data)}: negozio senza nessuno ${b.join(', ')}` });
+      const sotto = oreSottoModa([g], delGiorno);
+      if (sotto > 0.25 + 1e-9) out.push({ regola: 'sotto_moda', data: g.data, employeeId: null, settimana: lunedi, testo: `${giornoInParole(g.data)}: ${oreEMinuti(sotto)} sotto MODA (in negozio meno persone di quante ne chiede il traffico)` });
+    }
+    for (const p of ctx.persone) {
+      if (p.oreSett == null) continue;
+      const fatte = delle.filter((t) => t.employeeId === p.id).reduce((a, t) => a + oreLavorate(t), 0);
+      const oltre = fatte - oreDisponibiliSettimana(p, lunedi, dateMese);
+      if (fatte > 0 && oltre > 0.25 + 1e-9) {
+        out.push({ regola: 'straordinario', data: null, employeeId: p.id, settimana: lunedi, testo: `${p.nome}: settimana del ${Number(lunedi.slice(8))}/${Number(lunedi.slice(5, 7))}, ${oreEMinuti(oltre)} di straordinario` });
+      }
+    }
+  }
+  return out;
+}
+
+/** Le ferie approvate che cadono su un turno della lista, e quelle entrate nella copia durante il giro. */
+export function avvisiFerie(ctx: ContestoGiro, turni: TurnoGiro[], ferie: { employee_id: string; data: string; tipo: string; ore?: number }[], entrate: TurnoGiro[] = []): AvvisoGiro[] {
+  const nome = (id: string) => ctx.persone.find((p) => p.id === id)?.nome ?? 'Una persona';
+  const out: AvvisoGiro[] = [];
+  for (const t of entrate) {
+    out.push({ regola: 'ferie', data: t.data, employeeId: t.employee_id, settimana: lunediDi(t.data), testo: `${nome(t.employee_id)} ${giornoInParole(t.data)}: ferie approvate durante il giro, il turno ${t.inizio.slice(0, 5)}-${t.fine.slice(0, 5)} è stato tolto` });
+  }
+  for (const f of ferie) {
+    if (f.tipo !== 'giornata') continue;
+    if (turni.some((t) => t.employee_id === f.employee_id && t.data === f.data)) {
+      out.push({ regola: 'ferie', data: f.data, employeeId: f.employee_id, settimana: lunediDi(f.data), testo: `${nome(f.employee_id)} ${giornoInParole(f.data)}: è in ferie ma ha un turno` });
+    }
+  }
+  return out;
+}
+
+/** Due turni dello stesso giorno sono uguali? (orari e pausa) */
+export function stessoTurno(a: Pick<TurnoGiro, 'inizio' | 'fine' | 'pausa_minuti'> | null | undefined, b: Pick<TurnoGiro, 'inizio' | 'fine' | 'pausa_minuti'> | null | undefined): boolean {
+  if (!a || !b) return !a && !b;
+  return a.inizio.slice(0, 5) === b.inizio.slice(0, 5) && a.fine.slice(0, 5) === b.fine.slice(0, 5) && Number(a.pausa_minuti ?? 0) === Number(b.pausa_minuti ?? 0);
+}
+
+/** I giorni (persona e data) in cui la copia della referente e' diversa dai turni dell'azienda. */
+export function differenze(azienda: TurnoGiro[], copia: TurnoGiro[]): { employee_id: string; data: string; prima: TurnoGiro | null; dopo: TurnoGiro | null }[] {
+  const per = (lista: TurnoGiro[]) => {
+    const m = new Map<string, TurnoGiro[]>();
+    for (const t of lista) m.set(chiaveGiorno(t.employee_id, t.data), [...(m.get(chiaveGiorno(t.employee_id, t.data)) ?? []), t]);
+    for (const v of m.values()) v.sort((a, b) => a.inizio.localeCompare(b.inizio));
+    return m;
+  };
+  const a = per(azienda); const c = per(copia);
+  const out: { employee_id: string; data: string; prima: TurnoGiro | null; dopo: TurnoGiro | null }[] = [];
+  for (const k of new Set([...a.keys(), ...c.keys()])) {
+    const pa = a.get(k) ?? []; const pc = c.get(k) ?? [];
+    if (pa.length === pc.length && stessoTurno(pa[0], pc[0])) continue;
+    const [employee_id, data] = k.split('|');
+    out.push({ employee_id, data, prima: pa[0] ?? null, dopo: pc[0] ?? null });
+  }
+  return out.sort((x, y) => x.data.localeCompare(y.data) || x.employee_id.localeCompare(y.employee_id));
+}
+
+/** I turni dell'azienda con le modifiche approvate applicate (per vedere come diventa il piano). */
+export function conModifiche(azienda: TurnoGiro[], modifiche: { employee_id: string; data: string; dopo: Omit<TurnoGiro, 'employee_id' | 'data'> | null }[]): TurnoGiro[] {
+  const tocchi = new Set(modifiche.map((m) => chiaveGiorno(m.employee_id, m.data)));
+  const resto = azienda.filter((t) => !tocchi.has(chiaveGiorno(t.employee_id, t.data)));
+  const nuovi = modifiche.filter((m) => m.dopo).map((m) => ({ employee_id: m.employee_id, data: m.data, inizio: m.dopo!.inizio, fine: m.dopo!.fine, pausa_minuti: Number(m.dopo!.pausa_minuti ?? 0) }));
+  return [...resto, ...nuovi];
+}
+
+/** «Ore lavorate in settimana / contratto» per persona, per la colonna Ore. */
+export function oreSettimanaPersona(ctx: ContestoGiro, turni: TurnoGiro[], lunedi: string, employeeId: string): { fatte: number; disponibili: number; contratto: number | null } {
+  const p = ctx.persone.find((x) => x.id === employeeId);
+  const settimana = giorniDellaSettimana(lunedi);
+  const fatte = turni.filter((t) => t.employee_id === employeeId && settimana.includes(t.data)).reduce((a, t) => a + oreLavorate(versoTurno(t)), 0);
+  const dateMese = ctx.giorni.map((g) => g.data);
+  return { fatte, disponibili: p ? oreDisponibiliSettimana(p, lunedi, dateMese) : 0, contratto: p?.oreSett ?? null };
+}
+
+/** Gli orari sulle mezz'ore fra apertura e chiusura del giorno, per le tendine dell'editor. */
+export function orariDelGiorno(g: GiornoPiano | undefined): string[] {
+  const da = g ? Math.min(g.apre, g.apreVendita ?? g.apre) : 8 * 60;
+  const a = g ? g.chiude : 22 * 60;
+  const out: string[] = [];
+  for (let m = Math.max(0, da - 60); m <= Math.min(23 * 60 + 30, a + 60); m += 30) out.push(hhmm(m));
+  return out;
+}

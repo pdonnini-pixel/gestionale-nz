@@ -13,7 +13,8 @@ import { getCurrentTenant } from '../lib/tenants'
 import {
   Menu, Search, ChevronRight,
   LayoutDashboard, Store, Receipt, User, Wallet,
-  UserCircle, Settings, LogOut, Building2, UserCheck, DoorOpen
+  UserCircle, Settings, LogOut, Building2, UserCheck, DoorOpen,
+  CalendarDays,
 } from 'lucide-react'
 
 // ─── TENANT BADGE ─────────────────────────────────────────────
@@ -108,6 +109,7 @@ function BottomNav() {
     : profile?.role === 'operatore_cassa'
     ? [
         { to: '/chiusura-cassa', icon: Wallet, label: 'Chiusura cassa', end: false },
+        { to: '/turni-negozio', icon: CalendarDays, label: 'Turni', end: false },
         { to: '/profilo', icon: User, label: 'Profilo', end: false },
       ]
     : [
@@ -259,7 +261,7 @@ export default function Layout() {
   const NO_PERIOD_PATHS = new Set([
     '/scadenzario', '/scadenze-fiscali', '/impostazioni', '/archivio',
     '/import-hub', '/storico-distinte', '/report-sincronizzazioni',
-    '/profilo', '/ai-categorie', '/chiusura-cassa', '/incassi-giornalieri',
+    '/profilo', '/ai-categorie', '/chiusura-cassa', '/turni-negozio', '/incassi-giornalieri',
   ])
   const hidePeriodSelector = NO_PERIOD_PATHS.has(path) || path.startsWith('/ticket')
   const [mobileOpen, setMobileOpen] = useState(false)

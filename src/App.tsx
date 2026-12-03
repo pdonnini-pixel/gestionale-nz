@@ -48,6 +48,7 @@ const Ticket = lazy(() => import('./pages/Ticket'))
 const TicketAdmin = lazy(() => import('./pages/TicketAdmin'))
 const ReportSincronizzazioni = lazy(() => import('./pages/ReportSincronizzazioni'))
 const ChiusuraCassa = lazy(() => import('./pages/ChiusuraCassa'))
+const TurniNegozio = lazy(() => import('./pages/TurniNegozio'))
 const Responsabile = lazy(() => import('./pages/Responsabile'))
 const IncassiGiornalieri = lazy(() => import('./pages/IncassiGiornalieri'))
 // Timbrature (migration 348): pagine a se', fuori dal guscio del gestionale,
@@ -59,7 +60,7 @@ const AppDipendente = lazy(() => import('./pages/AppDipendente'))
 // chiusura di cassa e il proprio profilo. Tutto il resto lo rimanda alla
 // chiusura. La difesa vera e' la RLS (migrazione 172): qui si evita solo di
 // mostrare pagine vuote a chi non deve usarle.
-const CASH_OPERATOR_PATHS = ['/chiusura-cassa', '/profilo']
+const CASH_OPERATOR_PATHS = ['/chiusura-cassa', '/turni-negozio', '/profilo']
 // Responsabile di negozio o area manager (migration 378): la sua pagina e il
 // profilo. Anche qui la difesa vera e' il database (responsabile_block).
 const RESPONSABILE_PATHS = ['/responsabile', '/vendite-ingressi', '/profilo']
@@ -188,6 +189,7 @@ function AppRoutes() {
         <Route element={<ProtectedRoute><OnboardingGate><CashOperatorGate><Layout /></CashOperatorGate></OnboardingGate></ProtectedRoute>}>
           <Route index element={<Dashboard />} />
           <Route path="chiusura-cassa" element={<ChiusuraCassa />} />
+          <Route path="turni-negozio" element={<TurniNegozio />} />
           <Route path="responsabile" element={<Responsabile />} />
           <Route path="incassi-giornalieri" element={<IncassiGiornalieri />} />
           <Route path="outlet" element={<Navigate to="/outlet/operativi" replace />} />

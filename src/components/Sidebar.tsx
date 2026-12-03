@@ -13,7 +13,8 @@ import {
   Upload, FolderArchive, TrendingUp, ChevronsUpDown, Building,
   Menu, X, ChevronsLeft, ChevronsRight,
   MessageSquare, RefreshCw, ClipboardList, Wallet, Receipt, Percent, Scale, DoorOpen,
-  LucideIcon
+  LucideIcon,
+  CalendarDays,
 } from 'lucide-react'
 import { useState, useRef, useEffect, useMemo, createContext, useContext } from 'react'
 
@@ -86,6 +87,8 @@ function buildSections(labels: CompanyLabels): NavSection[] {
         // Specchietto incassi: la cassiera (operatore_cassa) vede SOLO la chiusura;
         // chi amministra vede il riepilogo mensile e configura i canali.
         { to: '/chiusura-cassa', icon: Wallet, label: 'Chiusura cassa', roles: ['super_advisor', 'contabile', 'operatore_cassa'] },
+        // Giro del piano turni (03/12/2026): la referente lo guarda dal telefono del negozio, con il suo PIN
+        { to: '/turni-negozio', icon: CalendarDays, label: 'Turni del negozio', roles: ['operatore_cassa'] },
         { to: '/incassi-giornalieri', icon: Receipt, label: 'Incassi giornalieri', roles: ['super_advisor', 'ceo', 'cfo', 'contabile'] },
         // Report MODA (Patrizio, 24/11/2026): carica chi tiene l'organico, la responsabile vede solo il suo negozio.
         { to: '/vendite-ingressi', icon: DoorOpen, label: 'Vendite e ingressi', roles: ['super_advisor', 'ceo', 'cfo', 'coo', 'contabile', 'responsabile'] },
@@ -164,6 +167,7 @@ export function buildBreadcrumbMap(
     '/confronto-outlet': { section: sectionPos, page: `Confronto ${posPlural}` },
     '/budget': { section: sectionPos, page: 'Budget & Controllo' },
     '/chiusura-cassa': { section: sectionPos, page: 'Chiusura cassa' },
+    '/turni-negozio': { section: sectionPos, page: 'Turni del negozio' },
     '/incassi-giornalieri': { section: sectionPos, page: 'Incassi giornalieri' },
     '/fornitori': { section: 'Ciclo Passivo', page: 'Fornitori' },
     '/fatturazione': { section: 'Ciclo Passivo', page: 'Fatturazione' },
