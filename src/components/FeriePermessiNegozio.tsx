@@ -8,11 +8,12 @@
 
 import { useBarraSalva } from './ui/BarraSalva';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Save, UserPlus, X } from 'lucide-react';
+import { Save } from 'lucide-react';
+import { Link } from 'react-router-dom';
 import { supabase } from '../lib/supabase';
 import { useToast } from './Toast';
 import {
-  aggiungiHr, caricaEventi, caricaHr, caricaRegoleFerie, salvaFerieEvento, salvaRegoleFerie, togliHr,
+  caricaEventi, caricaHr, caricaRegoleFerie, salvaFerieEvento, salvaRegoleFerie,
 } from '../lib/regoleNuoveDb';
 import {
   ammesseNellEvento, chiApprovaInParole, erroriRegoleFerie, eventoConFerie, regoleFerieDaRiga, regoleFerieDiPartenza, rigaDaRegoleFerie, seguaIFestivi,
@@ -54,7 +55,6 @@ export default function FeriePermessiNegozio({ companyId, outletId, nomeNegozio,
   const [conRegoleEvento, setConRegoleEvento] = useState(false);
   const [hr, setHr] = useState<string[]>([]);
   const [utenti, setUtenti] = useState<Utente[]>([]);
-  const [nuovoHr, setNuovoHr] = useState('');
   const [salvo, setSalvo] = useState(false);
   // I giorni caldi arrivano dalla scheda 3, anche non salvata: cambiarli non deve ricaricare
   // questa scheda e far perdere le modifiche in corso. Servono solo per la proposta di partenza.
@@ -154,19 +154,6 @@ export default function FeriePermessiNegozio({ companyId, outletId, nomeNegozio,
     if (err) { toast({ type: 'error', message: err }); await carica(true); }
   };
 
-  const aggiungi = async () => {
-    if (!nuovoHr) return;
-    const err = await aggiungiHr(companyId, nuovoHr);
-    if (err) { toast({ type: 'error', message: err.includes('row-level security') ? 'L’elenco HR lo cambia solo il Super Advisor.' : err }); return; }
-    setNuovoHr('');
-    await carica(true);
-  };
-  const togli = async (id: string) => {
-    const err = await togliHr(companyId, id);
-    if (err) toast({ type: 'error', message: err });
-    await carica(true);
-  };
-
   const righeChi: { k: keyof RegoleFerie['approva']; nome: string }[] = [
     { k: 'ferie', nome: 'Ferie' }, { k: 'permessi', nome: 'Permessi' }, { k: 'eccezioni', nome: 'Eccezioni nei giorni spenti' },
   ];
@@ -217,32 +204,14 @@ export default function FeriePermessiNegozio({ companyId, outletId, nomeNegozio,
           </div>
           <p className="text-xs text-slate-500 mt-2">La referente è il profilo «referente» scelto in Dipendenti → Presenze → Chi conferma. Il Super Advisor può sempre decidere.</p>
 
-          <h4 className="text-sm font-semibold text-slate-900 mt-4">Chi è HR</h4>
-          <p className="text-xs text-slate-500">Vale per tutti i negozi dell’azienda. Lo cambia solo il Super Advisor. Chi è in elenco può approvare e respingere le richieste di ferie e permessi di tutti i negozi, qualunque sia il suo profilo. Finché l’elenco è vuoto, dal lato HR approva chi approvava prima.</p>
-          <ul className="mt-2 space-y-1">
-            {hrDettaglio.length === 0 && <li className="text-sm text-slate-500">Nessuno in elenco.</li>}
-            {hrDettaglio.map((u) => {
-              return (
-                <li key={u.id} className="flex items-center justify-between gap-2 text-sm border border-slate-200 rounded-lg px-2 py-1.5">
-                  <span className="min-w-0">
-                    <span className="font-semibold text-slate-800">{u.nome}</span>
-                  </span>
-                  {superAdvisor && (
-                    <button type="button" onClick={() => togli(u.id)} aria-label={`Togli ${u.nome} dall'elenco HR`} className="inline-flex items-center gap-1 text-xs font-semibold px-2 py-1.5 rounded-lg border border-slate-300 hover:bg-slate-50"><X size={14} /> Togli</button>
-                  )}
-                </li>
-              );
-            })}
-          </ul>
-          {superAdvisor && (
-            <div className="flex flex-wrap items-center gap-2 mt-2">
-              <select value={nuovoHr} onChange={(e) => setNuovoHr(e.target.value)} aria-label="Persona da aggiungere all'elenco HR" className="min-h-[40px] rounded-lg border border-slate-300 px-2 text-sm max-w-full">
-                <option value="">Scegli una persona…</option>
-                {utenti.filter((u) => !hr.includes(u.id)).map((u) => <option key={u.id} value={u.id}>{u.nome}</option>)}
-              </select>
-              <button type="button" onClick={aggiungi} disabled={!nuovoHr} className="inline-flex items-center gap-1 min-h-[40px] text-sm font-semibold px-3 rounded-lg bg-slate-900 text-white disabled:opacity-50"><UserPlus size={16} /> Aggiungi all’HR</button>
-            </div>
-          )}
+          {/* Un solo elenco di chi decide (Patrizio, 03/12/2026, priorità 3 della revisione delle pagine): le
+              persone si scelgono in Dipendenti → Ferie e permessi → Approvazioni; qui resta la regola del negozio. */}
+          <h4 className="text-sm font-semibold text-slate-900 mt-4">L’HR di ferie e permessi</h4>
+          <p className="text-xs text-slate-500 mt-0.5">
+            {hrDettaglio.length === 0 ? 'Nessuno in elenco.' : hrDettaglio.map((u) => u.nome).join(', ')}.{' '}
+            Le persone si scelgono in un solo posto, uguale per tutti i negozi:{' '}
+            <Link to="/dipendenti/ferie/approvazioni" className="font-semibold text-blue-700 underline">Dipendenti → Ferie e permessi → Approvazioni</Link>.
+          </p>
         </div>
 
         <div className="min-w-0">
