@@ -52,6 +52,9 @@ import { caricaServizi } from '../lib/serviziNegozioDb';
 import { esitoRichiesta, regoleFerieDaRiga, type EventoFerie, type RegoleFerie } from '../lib/ferieRegole';
 import { festivitaItaliane } from '../lib/ferieRichiesta';
 import FerieInLinea, { type RigaFerieInLinea } from './FerieInLinea';
+import GiroReferente from './GiroReferente';
+import { costruisciContesto, type ContestoGiro } from '../lib/giroTurni';
+import { caricaGiroDelPiano, type Giro, type ModificaGiro } from '../lib/giroTurniDb';
 import {
   pianificaMese, proponiFerie, oreFerieGiorno, suggerisciFinestre, trafficoAtteso, tipoDelGiorno, ETICHETTE_REGOLA, NOMI_MESE,
   type EsitoPianoMese, type SettimanaPiano, type FeriaProposta, type FinestraSuggerita, type PersonaPiano, type RegolaWeekend,
@@ -224,6 +227,8 @@ export default function PianiMensili({ companyId, outletId, nomeNegozio, dati, p
   }, [companyId]);
   const [aperto, setAperto] = useState<string | null>(null);
   const [versione, setVersione] = useState(0);
+  // Il giro del piano scelto con la referente (03/12/2026, migration 530): null = nessun giro o 530 assente.
+  const [giroPiano, setGiroPiano] = useState<{ giro: Giro; modifiche: ModificaGiro[] } | null>(null);
   const [turniPiano, setTurniPiano] = useState<TurnoDb[]>([]);
   const [liberiPiano, setLiberiPiano] = useState<{ employee_id: string; data: string }[]>([]);
   const [lavoro, setLavoro] = useState<string | null>(null);
@@ -561,6 +566,36 @@ export default function PianiMensili({ companyId, outletId, nomeNegozio, dati, p
         [g.responsabile, g.vice].filter((x): x is string => !!x)),
       ...(preferiti.size || b.riposi.mai.size ? { riposi: { preferiti, mai: b.riposi.mai } } : {}),
     };
+  };
+  // Il contesto del mese per gli avvisi della referente: si fotografa quando il piano parte per il negozio,
+  // perché il telefono del negozio non legge orari, traffico, ferie e regole (03/12/2026).
+  const contestoDelGiro = async (): Promise<ContestoGiro | null> => {
+    const b = await caricaBase();
+    if (!b) return null;
+    const { tutte, regole } = b;
+    const speciale = (x: string) => b.giorni.some((g) => g.data === x && (g.speciale || !!g.evento));
+    const righe = persone.map(({ scheda, perGiorno }) => {
+      const oreSett = oreOggi(perGiorno);
+      const suoFerie = b.ferie.filter((x) => x.employee_id === scheda.id);
+      const nonDisponibile = new Set([
+        ...dateMese.filter((d, i) => perGiorno[i].outletId !== outletId || perGiorno[i].stato !== 'in_servizio'),
+        ...suoFerie.filter((x) => x.tipo === 'giornata').map((x) => x.data),
+        ...tutte.filter((d) => !puoLavorareIl(disponibilita, scheda.id, d, speciale)),
+        ...trasferte.filter((x) => x.employeeId === scheda.id).map((x) => x.data),
+      ]);
+      const ferieOre = suoFerie.reduce((m, x) => m.set(x.data, (m.get(x.data) ?? 0) + oreFerieGiorno(x.tipo, Number(x.ore), oreSett, regole)), new Map<string, number>());
+      return {
+        giro: { id: scheda.id, nome: nomePersona(scheda), oreSett, nonDisponibile, ferieOre, trasfOre: orePerData(trasferte.filter((x) => x.data.startsWith(mese)), scheda.id) },
+        piano: { id: scheda.id, oreSettimana: oreSett, nonDisponibile, oreFerie: ferieOre } as PersonaPiano,
+      };
+    });
+    const nuove = nuoveDelNegozio(b, regole, righe.map((r) => r.piano));
+    return costruisciContesto({
+      mese, dateMese, giorniBase: b.giorni, atteso: b.atteso, extra: b.extra, regole,
+      persone: righe.map((r) => r.giro), oreFuoriMese: conTrasferteFuori(b.oreFuoriMese),
+      guida: { responsabile: nuove.responsabile, vice: nuove.vice }, giornoLibero: nuove.giornoLibero,
+      riposi: nuove.riposi, lunediPrima: nuove.lunediPrima, chiavi: nuove.chiavi, fonte: b.fonte,
+    });
   };
   const calcolaPiano = (b: BaseMese, regola: RegolaWeekend, ipotesi?: Simulazione, ferieTolte?: Set<string>,
     opz?: { ferieInPiu?: GiornoFerie[]; fermi?: TurnoDb[] }) => {
@@ -1022,8 +1057,18 @@ export default function PianiMensili({ companyId, outletId, nomeNegozio, dati, p
   // (Patrizio: niente più piano con e senza ferie): si vedono tutte.
   const ferieMese = ferieTutte;
   const varianti = piani.filter((p) => !p.simulazione);
-  // Mettere e togliere turni a mano dal calendario: la responsabile HR, a mese aperto.
-  const puoModificare = eHr && puoScrivere && !chiuso;
+  // Giro con la referente: mentre il piano e' da lei o aspetta la decisione i turni non si cambiano da qui.
+  useEffect(() => {
+    let vivo = true;
+    setGiroPiano(null);
+    if (!pianoAperto || pianoAperto.stato !== 'scelto' || pianoAperto.simulazione) return;
+    caricaGiroDelPiano(pianoAperto.id).then((g) => { if (vivo) setGiroPiano(g); }).catch(() => { if (vivo) setGiroPiano(null); });
+    return () => { vivo = false; };
+  }, [pianoAperto?.id, pianoAperto?.stato, versione]); // eslint-disable-line react-hooks/exhaustive-deps
+  const giroGira = !!giroPiano && ['alla_referente', 'all_azienda', 'da_pubblicare'].includes(giroPiano.giro.stato);
+  const giroFermo = !!giroPiano && ['alla_referente', 'all_azienda'].includes(giroPiano.giro.stato);
+  // Mettere e togliere turni a mano dal calendario: la responsabile HR, a mese aperto, fuori dal giro con la referente.
+  const puoModificare = eHr && puoScrivere && !chiuso && !giroFermo;
   // Ore da lavorare dal vivo: contratto del mese meno le ferie e i permessi di
   // adesso (una proposta di ferie appena inviata abbassa subito le ore non usate).
   const daLavorareOra = (employeeId: string): number | null => {
@@ -1965,7 +2010,7 @@ export default function PianiMensili({ companyId, outletId, nomeNegozio, dati, p
                       <button type="button" onClick={() => scegli(p.id)} disabled={!!lavoro} className="text-xs font-semibold px-3 py-1.5 rounded-lg bg-emerald-600 text-white hover:bg-emerald-700 disabled:opacity-50">Scegli questo</button>
                     )}
                     <span className="text-xs text-slate-500">{selezionato ? 'aperto sotto' : 'clicca per aprirlo'}</span>
-                    {puoScrivere && !chiuso && (p.stato === 'bozza' || eHr) && (
+                    {puoScrivere && !chiuso && (p.stato === 'bozza' || eHr) && !(giroGira && giroPiano?.giro.plan_id === p.id) && (
                       <button type="button" aria-label={p.simulazione ? 'Togli la simulazione' : p.stato === 'scelto' ? 'Togli il piano' : 'Togli la bozza'} title="Togli"
                         onClick={() => togli(p)} disabled={!!lavoro} className="ml-auto p-1.5 rounded-lg text-slate-400 hover:bg-red-50 hover:text-red-700"><Trash2 size={14} /></button>
                     )}
@@ -2085,7 +2130,7 @@ export default function PianiMensili({ companyId, outletId, nomeNegozio, dati, p
       {mostraInLinea && pianoAperto && (
         <>
           <FerieInLinea righe={righeInLinea} nessunTabulato={ratei.ratei.length === 0} costo={pianoAperto.riepilogo.ferieInLinea} resti={pianoAperto.riepilogo.ferieInLinea?.resti}
-            puoModificare={!chiuso && (puoModificare || decideFerie)} occupato={!!lavoro}
+            puoModificare={!chiuso && (puoModificare || (decideFerie && !giroFermo))} occupato={!!lavoro}
             onApprova={approvaUna} onApprovaTutte={approvaTutte} onSposta={spostaUna} onTogli={togliUna} onRicalcolaMese={ricalcolaMese} />
           {!pianoAperto.riepilogo.ferieInLinea && (
             <p className="text-xs text-slate-500 bg-slate-50 border border-slate-200 rounded-lg px-3 py-2">
@@ -2117,6 +2162,16 @@ export default function PianiMensili({ companyId, outletId, nomeNegozio, dati, p
               <CalendarDays size={16} className="mt-0.5 shrink-0" />
               <div><b>Bozza.</b> È una delle varianti da confrontare: non vale finché la responsabile HR non la sceglie con «Scegli questo».</div>
             </div>
+          )}
+          {puoScrivere && pianoAperto.stato === 'scelto' && !pianoAperto.simulazione && (
+            <GiroReferente outletId={outletId} planId={pianoAperto.id} giro={giroPiano?.giro ?? null} modifiche={giroPiano?.modifiche ?? []}
+              puoAgire={eHr && puoScrivere && !chiuso} occupato={!!lavoro}
+              contesto={async () => {
+                try { return await contestoDelGiro(); }
+                catch (e) { toast({ type: 'error', message: e instanceof Error ? e.message : 'Non riesco a preparare i dati del mese.' }); return null; }
+              }}
+              onCambiato={() => setVersione((v) => v + 1)}
+              onApprovate={riallineaStraordinari} />
           )}
           <div className="flex flex-wrap items-start justify-between gap-3 p-4 border-b border-slate-100">
             <div className="min-w-0">
@@ -2151,7 +2206,7 @@ export default function PianiMensili({ companyId, outletId, nomeNegozio, dati, p
                 {(pianoAperto.riepilogo.straordinario ?? 0) > 0.25 && <span className="px-2 py-1 rounded-md bg-amber-50 text-amber-800">{oreEMinuti(pianoAperto.riepilogo.straordinario ?? 0)} di straordinario</span>}
               </div>
             </div>
-            {puoScrivere && pianoAperto.stato === 'scelto' && !pianoAperto.simulazione && bozzeAperto > 0 && !chiuso && (
+            {puoScrivere && pianoAperto.stato === 'scelto' && !pianoAperto.simulazione && bozzeAperto > 0 && !chiuso && !giroGira && (
               <button type="button" onClick={() => pubblica(pianoAperto)} disabled={!!lavoro}
                 className="inline-flex items-center gap-1.5 text-sm px-3 py-2 rounded-lg bg-blue-600 text-white font-semibold hover:bg-blue-700 disabled:opacity-50"><Send size={14} /> Pubblica il mese ({bozzeAperto})</button>
             )}
