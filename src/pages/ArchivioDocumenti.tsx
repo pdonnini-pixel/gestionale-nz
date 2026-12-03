@@ -1024,25 +1024,20 @@ function ArchivioTab({ companyId, showToast }: { companyId: string | undefined; 
         </button>
         {sectionOpen.ec && (
         <div>
-          {/* Toolbar: archivia il file EC senza importarne i movimenti */}
-          <div className="px-5 py-3 flex items-center justify-between gap-3 bg-slate-50/60 border-b border-slate-100">
-            <p className="text-xs text-slate-500">
-              Archivia il PDF/XLS dell'estratto conto <span className="font-medium text-slate-600">senza importarne i movimenti</span> (utile quando i movimenti sono già sincronizzati via A-Cube).
+          {/* L'estratto conto si carica solo in Banche → Documenti banca, che lo archivia E lo applica
+              (saldi e causali). Qui c'era un secondo caricamento che archiviava senza applicare: chi lo
+              usava credeva di aver dato l'estratto al gestionale (revisione del 03/12/2026). */}
+          <div className="px-5 py-3 bg-slate-50/60 border-b border-slate-100">
+            <p className="text-xs text-slate-600">
+              Qui si consultano gli estratti già caricati. Un estratto nuovo si carica in <a href="/banche?tab=documenti" className="text-blue-700 underline font-medium">Banche → Documenti banca</a>, che lo archiva e applica saldi e causali.
             </p>
-            <button
-              onClick={() => setEcArchive({ files: [], bankAccountId: bankAccounts[0]?.id || '', busy: false })}
-              className="shrink-0 px-3 py-1.5 bg-emerald-600 text-white rounded-lg text-xs font-semibold hover:bg-emerald-700 inline-flex items-center gap-1.5"
-              title="Carica e archivia un estratto conto (nessun movimento verrà importato)"
-            >
-              <Upload size={13} /> Archivia estratto conto
-            </button>
           </div>
 
           {ecFiles.length === 0 ? (
             <div className="text-center py-10">
               <Database size={28} className="text-slate-300 mx-auto mb-2" />
               <p className="text-sm text-slate-500">Nessun estratto conto</p>
-              <p className="text-xs text-slate-400">Usa "Archivia estratto conto" qui sopra, oppure importali da Import Hub</p>
+              <p className="text-xs text-slate-400">Gli estratti si caricano in Banche → Documenti banca</p>
             </div>
           ) : (
           <>
