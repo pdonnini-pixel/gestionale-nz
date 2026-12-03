@@ -13,6 +13,8 @@
 // Non chiede niente che possa ricavare da solo: l'abbinamento a mano si
 // presenta solo per le righe che il documento non basta a decidere.
 
+import { useCompany } from '../hooks/useCompany';
+import { stessaAzienda } from '../lib/stessaAzienda';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { CalendarClock, CheckCircle2, AlertTriangle, Upload, FileText, RefreshCw, Users, ChevronDown, ChevronRight, ExternalLink } from 'lucide-react';
 import { supabase } from '../lib/supabase';
@@ -82,6 +84,7 @@ const ore = (n: number | null | undefined) =>
 
 
 export default function RateiFerieImport({ companyId, userId, inArrivo }: Props) {
+  const { company } = useCompany();
   const { toast } = useToast();
   const fileRef = useRef<HTMLInputElement>(null);
 
@@ -145,7 +148,9 @@ export default function RateiFerieImport({ companyId, userId, inArrivo }: Props)
 
   const [trascina, setTrascina] = useState(false);
 
-  const onFile = async (f: File | null) => {
+  const onFile = async (f: File | null, dallaZona = false) => {
+    // un file scelto a mano chiude quello della zona ancora in attesa: il suo esito non è di questo file
+    if (!dallaZona && autoNonce.current != null) { rispondi('errore', 'Annullato: è stato scelto un altro file.'); autoNonce.current = null; }
     if (!f) return;
     setFile(f); setLetto(null); setPersone([]); setCaricamento(true);
     try {
@@ -444,7 +449,7 @@ export default function RateiFerieImport({ companyId, userId, inArrivo }: Props)
     arrivatiVisti.add(inArrivo.nonce);
     autoNonce.current = inArrivo.nonce;
     autoDeciso.current = false;
-    void onFile(inArrivo.file);
+    void onFile(inArrivo.file, true);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [inArrivo?.nonce, dipPronti]);
   // Letto il file: si salva da solo, salvo tre casi in cui decide una persona (regola fissa dei caricamenti).
@@ -452,6 +457,10 @@ export default function RateiFerieImport({ companyId, userId, inArrivo }: Props)
     if (autoNonce.current == null || autoDeciso.current || caricamento || !letto || !persone.length || !companyId) return;
     autoDeciso.current = true;
     void (async () => {
+      // Il tabulato deve essere di questa azienda: quello di Zago trascinato in New Zago non si salva da solo.
+      if (stessaAzienda(letto.aziendaNome, company?.name) !== true) {
+        rispondi('da_confermare', `Il tabulato è di «${letto.aziendaNome ?? 'azienda non letta'}», non riconosco questa azienda: controlla in «Ferie e permessi → Saldi dalle paghe» prima di salvarlo.`); return;
+      }
       if (!letto.periodo) { rispondi('errore', 'Nel tabulato non trovo il mese: caricalo da «Ferie e permessi → Saldi dalle paghe».'); return; }
       const { anno, mese } = letto.periodo;
       const { data: gia, error } = await supabase.from('leave_accrual_imports').select('id')
@@ -660,7 +669,7 @@ export default function RateiFerieImport({ companyId, userId, inArrivo }: Props)
             </div>
             <div className="flex gap-2">
               <button
-                onClick={() => { setFile(null); setLetto(null); setPersone([]); if (fileRef.current) fileRef.current.value = ''; }}
+                onClick={() => { setFile(null); setLetto(null); setPersone([]); if (fileRef.current) fileRef.current.value = ''; rispondi('errore', 'Annullato: non è stato salvato niente.'); }}
                 className="px-3 py-2 rounded-lg border border-slate-200 text-slate-600 text-sm hover:bg-slate-50"
               >Annulla</button>
               <button

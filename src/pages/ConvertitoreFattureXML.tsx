@@ -604,7 +604,10 @@ export default function ConvertitoreFattureXML() {
       const numeri = [...new Set(recs.map((r) => r.numero).filter(Boolean))]
       const { data, error } = await supabase.from('fattura_xml_export' as never)
         .select('invoice_number,invoice_date').in('invoice_number' as never, numeri as never)
-      if (!vivo) { daGenerare.current = true; return } // interrotto: si riprova al giro dopo
+      if (!vivo) { // interrotto a metà: niente generazione a metà, lo si dice
+        setAlerts([{ kind: 'warn', text: 'Il controllo è stato interrotto: premi «Genera XML» per generare gli XML.' }])
+        return
+      }
       if (error) {
         setAlerts([{ kind: 'warn', text: `Non riesco a controllare se queste fatture sono già state convertite (${error.message}): premi «Genera XML» per procedere.` }])
         return

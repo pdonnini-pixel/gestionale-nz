@@ -21,6 +21,7 @@ import Tooltip from '../components/Tooltip'
 import SyncStatusBadge from '../components/SyncStatusBadge'
 import PaymentAnomaliesPanel from '../components/PaymentAnomaliesPanel'
 import NotuleDuplicatePanel from '../components/NotuleDuplicatePanel'
+import { pivaPulita } from '../lib/stessaAzienda'
 import { archiviaFile } from '../lib/archivioFile'
 import { processImport } from '../lib/parsers/importEngine'
 import { ultimoAnnoConDati } from '../lib/periodoVuoto'
@@ -316,20 +317,25 @@ function FatturePassive() {
     const numero = root.querySelector('FatturaElettronicaBody DatiGenerali DatiGeneraliDocumento Numero')?.textContent?.trim() || null
     const data = root.querySelector('FatturaElettronicaBody DatiGenerali DatiGeneraliDocumento Data')?.textContent?.trim() || null
     const piva = root.querySelector('FatturaElettronicaHeader CedentePrestatore DatiAnagrafici IdFiscaleIVA IdCodice')?.textContent?.trim() || null
-    return { numero, data, piva }
+    const pivaCliente = root.querySelector('FatturaElettronicaHeader CessionarioCommittente DatiAnagrafici IdFiscaleIVA IdCodice')?.textContent?.trim() || null
+    const cfCliente = root.querySelector('FatturaElettronicaHeader CessionarioCommittente DatiAnagrafici CodiceFiscale')?.textContent?.trim() || null
+    return { numero, data, piva, pivaCliente, cfCliente }
   }
 
   // La fattura nel DATABASE (fornitore per P.IVA, mai per nome), con l'XML o senza.
   const cercaFatturaInDb = async (d: { numero: string | null; data: string | null; piva: string | null }) => {
     if (!d.numero || !d.piva) return null
-    let q = supabase.from('v_electronic_invoices_list')
+    const { data: righe } = await supabase.from('v_electronic_invoices_list')
       .select('id, invoice_number, invoice_date, has_xml')
       .eq('supplier_vat', d.piva)
-    if (d.data) q = q.eq('invoice_date', d.data)
-    const { data: righe } = await q
     const chiave = d.numero.replace(/\s+/g, '').toUpperCase()
-    const r = ((righe || []) as Array<{ id: string; invoice_number: string | null; invoice_date: string | null; has_xml: boolean | null }>)
-      .find(x => (x.invoice_number || '').replace(/\s+/g, '').toUpperCase() === chiave)
+    const stessoNumero = ((righe || []) as Array<{ id: string; invoice_number: string | null; invoice_date: string | null; has_xml: boolean | null }>)
+      .filter(x => (x.invoice_number || '').replace(/\s+/g, '').toUpperCase() === chiave)
+    // prima la stessa data; se la data non torna (come faceva «Associa XML», per numero e P.IVA)
+    // vale l'unica fattura con quel numero che aspetta ancora l'XML
+    const r = (d.data ? stessoNumero.find(x => x.invoice_date === d.data) : undefined)
+      ?? (stessoNumero.length === 1 && !stessoNumero[0].has_xml ? stessoNumero[0] : undefined)
+      ?? (!d.data ? stessoNumero[0] : undefined)
     return r || null
   }
 
@@ -354,6 +360,13 @@ function FatturePassive() {
         return { stato: 'errore', testo: 'non è un XML di fattura elettronica' }
       }
       const dati = datiDaXml(xmlContent)
+      // La fattura deve essere intestata a questa azienda: una fattura di Zago trascinata in New Zago
+      // non entra nello scadenzario sbagliato (revisore sicurezza, 03/12/2026).
+      const nostra = pivaPulita(company?.vat_number)
+      const destinatario = [dati.pivaCliente, dati.cfCliente].map(pivaPulita).filter(Boolean)
+      if (nostra && destinatario.length && !destinatario.includes(nostra)) {
+        return { stato: 'errore', testo: `è intestata a un'altra azienda (P.IVA ${destinatario[0]}): non l'ho caricata` }
+      }
       const prima = await cercaFatturaInDb(dati)
 
       // Prima passava da sdi-receive, che e' il webhook dello SDI e legge il

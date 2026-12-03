@@ -48,6 +48,7 @@ import { etichettaMese, type Mese } from '../lib/periodoVuoto';
 import { isSellingOutlet } from '../hooks/useOutlets';
 import { GlassTooltip, AXIS_STYLE, GRID_STYLE, PALETTE, getOutletColor, fmtEuro } from '../components/ChartTheme';
 import { useAuth } from '../hooks/useAuth';
+import { stessaAzienda } from '../lib/stessaAzienda';
 import { useCompany } from '../hooks/useCompany';
 import { useCompanyLabels, labelsDa, type CompanyLabels } from '../hooks/useCompanyLabels';
 // lib/pdfText importa pdfjs-dist a livello modulo (~350KB gzip): la si carica
@@ -2891,7 +2892,7 @@ function CostiLordoDipendentiBlock({ companyId, userId, outlets, year, month, mo
     if (inArrivo?.dest !== 'statistica' || fileInArrivoAperti.has(inArrivo.nonce)) return;
     fileInArrivoAperti.add(inArrivo.nonce);
     autoNonce.current = inArrivo.nonce;
-    void onPick(inArrivo.file);
+    void onPick(inArrivo.file, true);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [inArrivo?.nonce]);
 
@@ -2968,8 +2969,10 @@ function CostiLordoDipendentiBlock({ companyId, userId, outlets, year, month, mo
   const toggle = (k: string) => setExpanded((s) => { const n = new Set(s); n.has(k) ? n.delete(k) : n.add(k); return n; });
 
   // -------------------------------------------------------------- import
-  const onPick = async (file?: File | null) => {
+  const onPick = async (file?: File | null, dallaZona = false) => {
     if (!file) return;
+    // un file scelto a mano chiude quello della zona ancora in attesa: il suo esito non è di questo file
+    if (!dallaZona && autoNonce.current != null) { rispondi('errore', 'Annullato: è stato scelto un altro file.'); autoNonce.current = null; }
     const isPdf = /\.pdf$/i.test(file.name) || file.type === 'application/pdf';
     if (!isPdf) { toast({ type: 'error', message: 'Carica la «Statistica costo orario» in formato PDF.' }); rispondi('errore', 'La «Statistica costo orario» va caricata in PDF.'); return; }
     setFileObj(file);
@@ -2985,13 +2988,15 @@ function CostiLordoDipendentiBlock({ companyId, userId, outlets, year, month, mo
           note: 'Nessuna azienda riconosciuta nel PDF.' });
         return;
       }
-      if (companies.length === 1) { runParse(pages, companies[0], file.name, file); return; }
-      // Piu' aziende nel file: quella di questo gestionale si riconosce dal nome, senza chiedere.
-      const pulito = (t: string) => t.toUpperCase().replace(/[^A-Z0-9]/g, '').replace(/(SRL|SPA|SNC|SAS)$/, '');
-      const mia = company?.name ? companies.filter((c) => pulito(c.name) === pulito(company.name)) : [];
+      // L'azienda di questo gestionale si riconosce dal nome, senza chiedere. Anche con una sola azienda
+      // nel file: se è un'altra (la statistica di Zago trascinata in New Zago) non si salva da sola.
+      const mia = companies.filter((c) => stessaAzienda(c.name, company?.name) === true);
       if (mia.length === 1) { runParse(pages, mia[0], file.name, file); return; }
+      if (companies.length === 1 && autoNonce.current == null) { runParse(pages, companies[0], file.name, file); return; }
       setCompanyPick({ pages, companies, fileName: file.name });
-      rispondi('da_confermare', 'Nel file ci sono più aziende e il nome non basta a capire quale: scegli l’azienda nella scheda «Costo lordo».');
+      rispondi('da_confermare', companies.length === 1
+        ? `Il file è di «${companies[0].name}», non di questa azienda: controlla nella scheda «Costo lordo» prima di salvarlo.`
+        : 'Nel file ci sono più aziende e il nome non basta a capire quale: scegli l’azienda nella scheda «Costo lordo».');
     } catch (e) { console.error(e); toast({ type: 'error', message: 'Impossibile leggere il PDF.' }); rispondi('errore', 'Non riesco a leggere il PDF.'); }
   };
   const runParse = (pages: any[][], company: { code: string; name: string }, fileName: string, file?: File) => {
@@ -3270,7 +3275,7 @@ function CostiLordoDipendentiBlock({ companyId, userId, outlets, year, month, mo
 
       {/* Scelta azienda (file multi-azienda) */}
       {companyPick && (
-        <Modal title="Quale azienda importare?" onClose={() => !importing && setCompanyPick(null)} maxW="max-w-md">
+        <Modal title="Quale azienda importare?" onClose={() => { if (importing) return; setCompanyPick(null); rispondi('errore', 'Annullato: non è stato salvato niente.'); }} maxW="max-w-md">
           <div className="text-xs text-slate-500 mb-3">Il file <strong>{companyPick.fileName}</strong> contiene più aziende. Importa quella di questo gestionale.</div>
           <div className="space-y-2">
             {companyPick.companies.map((c) => (
@@ -3285,7 +3290,7 @@ function CostiLordoDipendentiBlock({ companyId, userId, outlets, year, month, mo
 
       {/* Anteprima import */}
       {preview && (
-        <Modal title="Anteprima import — Statistica costo orario" onClose={() => !importing && setPreview(null)} maxW="max-w-2xl">
+        <Modal title="Anteprima import — Statistica costo orario" onClose={() => { if (importing) return; setPreview(null); rispondi('errore', 'Annullato: non è stato salvato niente.'); }} maxW="max-w-2xl">
           <div className="text-xs text-slate-500 mb-3">File: <strong>{preview.fileName}</strong> · Azienda <strong>{preview.companyName}</strong> · {preview.res.employees} dipendenti · {preview.res.rows.length} righe mese.</div>
           <div className="rounded-xl border border-slate-200 overflow-hidden mb-3">
             <table className="w-full text-sm">
