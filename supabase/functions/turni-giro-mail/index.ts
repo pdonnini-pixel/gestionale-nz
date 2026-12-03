@@ -1,0 +1,171 @@
+// Edge Function: turni-giro-mail
+//
+// La mail che accompagna ogni passaggio del giro del piano turni (Patrizio, 03/12/2026,
+// migration 531). Il giro vale anche senza mail: se la mail non e' configurata la funzione
+// risponde mail = "skipped" e nessuno perde niente.
+//
+//   inviato    l'azienda ha mandato il piano      → al negozio (account di cassa e mail del negozio)
+//   rinviato   la referente l'ha rimandato         → all'elenco HR
+//   deciso     l'azienda ha deciso le modifiche    → al negozio
+//   pubblicato la referente ha pubblicato          → all'elenco HR
+//
+// Chi chiama: per inviato e deciso chi e' nell'elenco HR (turni_giro_azienda), per rinviato e
+// pubblicato l'account di cassa del negozio (turni_giro_mio_negozio), controllati con il SUO
+// token. La mail parte solo se il giro e' davvero nello stato dell'evento, e una volta sola per
+// passaggio (registro del giro: «mail_<evento>» dopo l'ultimo «<evento>»).
+// Nessun indirizzo nel codice: si leggono dai profili e dai negozi del tenant.
+//
+// Secret: RESEND_API_KEY e LEAVE_EMAIL_FROM o DISTINTA_EMAIL_FROM (gli stessi di leave-notify),
+// facoltativo LEAVE_EMAIL_REPLY_TO. Il link usa leave_settings.app_url.
+
+import "jsr:@supabase/functions-js/edge-runtime.d.ts";
+import { createClient } from "jsr:@supabase/supabase-js@2";
+
+const corsHeaders = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Methods": "POST, OPTIONS",
+  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
+};
+function jsonError(status: number, message: string, code = "TURNI_GIRO_MAIL_ERROR") {
+  return new Response(JSON.stringify({ error: message, code, timestamp: new Date().toISOString() }),
+    { status, headers: { ...corsHeaders, "Content-Type": "application/json" } });
+}
+function jsonOk(payload: unknown) {
+  return new Response(JSON.stringify(payload), { status: 200, headers: { ...corsHeaders, "Content-Type": "application/json" } });
+}
+function esc(s: unknown): string {
+  return String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+}
+const MESI = ["gennaio", "febbraio", "marzo", "aprile", "maggio", "giugno", "luglio", "agosto", "settembre", "ottobre", "novembre", "dicembre"];
+const EVENTI = ["inviato", "rinviato", "deciso", "pubblicato"] as const;
+type Evento = typeof EVENTI[number];
+const STATO: Record<Evento, string[]> = {
+  inviato: ["alla_referente"],
+  rinviato: ["all_azienda"],
+  deciso: ["da_pubblicare"],
+  pubblicato: ["da_pubblicare", "chiuso"],
+};
+
+Deno.serve(async (req: Request) => {
+  if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
+  if (req.method !== "POST") return jsonError(405, "Method not allowed");
+
+  const supabaseUrl = Deno.env.get("SUPABASE_URL")!;
+  const admin = createClient(supabaseUrl, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
+
+  try {
+    const authHeader = req.headers.get("Authorization") ?? "";
+    if (!authHeader.replace(/^Bearer\s+/i, "")) return jsonError(401, "Missing authorization");
+    const body = await req.json().catch(() => ({}));
+    const giroId = String(body.giro_id ?? "");
+    const evento = String(body.evento ?? "") as Evento;
+    if (!/^[0-9a-f-]{36}$/i.test(giroId) || !EVENTI.includes(evento)) return jsonError(400, "giro_id o evento mancante", "BAD_REQUEST");
+
+    const asUser = createClient(supabaseUrl, Deno.env.get("SUPABASE_ANON_KEY")!, { global: { headers: { Authorization: authHeader } } });
+    // il profilo di chi chiama, per id: la policy dei profili lascia leggere tutta l'azienda
+    const { data: u } = await asUser.auth.getUser(authHeader.replace(/^Bearer\s+/i, ""));
+    if (!u?.user) return jsonError(401, "Sessione non valida", "UNAUTHORIZED");
+    const { data: me } = await asUser.from("user_profiles").select("company_id").eq("id", u.user.id).maybeSingle();
+    const { data: g } = await admin.from("shift_giri")
+      .select("id, company_id, outlet_id, mese, stato, nota_azienda, nota_referente, nota_decisione, inviato_da_nome, rinviato_da_nome, deciso_da_nome, pubblicato_da_nome")
+      .eq("id", giroId).maybeSingle();
+    if (!g) return jsonError(404, "Giro non trovato", "NOT_FOUND");
+    if (!me?.company_id || me.company_id !== g.company_id) return jsonError(403, "Non autorizzato", "FORBIDDEN");
+
+    // chi puo' chiedere questa mail
+    const daAzienda = evento === "inviato" || evento === "deciso";
+    const { data: ok } = daAzienda
+      ? await asUser.rpc("turni_giro_azienda")
+      : await asUser.rpc("turni_giro_mio_negozio", { p_outlet: g.outlet_id });
+    if (ok !== true) return jsonError(403, "Non autorizzato", "FORBIDDEN");
+    if (!STATO[evento].includes(String(g.stato))) return jsonOk({ data: { ok: true, mail: "skipped", reason: "il giro non è in questo passaggio" } });
+
+    // una volta sola per passaggio
+    const { data: registro } = await admin.from("shift_giro_registro").select("azione, quando")
+      .eq("giro_id", g.id).in("azione", [evento, `mail_${evento}`]).order("quando", { ascending: false }).limit(1);
+    if (registro?.[0]?.azione === `mail_${evento}`) return jsonOk({ data: { ok: true, mail: "skipped", reason: "mail già partita" } });
+
+    const [{ data: negozio }, { data: settings }] = await Promise.all([
+      admin.from("outlets").select("name, email").eq("id", g.outlet_id).maybeSingle(),
+      admin.from("leave_settings").select("app_url").eq("company_id", g.company_id).maybeSingle(),
+    ]);
+    let recipients: string[] = [];
+    if (daAzienda) {
+      const { data: acc } = await admin.from("user_outlet_access").select("user_id").eq("outlet_id", g.outlet_id);
+      const ids = ((acc as { user_id: string }[] | null) ?? []).map((a) => a.user_id);
+      const { data: prof } = ids.length
+        ? await admin.from("user_profiles").select("email").in("id", ids).eq("role", "operatore_cassa").eq("company_id", g.company_id).neq("is_active", false)
+        : { data: [] };
+      recipients = [...((prof as { email: string | null }[] | null) ?? []).map((p) => p.email ?? ""), (negozio?.email as string | null) ?? ""];
+    } else {
+      const { data: hr } = await admin.from("organico_hr").select("user_id").eq("company_id", g.company_id);
+      const ids = ((hr as { user_id: string }[] | null) ?? []).map((a) => a.user_id);
+      const { data: prof } = ids.length
+        ? await admin.from("user_profiles").select("email").in("id", ids).eq("company_id", g.company_id).neq("is_active", false)
+        : { data: [] };
+      recipients = ((prof as { email: string | null }[] | null) ?? []).map((p) => p.email ?? "");
+    }
+    recipients = [...new Set(recipients.map((x) => x.trim().toLowerCase()).filter((x) => /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(x)))];
+
+    const resendKey = Deno.env.get("RESEND_API_KEY");
+    const from = Deno.env.get("LEAVE_EMAIL_FROM") || Deno.env.get("DISTINTA_EMAIL_FROM");
+    const replyTo = Deno.env.get("LEAVE_EMAIL_REPLY_TO") || undefined;
+    if (!recipients.length || !resendKey || !from) {
+      console.log(`[turni-giro-mail] giro=${g.id} evento=${evento} mail=skipped recipients=${recipients.length}`);
+      return jsonOk({ data: { ok: true, mail: "skipped", recipients: recipients.length } });
+    }
+
+    const nomeNegozio = String(negozio?.name ?? "il negozio");
+    const mese = `${MESI[Number(String(g.mese).slice(5, 7)) - 1]} ${String(g.mese).slice(0, 4)}`;
+    const base = ((settings?.app_url as string | null) ?? "").replace(/\/$/, "");
+    const link = base ? `${base}${daAzienda ? "/turni-negozio" : "/dipendenti/turni"}` : null;
+    const testi: Record<Evento, { subject: string; righe: string[] }> = {
+      inviato: {
+        subject: `Turni di ${mese} da guardare: ${nomeNegozio}`,
+        righe: [`${g.inviato_da_nome ?? "L'azienda"} ha mandato il piano dei turni di ${mese} per ${nomeNegozio}.`,
+          "La referente o la vice lo apre dal telefono del negozio, nella pagina «Turni del negozio», con il suo PIN: può cambiare i turni e rinviarli all'azienda.",
+          g.nota_azienda ? `Nota: ${g.nota_azienda}` : ""],
+      },
+      rinviato: {
+        subject: `Turni di ${mese} rinviati: ${nomeNegozio}`,
+        righe: [`${g.rinviato_da_nome ?? "La referente"} ha rinviato il piano dei turni di ${mese} di ${nomeNegozio}.`,
+          "Le modifiche sono da approvare o rifiutare nel piano del mese, riquadro «Giro con la referente».",
+          g.nota_referente ? `Nota: ${g.nota_referente}` : ""],
+      },
+      deciso: {
+        subject: `Turni di ${mese} pronti da pubblicare: ${nomeNegozio}`,
+        righe: [`${g.deciso_da_nome ?? "L'azienda"} ha deciso le modifiche al piano dei turni di ${mese}.`,
+          "La referente o la vice lo pubblica dal telefono del negozio, nella pagina «Turni del negozio»: tutto il mese o una settimana alla volta.",
+          g.nota_decisione ? `Nota: ${g.nota_decisione}` : ""],
+      },
+      pubblicato: {
+        subject: `Turni di ${mese} pubblicati: ${nomeNegozio}`,
+        righe: [`${g.pubblicato_da_nome ?? "La referente"} ha pubblicato i turni di ${mese} di ${nomeNegozio}${g.stato === "chiuso" ? ": tutto il mese è pubblicato" : " (una parte del mese)"}.`,
+          "Ogni persona li vede nell'app."],
+      },
+    };
+    const t = testi[evento];
+    const righe = t.righe.filter(Boolean);
+    const text = [...righe, "", link ? `Apri: ${link}` : ""].filter((x) => x !== "").join("\n");
+    const html = `<!doctype html><html lang="it"><body style="margin:0;padding:16px;font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;font-size:14px;color:#0f172a">
+${righe.map((r) => `<p style="margin:0 0 8px">${esc(r)}</p>`).join("\n")}
+${link ? `<p style="margin:0"><a href="${esc(link)}">Apri il gestionale</a></p>` : ""}
+</body></html>`;
+
+    const resp = await fetch("https://api.resend.com/emails", {
+      method: "POST",
+      headers: { "Authorization": `Bearer ${resendKey}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ from, to: recipients, subject: t.subject, html, text, ...(replyTo ? { reply_to: replyTo } : {}) }),
+    });
+    if (!resp.ok) {
+      console.error(`[turni-giro-mail] Resend ${resp.status}:`, (await resp.text()).slice(0, 500));
+      return jsonOk({ data: { ok: true, mail: "failed", error: `Resend ${resp.status}` } });
+    }
+    await admin.from("shift_giro_registro").insert({ giro_id: g.id, company_id: g.company_id, azione: `mail_${evento}`, dettagli: { destinatari: recipients.length } });
+    console.log(`[turni-giro-mail] giro=${g.id} evento=${evento} mail=sent to=${recipients.length}`);
+    return jsonOk({ data: { ok: true, mail: "sent", recipients: recipients.length } });
+  } catch (error) {
+    console.error(`[turni-giro-mail] Error:`, error);
+    return jsonError(500, "Errore interno nell'invio della mail del giro");
+  }
+});

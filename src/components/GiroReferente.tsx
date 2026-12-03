@@ -1,0 +1,206 @@
+// Il giro del piano con la referente, lato azienda (Patrizio, 03/12/2026, migration 531).
+// Sta nel piano del mese scelto: chi e' nell'elenco HR lo manda al negozio, vede quando torna,
+// approva o rifiuta ogni modifica e lo rimanda alla referente, che lo pubblica.
+// Mentre il piano e' dalla referente o in attesa di decisione i turni del piano non si
+// cambiano dall'azienda (lo blocca PianiMensili): si puo' sempre ritirare il giro.
+
+import { useEffect, useMemo, useState } from 'react'
+import { AlertTriangle, Check, Loader2, Send, Undo2, X } from 'lucide-react'
+import { useToast } from './Toast'
+import { avvisiDelGiro, conModifiche, giornoInParole, type ContestoGiro } from '../lib/giroTurni'
+import {
+  avvisaPerMail, decidiGiro, inviaGiro, pinDellaGuida, ritiraGiro, type Giro, type ModificaGiro, type PinGuida,
+} from '../lib/giroTurniDb'
+
+const quando = (iso: string | null) => (iso ? new Date(iso).toLocaleString('it-IT', { timeZone: 'Europe/Rome', day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit' }) : '')
+const orario = (o: { inizio: string; fine: string } | null) => (o ? `${o.inizio.slice(0, 5)}-${o.fine.slice(0, 5)}` : 'riposo')
+
+export default function GiroReferente(props: {
+  outletId: string
+  planId: string
+  giro: Giro | null
+  modifiche: ModificaGiro[]
+  /** il piano e' ancora quello che vale: se no del giro aperto resta solo «Ritira» */
+  pianoScelto: boolean
+  /** chi e' nell'elenco HR, puo' scrivere i turni e il mese e' aperto */
+  puoAgire: boolean
+  occupato: boolean
+  /** il contesto del mese per gli avvisi della referente (null = non calcolato, l'errore lo mostra chi chiama) */
+  contesto: () => Promise<ContestoGiro | null>
+  /** dopo ogni passaggio: rileggere giro e turni */
+  onCambiato: () => void
+  /** le modifiche approvate sono sui turni: ricalcolare lo straordinario di quelle persone e settimane */
+  onApprovate: (tocchi: { employeeId: string; data: string }[]) => Promise<void>
+}) {
+  const { toast } = useToast()
+  const [pin, setPin] = useState<PinGuida | null | undefined>(undefined)
+  const [nota, setNota] = useState('')
+  const [lavoro, setLavoro] = useState(false)
+  const [decisioni, setDecisioni] = useState<Record<string, 'approvata' | 'rifiutata'>>({})
+  const { giro } = props
+  const aperto = giro && ['alla_referente', 'all_azienda', 'da_pubblicare'].includes(giro.stato)
+
+  useEffect(() => {
+    let vivo = true
+    pinDellaGuida(props.outletId).then((p) => { if (vivo) setPin(p) }).catch(() => { if (vivo) setPin(null) })
+    return () => { vivo = false }
+  }, [props.outletId, giro?.id, giro?.stato])
+  useEffect(() => { setDecisioni({}); setNota('') }, [giro?.id, giro?.stato])
+
+  const nomi = useMemo(() => new Map((giro?.contesto?.persone ?? []).map((p) => [p.id, p.nome])), [giro?.contesto])
+  // Come diventa il piano con le modifiche approvate: gli avvisi del risultato.
+  const avvisiDopo = useMemo(() => {
+    if (!giro || giro.stato !== 'all_azienda') return []
+    const approvate = props.modifiche.filter((m) => decisioni[m.id] === 'approvata')
+    return avvisiDelGiro(giro.contesto, conModifiche(giro.turni_azienda ?? [], approvate))
+  }, [giro, props.modifiche, decisioni])
+
+  // La 531 non c'e' su questo gestionale: niente giro.
+  if (pin === null && !giro) return null
+  if (pin === undefined && !giro) return null
+
+  const esegui = async (fn: () => Promise<void>) => {
+    setLavoro(true)
+    try { await fn() } catch (e) {
+      toast({ type: 'error', message: e instanceof Error ? e.message : 'Operazione non riuscita.' })
+    } finally { setLavoro(false) }
+  }
+
+  const invia = () => esegui(async () => {
+    const ctx = await props.contesto()
+    if (!ctx) return
+    const id = await inviaGiro(props.planId, ctx, nota.trim() || null)
+    const mail = await avvisaPerMail(id, 'inviato')
+    toast({ type: 'success', message: mail === 'inviata' ? 'Piano mandato al negozio: è partita la mail.' : 'Piano mandato al negozio. La mail non è partita: avvisa tu la referente.' })
+    props.onCambiato()
+  })
+
+  const ritira = () => esegui(async () => {
+    if (!giro) return
+    await ritiraGiro(giro.id)
+    toast({ type: 'success', message: 'Giro ritirato: i turni del piano si cambiano di nuovo da qui.' })
+    props.onCambiato()
+  })
+
+  const decidi = () => esegui(async () => {
+    if (!giro) return
+    const lista = props.modifiche.map((m) => ({ id: m.id, decisione: decisioni[m.id] }))
+    if (lista.some((x) => !x.decisione)) { toast({ type: 'error', message: 'Decidi ogni modifica prima di rimandare il piano.' }); return }
+    const r = await decidiGiro(giro.id, lista as { id: string; decisione: 'approvata' | 'rifiutata' }[], nota.trim() || null)
+    const approvate = props.modifiche.filter((m) => decisioni[m.id] === 'approvata').map((m) => ({ employeeId: m.employee_id, data: m.data }))
+    if (approvate.length) await props.onApprovate(approvate)
+    const mail = await avvisaPerMail(giro.id, 'deciso')
+    toast({ type: 'success', message: `Decisioni salvate: ${r.approvate} approvate, ${r.rifiutate} rifiutate. Il piano torna alla referente per la pubblicazione${mail === 'inviata' ? ' (mail partita)' : ''}.` })
+    props.onCambiato()
+  })
+
+  const fermo = lavoro || props.occupato || !props.puoAgire
+  const statoPin = (x: PinGuida['referente'], ruolo: string) => !x ? null : (
+    <li key={ruolo}>{ruolo} {x.nome}: {x.pin ? <span className="text-emerald-700">PIN attivo</span>
+      : <span className="text-amber-800">non ha ancora il PIN (lo crea l'HR in Dipendenti, Presenze, App del dipendente)</span>}</li>
+  )
+
+  return (
+    <div className="px-4 py-3 border-b border-slate-100 text-sm bg-slate-50/60 space-y-2">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h4 className="font-semibold text-slate-800">Giro con la referente</h4>
+        {aperto && props.puoAgire && (
+          <button type="button" onClick={() => void ritira()} disabled={fermo}
+            className="inline-flex items-center gap-1.5 text-xs px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-slate-700 disabled:opacity-50"><Undo2 size={13} /> Ritira il giro</button>
+        )}
+      </div>
+
+      {aperto && !props.pianoScelto && (
+        <p className="text-red-800">Questo piano non è più quello che vale per il mese, ma ha ancora un giro aperto con la referente: ritira il giro.</p>
+      )}
+
+      {!aperto && props.pianoScelto && (
+        <>
+          {giro?.stato === 'chiuso' && <p className="text-emerald-800">Ultimo giro chiuso: pubblicato da {giro.pubblicato_da_nome ?? 'la referente'} il {quando(giro.pubblicato_il)}.</p>}
+          <p className="text-slate-600">Manda il piano al negozio: la referente o la vice lo guarda dal telefono del negozio con il suo PIN, cambia quello che serve e lo rinvia. Finché il giro è aperto i turni qui non si cambiano.</p>
+          {pin && (
+            <ul className="text-xs text-slate-700 list-disc pl-5">
+              {statoPin(pin.referente, 'Referente')}
+              {statoPin(pin.vice, 'Vice')}
+              {!pin.referente && !pin.vice && <li className="text-amber-800">Il negozio non ha né referente né vice: sceglile in «Persone».</li>}
+              {!pin.telefono && <li className="text-amber-800">Il negozio non ha l'account del telefono di cassa: nessuno potrà aprire il piano.</li>}
+            </ul>
+          )}
+          {props.puoAgire && (
+            <div className="flex flex-wrap items-end gap-2">
+              <textarea value={nota} onChange={(e) => setNota(e.target.value.slice(0, 1000))} rows={1} placeholder="Nota per la referente (facoltativa)"
+                className="flex-1 min-w-[14rem] rounded-lg border border-slate-300 px-2 py-1.5 text-sm" />
+              <button type="button" onClick={() => void invia()} disabled={fermo || !!(pin && !pin.referente && !pin.vice)}
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-emerald-700 text-white font-semibold disabled:opacity-50">
+                {lavoro ? <Loader2 size={14} className="animate-spin" /> : <Send size={14} />} Manda al negozio
+              </button>
+            </div>
+          )}
+        </>
+      )}
+
+      {giro?.stato === 'alla_referente' && (
+        <p className="text-blue-900">Mandato da {giro.inviato_da_nome ?? 'HR'} il {quando(giro.inviato_il)}: è dalla referente. I turni del piano restano fermi finché non lo rinvia (o finché non ritiri il giro).</p>
+      )}
+
+      {giro?.stato === 'da_pubblicare' && (
+        <p className="text-blue-900">Deciso da {giro.deciso_da_nome ?? 'HR'} il {quando(giro.deciso_il)}: tocca alla referente pubblicare dal telefono del negozio{giro.pubblicato_il ? ` (ha già pubblicato una parte il ${quando(giro.pubblicato_il)})` : ''}.</p>
+      )}
+
+      {giro?.stato === 'all_azienda' && (
+        <div className="space-y-2">
+          <p className="text-slate-800">
+            Rinviato da {giro.rinviato_da_nome ?? 'la referente'} il {quando(giro.rinviato_il)} con {props.modifiche.length} {props.modifiche.length === 1 ? 'modifica' : 'modifiche'}.
+            {giro.nota_referente && <> Nota: «{giro.nota_referente}»</>}
+          </p>
+          {props.modifiche.length > 0 && (
+            <>
+              <div className="flex justify-end gap-2 text-xs">
+                <button type="button" onClick={() => setDecisioni(Object.fromEntries(props.modifiche.map((m) => [m.id, 'approvata'])))} disabled={fermo}
+                  className="px-2 py-1 rounded border border-emerald-300 text-emerald-800 bg-white">Approva tutte</button>
+                <button type="button" onClick={() => setDecisioni(Object.fromEntries(props.modifiche.map((m) => [m.id, 'rifiutata'])))} disabled={fermo}
+                  className="px-2 py-1 rounded border border-red-300 text-red-800 bg-white">Rifiuta tutte</button>
+              </div>
+              <ul className="divide-y divide-slate-200 rounded-lg border border-slate-200 bg-white">
+                {props.modifiche.map((m) => (
+                  <li key={m.id} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2">
+                    <div>
+                      <p className="font-medium text-slate-800">{nomi.get(m.employee_id) ?? 'Persona'} {giornoInParole(m.data)}: {orario(m.prima)} → {orario(m.dopo)}</p>
+                      {m.motivo && <p className="text-xs text-slate-600">Perché: «{m.motivo}»</p>}
+                    </div>
+                    <div className="flex gap-1">
+                      <button type="button" onClick={() => setDecisioni((d) => ({ ...d, [m.id]: 'approvata' }))} disabled={fermo} aria-pressed={decisioni[m.id] === 'approvata'}
+                        className={`inline-flex items-center gap-1 px-2 py-1 rounded text-xs border ${decisioni[m.id] === 'approvata' ? 'bg-emerald-600 text-white border-emerald-600' : 'bg-white text-emerald-800 border-emerald-300'}`}><Check size={12} /> Approva</button>
+                      <button type="button" onClick={() => setDecisioni((d) => ({ ...d, [m.id]: 'rifiutata' }))} disabled={fermo} aria-pressed={decisioni[m.id] === 'rifiutata'}
+                        className={`inline-flex items-center gap-1 px-2 py-1 rounded text-xs border ${decisioni[m.id] === 'rifiutata' ? 'bg-red-600 text-white border-red-600' : 'bg-white text-red-800 border-red-300'}`}><X size={12} /> Rifiuta</button>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
+          {(giro.avvisi ?? []).length > 0 && (
+            <details className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-amber-900">
+              <summary className="cursor-pointer font-semibold inline-flex items-center gap-1.5"><AlertTriangle size={14} /> La referente ha inviato con {giro.avvisi.length} avvisi</summary>
+              <ul className="mt-1 list-disc pl-5 text-xs space-y-0.5">{giro.avvisi.map((a, i) => <li key={i}>{a.testo}</li>)}</ul>
+            </details>
+          )}
+          <details className="rounded-lg border border-slate-200 bg-white px-3 py-2" open={avvisiDopo.length > 0}>
+            <summary className="cursor-pointer font-semibold text-slate-800">Come diventa il piano con le modifiche che approvi: {avvisiDopo.length ? `${avvisiDopo.length} avvisi` : 'nessun avviso'}</summary>
+            {avvisiDopo.length > 0 && <ul className="mt-1 list-disc pl-5 text-xs space-y-0.5 text-amber-900">{avvisiDopo.map((a, i) => <li key={i}>{a.testo}</li>)}</ul>}
+          </details>
+          {props.puoAgire && (
+            <div className="flex flex-wrap items-end gap-2">
+              <textarea value={nota} onChange={(e) => setNota(e.target.value.slice(0, 1000))} rows={1} placeholder="Nota per la referente (facoltativa)"
+                className="flex-1 min-w-[14rem] rounded-lg border border-slate-300 px-2 py-1.5 text-sm" />
+              <button type="button" onClick={() => void decidi()} disabled={fermo || props.modifiche.some((m) => !decisioni[m.id])}
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-emerald-700 text-white font-semibold disabled:opacity-50">
+                {lavoro ? <Loader2 size={14} className="animate-spin" /> : <Send size={14} />} Conferma e rimanda al negozio
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  )
+}

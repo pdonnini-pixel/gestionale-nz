@@ -1,0 +1,118 @@
+import { describe, it, expect } from 'vitest';
+import { REGOLE_DEFAULT, type GiornoPiano } from './turni';
+import {
+  avvisiDelGiro, avvisiFerie, conModifiche, costruisciContesto, differenze, oreDisponibiliSettimana, pausaDelTurno,
+  type ContestoGiro, type TurnoGiro,
+} from './giroTurni';
+
+// Il giro del piano turni (03/12/2026): il contesto fotografato all'invio deve bastare alla pagina
+// del negozio per calcolare gli avvisi, e la copia della referente si confronta giorno per giorno.
+
+const R = { ...REGOLE_DEFAULT, pausaMinuti: 30, pausaLungaMinuti: 30 };
+const giorno = (data: string, extra: Partial<GiornoPiano> = {}): GiornoPiano => ({
+  data, giorno: 1, chiuso: false, apre: 600, chiude: 1200, fabbisogno: new Array(20).fill(1), nota: null, speciale: false, ...extra,
+});
+const t = (employee_id: string, data: string, inizio: string, fine: string, pausa_minuti = 0): TurnoGiro => ({ employee_id, data, inizio, fine, pausa_minuti });
+
+// dicembre 2026: martedì 1 - giovedì 31; la settimana dal 30/11 ha il lunedì a novembre
+const DICEMBRE = Array.from({ length: 31 }, (_, i) => `2026-12-${String(i + 1).padStart(2, '0')}`);
+
+function contesto(extra: Partial<ContestoGiro> = {}): ContestoGiro {
+  return costruisciContesto({
+    mese: '2026-12',
+    dateMese: DICEMBRE,
+    giorniBase: DICEMBRE.map((d) => giorno(d)),
+    atteso: new Map(),
+    extra: new Map(),
+    regole: R,
+    persone: [
+      { id: 'anna', nome: 'Anna', oreSett: 40, nonDisponibile: new Set(['2026-12-10']), ferieOre: new Map([['2026-12-10', 6.67]]), trasfOre: new Map() },
+      { id: 'bea', nome: 'Bea', oreSett: 24, nonDisponibile: new Set(), ferieOre: new Map(), trasfOre: new Map() },
+    ],
+    oreFuoriMese: new Map([['anna', new Map([['2026-11-30', 8]])]]),
+    guida: { responsabile: 'anna', vice: 'bea' },
+    giornoLibero: new Map(),
+    lunediPrima: [],
+    fonte: 'fasce',
+    ...extra,
+  } as Parameters<typeof costruisciContesto>[0]) as ContestoGiro;
+}
+
+describe('il contesto del giro', () => {
+  it('sta tutto in JSON e tiene solo i giorni del mese', () => {
+    const ctx = contesto();
+    const copia = JSON.parse(JSON.stringify(ctx)) as ContestoGiro;
+    expect(copia).toEqual(ctx);
+    expect(ctx.giorni.map((g) => g.data)).toEqual(DICEMBRE);
+    expect(ctx.persone[0].nonDisponibile).toEqual(['2026-12-10']);
+    expect(ctx.persone[0].oreFuori).toEqual({ '2026-11-30': 8 });
+  });
+
+  it('ore della settimana: contratto meno ferie e ore già fatte nei giorni dell\'altro mese', () => {
+    const ctx = contesto();
+    const anna = ctx.persone[0];
+    expect(oreDisponibiliSettimana(anna, '2026-11-30', DICEMBRE)).toBe(32); // 40 - 8 del lunedì 30/11
+    expect(oreDisponibiliSettimana(anna, '2026-12-07', DICEMBRE)).toBeCloseTo(33.33, 2); // 40 - 6,67 di ferie
+  });
+});
+
+describe('gli avvisi del giro', () => {
+  it('negozio senza nessuno, una persona sola e straordinario', () => {
+    const ctx = contesto();
+    const turni = [
+      t('anna', '2026-12-01', '10:00', '16:00'),
+      t('anna', '2026-12-02', '10:00', '18:30', 30), t('bea', '2026-12-02', '11:30', '20:00', 30),
+      t('anna', '2026-12-03', '10:00', '18:30', 30), t('bea', '2026-12-03', '11:30', '20:00', 30),
+      t('anna', '2026-12-04', '10:00', '18:30', 30), t('bea', '2026-12-04', '11:30', '20:00', 30),
+      t('anna', '2026-12-05', '10:00', '18:30', 30), t('bea', '2026-12-05', '11:30', '20:00', 30),
+    ];
+    const avvisi = avvisiDelGiro(ctx, turni);
+    expect(avvisi.some((a) => a.regola === 'scoperto' && a.data === '2026-12-01' && a.testo.includes('16:00-20:00'))).toBe(true);
+    expect(avvisi.some((a) => a.regola === 'una_sola' && a.data === '2026-12-01')).toBe(true);
+    // Anna: 6 + 4 x 8 = 38 ore su 32 disponibili
+    expect(avvisi.some((a) => a.regola === 'straordinario' && a.employeeId === 'anna' && a.testo.includes('6 h'))).toBe(true);
+    // Bea: 4 x 8 = 32 su 24
+    expect(avvisi.some((a) => a.regola === 'straordinario' && a.employeeId === 'bea')).toBe(true);
+  });
+
+  it('le ferie approvate durante il giro', () => {
+    const ctx = contesto();
+    const turni = [t('bea', '2026-12-09', '10:00', '16:00')];
+    const a = avvisiFerie(ctx, turni, [{ employee_id: 'bea', data: '2026-12-09', tipo: 'giornata', ore: 4 }], [t('anna', '2026-12-10', '10:00', '18:30', 30)]);
+    expect(a.map((x) => x.employeeId)).toEqual(['anna', 'bea']);
+    expect(a[0].testo).toContain('tolto');
+    expect(a[1].testo).toContain('in ferie ma ha un turno');
+  });
+});
+
+describe('le modifiche della referente', () => {
+  const azienda = [t('anna', '2026-12-01', '10:00', '18:30', 30), t('bea', '2026-12-01', '11:30', '20:00', 30), t('bea', '2026-12-02', '10:00', '16:00')];
+
+  it('una per giorno e persona: cambio, riposo e turno nuovo', () => {
+    const copia = [t('anna', '2026-12-01', '10:00', '18:30', 30), t('bea', '2026-12-01', '12:00', '20:00', 30), t('anna', '2026-12-02', '10:00', '16:00')];
+    const d = differenze(azienda, copia);
+    expect(d.map((x) => [x.employee_id, x.data, x.prima?.inizio ?? null, x.dopo?.inizio ?? null])).toEqual([
+      ['bea', '2026-12-01', '11:30', '12:00'],
+      ['anna', '2026-12-02', null, '10:00'],
+      ['bea', '2026-12-02', '10:00', null],
+    ]);
+  });
+
+  it('nessuna differenza se la copia è uguale, anche con gli orari scritti con i secondi', () => {
+    expect(differenze(azienda, azienda.map((x) => ({ ...x, inizio: `${x.inizio}:00`, fine: `${x.fine}:00` })))).toEqual([]);
+  });
+
+  it('come diventa il piano con le modifiche approvate', () => {
+    const r = conModifiche(azienda, [
+      { employee_id: 'bea', data: '2026-12-02', dopo: null },
+      { employee_id: 'anna', data: '2026-12-02', dopo: { inizio: '10:00', fine: '16:00', pausa_minuti: 0 } },
+    ]);
+    expect(r.filter((x) => x.data === '2026-12-02').map((x) => x.employee_id)).toEqual(['anna']);
+    expect(r).toHaveLength(3);
+  });
+
+  it('la pausa del turno scritto a mano segue le regole del negozio', () => {
+    expect(pausaDelTurno('10:00', '16:00', R)).toBe(0);
+    expect(pausaDelTurno('10:00', '18:30', R)).toBe(30);
+  });
+});
