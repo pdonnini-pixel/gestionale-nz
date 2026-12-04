@@ -6,6 +6,7 @@
 // non e' affidabile. Percio': il fornitore si risolve per P.IVA (o nome), poi
 // l'operatrice COMPONE l'effetto selezionando le sue RiBa aperte; la conferma
 // passa SOLO se la SOMMA delle selezionate coincide con l'importo AL CENTESIMO.
+import ZonaTrascina from './ui/ZonaTrascina'
 import React, { useCallback, useEffect, useMemo, useState } from 'react'
 import { Modal } from './ui/Modal'
 import { supabase } from '../lib/supabase'
@@ -299,11 +300,12 @@ export default function RibaDistintaModal({
               })}
             </select>
           </div>
-          <div>
-            <label className="block text-xs font-medium text-slate-500 mb-1">File della distinta</label>
+          <ZonaTrascina accept=".pdf,.csv,.xlsx,.xls,application/pdf,text/csv" onFiles={(fs) => setFile(fs[0])}>
+            <label className="block text-xs font-medium text-slate-500 mb-1">File della distinta (puoi anche trascinarlo qui)</label>
             <input type="file" accept=".pdf,.csv,.xlsx,.xls,application/pdf,text/csv" onChange={e => setFile(e.target.files?.[0] || null)}
               className="block w-full text-sm text-slate-600 file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:bg-slate-100 file:text-slate-700 hover:file:bg-slate-200" />
-          </div>
+            {file && <p className="mt-1 text-xs text-slate-600">File scelto: <span className="font-medium">{file.name}</span></p>}
+          </ZonaTrascina>
           <div className="flex justify-end gap-2 pt-2">
             <button onClick={onClose} className="px-3 py-2 rounded-lg border border-slate-200 text-sm text-slate-600 hover:bg-slate-50">Annulla</button>
             <button onClick={analyze} disabled={busy || !file} className="inline-flex items-center gap-2 px-3 py-2 rounded-lg bg-teal-600 text-white text-sm font-medium disabled:opacity-50 hover:bg-teal-700">

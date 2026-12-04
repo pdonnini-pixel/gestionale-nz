@@ -46,6 +46,7 @@
 // Scadenzario pagate con quella riga. Logica in src/lib/cartaEstratto.ts
 // (testata sui documenti veri).
 
+import ZonaTrascina from '../components/ui/ZonaTrascina'
 import { useCompanyLabels } from '../hooks/useCompanyLabels'
 import { adattaTermini } from '../lib/terminiPdv'
 import { useState, useEffect, useMemo, useCallback, useRef } from 'react'
@@ -1010,7 +1011,7 @@ export default function PrimaNota() {
     const { count } = await supabase.from('card_transactions').select('id', { count: 'exact', head: true }).eq('statement_id', hit.id)
     return { stmt: { ...hit, statement_total: hit.statement_total == null ? null : Number(hit.statement_total), file_path: hit.file_url }, lines: count ?? 0 }
   }, [companyId])
-  const onCardFiles = async (files: FileList | null) => {
+  const onCardFiles = async (files: FileList | File[] | null) => {
     if (!files || files.length === 0) return
     setCardParsing(true)
     try {
@@ -2244,15 +2245,17 @@ export default function PrimaNota() {
         <KpiBox label="Fatture agganciate" value={`${carteTot.fattureAgganciate} / ${carteTot.speseN}`} color="slate" hint="spese che pagano una fattura dello Scadenzario (carta)" />
         <KpiBox label="Carte di debito (POS)" value={`€ ${fmt(carteTot.debitoSpese)}`} color="slate" hint={carteTot.debitoN > 0 ? `${carteTot.debitoN} pagamenti su ${carteTot.debitoCarte} cart${carteTot.debitoCarte === 1 ? 'a' : 'e'}, ${carteTot.debitoFatture} fatture agganciate` : 'nessun pagamento POS nel periodo'} />
       </div>
-      <div className="bg-white rounded-xl border border-slate-200 p-3 mb-4 flex flex-wrap items-center gap-3 text-sm">
+      <ZonaTrascina accept=".pdf,.xlsx,.xls,.csv" multiple disabled={cardParsing} testo="Rilascia qui gli estratti carta" onFiles={(fs) => void onCardFiles(fs)} className="mb-4">
+      <div className="bg-white rounded-xl border border-slate-200 p-3 flex flex-wrap items-center gap-3 text-sm">
         <input ref={cardFileRef} type="file" accept=".pdf,.xlsx,.xls,.csv" multiple className="hidden" onChange={e => onCardFiles(e.target.files)} />
         <input ref={attachFileRef} type="file" accept=".pdf,.xlsx,.xls,.csv" className="hidden" onChange={e => { const f = e.target.files?.[0]; const st = attachTarget.current; if (f && st) void attachCardFile(st, f) }} />
         <button type="button" onClick={() => cardFileRef.current?.click()} disabled={cardParsing}
           className="inline-flex items-center gap-2 px-3 py-2 bg-slate-900 hover:bg-slate-800 disabled:opacity-50 text-white rounded-lg text-sm font-medium">
           {cardParsing ? <Loader2 size={14} className="animate-spin" /> : <Upload size={14} />} Importa estratto carta
         </button>
-        <span className="text-slate-600">PDF di CartaBCC (Numia) e Carta Montepaschi, Excel o PDF della prepagata Tasca. La carta, il mese e le righe si leggono dal documento; il file finisce in Archivio.</span>
+        <span className="text-slate-600">PDF di CartaBCC (Numia) e Carta Montepaschi, Excel o PDF della prepagata Tasca. La carta, il mese e le righe si leggono dal documento; il file finisce in Archivio. Puoi anche trascinare qui i file.</span>
       </div>
+      </ZonaTrascina>
 
       {carte.length === 0 && carteDebito.length === 0 ? (
         <div className="bg-white rounded-xl border border-slate-200 p-8 text-center text-slate-500 text-sm">Nessun estratto carta né pagamento con carta di debito per il periodo selezionato</div>
@@ -2276,9 +2279,11 @@ export default function PrimaNota() {
                 ? <button type="button" onClick={() => readCardFromArchive(c.stmt)} disabled={cardParsing} className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-slate-900 text-white text-xs font-medium hover:bg-slate-800 disabled:opacity-50"><Upload size={12} /> Leggi le righe dal file archiviato</button>
                 : <span className="text-xs text-orange-800">file archiviato non trovato: importa di nuovo il documento</span>)}
               {c.lines.length > 0 && !c.stmt.file_path && (
+                <ZonaTrascina accept=".pdf,.xlsx,.xls,.csv" disabled={cardParsing} testo="Rilascia" onFiles={(fs) => void attachCardFile(c.stmt, fs[0])}>
                 <Tooltip content="Le righe ci sono ma il documento non è in Archivio: allega il PDF (o l'Excel) di questo estratto. Le righe non vengono toccate.">
                   <button type="button" onClick={() => { attachTarget.current = c.stmt; attachFileRef.current?.click() }} disabled={cardParsing} className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md border border-orange-300 bg-orange-50 text-orange-900 text-xs font-medium hover:bg-orange-100 disabled:opacity-50"><Upload size={12} /> Allega il PDF</button>
                 </Tooltip>
+                </ZonaTrascina>
               )}
             </div>
             {c.lines.length > 0 && (

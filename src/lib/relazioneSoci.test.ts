@@ -1,0 +1,193 @@
+import { describe, it, expect } from 'vitest'
+import { costruisciCruscotto, type DatiCruscottoRaw } from './cruscotto'
+import {
+  regioneDelNegozio, stimaRisultato, risultatoStessaResa, puntoPareggio, costruisciRelazione, frasiAssemblea, variazione,
+  type DatiRelazioneRaw,
+} from './relazioneSoci'
+
+describe('regioneDelNegozio', () => {
+  it('usa la regione scritta, altrimenti la ricava dalla provincia', () => {
+    expect(regioneDelNegozio('Lazio', 'FI')).toBe('Lazio')
+    expect(regioneDelNegozio(null, 'sp')).toBe('Liguria')
+    expect(regioneDelNegozio('', 'UD')).toBe('Friuli Venezia Giulia')
+    expect(regioneDelNegozio(null, 'BS')).toBe('Lombardia')
+    expect(regioneDelNegozio(null, 'AR')).toBe('Toscana')
+    expect(regioneDelNegozio(null, 'XX')).toBeNull()
+    expect(regioneDelNegozio(null, null)).toBeNull()
+  })
+})
+
+describe('stimaRisultato', () => {
+  // paghe fino a ottobre: 100 al mese; affitti 50 al mese, ultimi tre mesi 80
+  const costi = [
+    ...Array.from({ length: 10 }, (_, i) => ({ m: i + 1, g: 'personale', v: 100 })),
+    ...Array.from({ length: 7 }, (_, i) => ({ m: i + 1, g: 'locazione', v: 50 })),
+    { m: 8, g: 'locazione', v: 80 }, { m: 9, g: 'locazione', v: 80 }, { m: 10, g: 'locazione', v: 80 },
+    { m: 11, g: 'locazione', v: 999 }, // novembre incompleto: fuori dal periodo certo
+    { m: 3, g: 'allestimenti', v: 500 },
+    { m: 5, g: 'costo_venduto', v: 9999 }, // la merce viene da MODA, non dalle fatture
+  ]
+  const s = stimaRisultato({
+    ricavi: 10000, costi,
+    modaAnno: { vendite: 1000, costo: 400 }, modaPrima: { vendite: 1000, costo: 500 },
+    bilancioPrima: { ricavi_vendite: 2000, materie_prime: 900, variazione_rimanenze: -100, totale_ammortamenti: 60, oneri_finanziari: 30, proventi_finanziari: 10, imposte: 20, utile_netto: -50 },
+  })!
+  it('usa i mesi fino alle ultime paghe e la media degli ultimi tre per i mesi che mancano', () => {
+    expect(s.meseConto).toBe(10)
+    const pers = s.voci.find(v => v.nome === 'Personale dipendente')!
+    expect(pers.certo).toBe(1000); expect(pers.resto).toBe(200)
+    const aff = s.voci.find(v => v.nome === 'Affitti')!
+    expect(aff.certo).toBe(590); expect(aff.resto).toBe(160)
+  })
+  it('merce al costo MODA dell\'anno, senza correzioni dal bilancio', () => {
+    expect(s.mercePct).toBeCloseTo(0.4)
+    expect(s.merce).toBeCloseTo(4000)
+  })
+  it('allestimenti tutti nell\'anno, ammortamenti e imposte come l\'anno prima, niente interessi doppi', () => {
+    expect(s.allestimenti).toBe(500)
+    expect(s.voci.find(v => v.nome.startsWith('Allestimenti'))!.totale).toBe(500)
+    expect(s.ammortamenti).toBe(60)
+    expect(s.imposte).toBe(20)
+    // 10000 - 4000 - (1200 + 750 + 500) - 60 - 20
+    expect(s.risultato).toBeCloseTo(3470)
+  })
+  it('anno prima dai numeri: il bilancio con la merce al costo MODA invece di acquisti e rimanenze', () => {
+    // bilancio -50; merce del bilancio 900 - 100 = 800; MODA 50% di 2000 = 1000 → -50 + 800 - 1000
+    expect(s.prima!.risultato).toBeCloseTo(-250)
+    expect(s.prima!.merceBilancio).toBe(800)
+    expect(s.prima!.bilancio).toBe(-50)
+  })
+  it('senza paghe o senza MODA non stima', () => {
+    expect(stimaRisultato({ ricavi: 1, costi: [{ m: 1, g: 'locazione', v: 1 }], modaAnno: { vendite: 1, costo: 1 }, modaPrima: null, bilancioPrima: null })).toBeNull()
+    expect(stimaRisultato({ ricavi: 1, costi: [{ m: 1, g: 'personale', v: 1 }], modaAnno: null, modaPrima: null, bilancioPrima: null })).toBeNull()
+  })
+  it('punto di pareggio sui costi fissi e sul margine della merce', () => {
+    // fissi 1950 + 500 + 60 = 2510; margine 1 - 0,4 = 0,6
+    expect(puntoPareggio(s)).toBeCloseTo(2510 / 0.6)
+  })
+})
+
+describe('risultatoStessaResa', () => {
+  it('perdita dell\'anno prima in percentuale sui ricavi di quest\'anno', () => {
+    const r = risultatoStessaResa({ ricavi: 1000, risultato: -100 }, 2000)!
+    expect(r.pct).toBeCloseTo(-10); expect(r.atteso).toBeCloseTo(-200)
+    expect(risultatoStessaResa(null, 1)).toBeNull()
+  })
+})
+
+function cruscotto(): DatiCruscottoRaw {
+  const ricavi = []
+  for (let m = 1; m <= 12; m++) ricavi.push({ o: 'A', y: 2025, m, netto: 100, lordo: 122, ultimo: `2025-${String(m).padStart(2, '0')}-28` })
+  for (let m = 1; m <= 10; m++) ricavi.push({ o: 'A', y: 2026, m, netto: 120, lordo: 146, ultimo: `2026-${String(m).padStart(2, '0')}-28` })
+  for (let m = 4; m <= 10; m++) ricavi.push({ o: 'B', y: 2026, m, netto: 100, lordo: 122, ultimo: `2026-${String(m).padStart(2, '0')}-28` })
+  const moda = []
+  for (let m = 1; m <= 10; m++) {
+    moda.push({ o: 'A', y: 2025, m, ingressi: 100, scontrini: 10, vendite: 100, costo: 50, listino: 200 })
+    moda.push({ o: 'A', y: 2026, m, ingressi: 110, scontrini: 13, vendite: 120, costo: 50, listino: 200 })
+    if (m >= 4) moda.push({ o: 'B', y: 2026, m, ingressi: 80, scontrini: 8, vendite: 100, costo: 40, listino: 200 })
+  }
+  return {
+    anno: 2026, oggi: '2026-11-02',
+    negozi: [
+      { id: 'A', code: 'A', name: 'ALFA', cc: 'alfa', tipo: 'outlet', attivo: true, apertura: '2020-01-01', chiusura: null },
+      { id: 'B', code: 'B', name: 'BETA', cc: 'beta', tipo: 'outlet', attivo: true, apertura: '2026-04-01', chiusura: null },
+      { id: 'S', code: 'S', name: 'SEDE', cc: 'sede', tipo: 'sede', attivo: true, apertura: null, chiusura: null },
+    ],
+    ricavi, budget: [], moda, personale: [], costi: [], liquidita: null, scaduto: null,
+  }
+}
+function relazione(): DatiRelazioneRaw {
+  const pezzi = []
+  for (let m = 1; m <= 10; m++) {
+    pezzi.push({ o: 'A', y: 2025, m, pezzi: 20 }, { o: 'A', y: 2026, m, pezzi: 30 })
+    if (m >= 4) pezzi.push({ o: 'B', y: 2026, m, pezzi: 25 })
+  }
+  return {
+    anno: 2026, oggi: '2026-11-02', riferimento: '2026-11-02',
+    negozi: [
+      { id: 'A', citta: 'Firenze', provincia: 'FI', regione: null, mq: null },
+      { id: 'B', citta: 'Valmontone', provincia: 'RM', regione: null, mq: null },
+      { id: 'S', citta: 'Reggello', provincia: 'FI', regione: 'Toscana', mq: null },
+    ],
+    pezzi, moda_anno: [],
+    persone: [{ o: 'A', prima: 3, ora: 4 }, { o: 'B', prima: 0, ora: 3 }, { o: 'S', prima: 2, ora: 2 }, { o: null, prima: 1, ora: 1 }],
+    costi: [],
+    bilancio: [{ y: 2025, voce: 'ricavi_vendite', v: 1200 }, { y: 2025, voce: 'utile_netto', v: -60 }],
+  }
+}
+
+describe('costruisciRelazione', () => {
+  const r = costruisciRelazione(costruisciCruscotto(cruscotto()), relazione())
+  it('ricavi da inizio anno contro lo stesso periodo, negozi e nuovi negozi', () => {
+    expect(r.ricavi.ora).toBe(1200 + 700); expect(r.ricavi.prima).toBeCloseTo(900 + 100 * 28 / 31) // ottobre al 28: stessi giorni
+    expect(r.negoziAperti).toEqual({ ora: 2, prima: 1 })
+    expect(r.negoziNuovi).toEqual(['Beta']); expect(r.ricaviNuovi).toBe(700)
+  })
+  it('regioni dalla provincia, con le persone della sede nella sua regione', () => {
+    expect(r.regioni.map(x => x.regione)).toEqual(['Toscana', 'Lazio'])
+    const tos = r.regioni[0]
+    expect(tos.negozi).toEqual(['Alfa']); expect(tos.persone).toEqual({ ora: 6, prima: 5 })
+    expect(r.regioni[1].persone).toEqual({ ora: 3, prima: 0 })
+    expect(r.persone).toEqual({ ora: 10, prima: 6 }) // anche chi non ha un negozio
+  })
+  it('pezzi, ingressi e indici sugli stessi mesi MODA', () => {
+    expect(r.meseModa).toBe(10)
+    expect(r.pezzi).toEqual({ ora: 300 + 175, prima: 200 })
+    expect(r.ingressi).toEqual({ ora: 1100 + 560, prima: 1000 })
+    expect(r.conversione!.prima).toBeCloseTo(10)
+    expect(r.pezziScontrino!.prima).toBeCloseTo(2)
+    expect(variazione(r.pezzi)).toBeCloseTo(137.5)
+  })
+  it('frasi solo dai numeri veri, e mai su un confronto che peggiora', () => {
+    const f = frasiAssemblea(r)
+    expect(f.some(x => x.includes('da 1 a 2 negozi') && x.includes('Toscana, Lazio'))).toBe(true)
+    expect(f.some(x => x.startsWith('Dal 1 gennaio al 28 ottobre'))).toBe(true)
+    expect(f.some(x => x.includes('Lavorano con noi 10 persone, erano 6'))).toBe(true)
+    const peggio = costruisciRelazione(costruisciCruscotto(cruscotto()), { ...relazione(), persone: [{ o: 'A', prima: 9, ora: 4 }] })
+    expect(frasiAssemblea(peggio).some(x => x.includes('Lavorano con noi'))).toBe(false)
+  })
+})
+
+describe('mesi senza ricavi caricati', () => {
+  it('escono dal confronto da tutti e due i lati e la stima li conta come l\'anno prima', () => {
+    const raw = cruscotto()
+    raw.ricavi = raw.ricavi.filter(x => !(x.o === 'A' && x.y === 2026 && x.m === 9)) // settembre di Alfa non caricato
+    const r = costruisciRelazione(costruisciCruscotto(raw), relazione())
+    expect(r.mesiSenzaRicavi).toEqual([{ nome: 'Alfa', mesi: [9] }])
+    const alfa = r.negozi.find(n => n.nome === 'Alfa')!
+    expect(alfa.ricavi.ora).toBe(1080)
+    expect(alfa.ricavi.prima).toBeCloseTo(800 + 100 * 28 / 31)
+  })
+})
+
+describe('indici MODA con un mese senza ricavi', () => {
+  it('scontrino medio e prezzo al capo lasciano fuori quel mese da tutti e due gli anni', () => {
+    const raw = cruscotto()
+    raw.ricavi = raw.ricavi.filter(x => !(x.o === 'A' && x.y === 2026 && x.m === 9))
+    const r = costruisciRelazione(costruisciCruscotto(raw), relazione())
+    // Alfa e Beta hanno lo stesso scontrino medio ogni mese: togliere settembre di Alfa non deve farlo calare
+    const intero = costruisciRelazione(costruisciCruscotto(cruscotto()), relazione())
+    expect(r.scontrinoMedio!.ora).toBeCloseTo(intero.scontrinoMedio!.ora, 0)
+    expect(r.scontrinoMedio!.prima).toBeCloseTo(10)
+    expect(r.prezzoPezzo!.prima).toBeCloseTo(5)
+  })
+  it('una regione non indicata resta in tabella ma non conta fra le regioni', () => {
+    const raw = relazione()
+    raw.negozi = raw.negozi.map(g => g.id === 'B' ? { ...g, provincia: null } : g)
+    const r = costruisciRelazione(costruisciCruscotto(cruscotto()), raw)
+    expect(r.regioni.some(x => x.regione === 'Regione non indicata')).toBe(true)
+    expect(r.regioniNote.map(x => x.regione)).toEqual(['Toscana'])
+  })
+})
+
+describe('affitti di competenza nella stima', () => {
+  it('il trimestre pagato in anticipo copre i mesi dopo e non si stima di nuovo', () => {
+    const costi = Array.from({ length: 10 }, (_, i) => ({ m: i + 1, g: 'personale', v: 100 }))
+    // fatture trimestrali a gennaio, aprile, luglio, ottobre: 300 ciascuna; per competenza 100 al mese, dicembre compreso
+    const fatture = [1, 4, 7, 10].map(m => ({ m, g: 'locazione', v: 300 }))
+    const s = stimaRisultato({ ricavi: 1000, costi: [...costi, ...fatture], modaAnno: { vendite: 1, costo: 0.4 }, modaPrima: null, bilancioPrima: null, affittiCompetenza: Array(12).fill(100) })!
+    expect(s.voci.find(v => v.nome === 'Affitti')!.totale).toBe(1200)
+    const senza = stimaRisultato({ ricavi: 1000, costi: [...costi, ...fatture], modaAnno: { vendite: 1, costo: 0.4 }, modaPrima: null, bilancioPrima: null })!
+    expect(senza.voci.find(v => v.nome === 'Affitti')!.totale).toBe(1400) // con la media delle fatture: due mesi in più
+  })
+})

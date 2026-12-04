@@ -1,0 +1,299 @@
+// Relazione ai soci (Patrizio, 04/12/2026): i numeri della crescita da portare in assemblea.
+// Solo Super Advisor e CEO (il profilo dell'amministratore): lo controllano il menu, questa pagina e la
+// funzione relazione_soci (migration 533), che rifiuta gli altri ruoli.
+// Dati: cruscotto_direzione (481/482) + relazione_soci (533); calcoli in src/lib/relazioneSoci.ts.
+import { useEffect, useMemo, useState } from 'react'
+import { Loader2, Copy, Check, FileDown } from 'lucide-react'
+import PageHeader from '../components/PageHeader'
+import { supabase } from '../lib/supabase'
+import { getCurrentTenant } from '../lib/tenants'
+import { useAuth } from '../hooks/useAuth'
+import { usePeriod } from '../hooks/usePeriod'
+import { costruisciCruscotto, somma, type DatiCruscottoRaw } from '../lib/cruscotto'
+import {
+  costruisciRelazione, frasiAssemblea, variazione, risultatoStessaResa, puntoPareggio, periodoRicavi, periodoModa,
+  RUOLI_RELAZIONE_SOCI, type Coppia, type DatiRelazioneRaw, type Relazione, type NegozioRelazione,
+} from '../lib/relazioneSoci'
+import { ColonneMensili, Scheda, Legenda, COLORI } from '../components/cruscotto/Grafici'
+
+const nf0 = new Intl.NumberFormat('de-DE', { maximumFractionDigits: 0 }) // punto delle migliaia anche su 4 cifre
+const nf1 = new Intl.NumberFormat('it-IT', { minimumFractionDigits: 1, maximumFractionDigits: 1 })
+const nf2 = new Intl.NumberFormat('it-IT', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+const euro = (v: number) => '€ ' + nf0.format(Math.round(v))
+const euroSegno = (v: number) => (v < 0 ? '− ' : '') + euro(Math.abs(v))
+const MESI_LUNGHI = ['gennaio', 'febbraio', 'marzo', 'aprile', 'maggio', 'giugno', 'luglio', 'agosto', 'settembre', 'ottobre', 'novembre', 'dicembre']
+const dataIt = (s: string) => { const [y, m, d] = s.split('-').map(Number); return y ? `${d} ${MESI_LUNGHI[m - 1]} ${y}` : s }
+
+function Var({ c, punti = false }: { c: Coppia | null; punti?: boolean }) {
+  if (!c) return <span className="text-slate-400">—</span>
+  const v = punti ? c.ora - c.prima : variazione(c)
+  if (v == null) return <span className="text-slate-400">nuovo</span>
+  const su = v >= 0
+  return <span className={`font-semibold ${su ? 'text-emerald-700' : 'text-red-600'}`}>{su ? '▲' : '▼'} {v > 0 ? '+' : ''}{nf1.format(v)}{punti ? ' punti' : '%'}</span>
+}
+
+function Numero({ titolo, valore, prima, c, nota }: { titolo: string; valore: string; prima: string; c: Coppia; nota?: string }) {
+  return (
+    <div className="rounded-xl border border-slate-200 bg-white p-4">
+      <div className="text-xs font-medium uppercase tracking-wide text-slate-500">{titolo}</div>
+      <div className="mt-1 text-2xl font-bold text-slate-900">{valore}</div>
+      <div className="mt-1 flex flex-wrap items-center gap-x-2 text-xs text-slate-500">
+        <Var c={c} /><span>anno prima {prima}</span>
+      </div>
+      {nota && <div className="mt-1 text-[11px] text-slate-400">{nota}</div>}
+    </div>
+  )
+}
+
+function Classifica({ titolo, righe, formato }: { titolo: string; righe: { nome: string; v: number }[]; formato: (v: number) => string }) {
+  const max = Math.max(1, ...righe.map(r => Math.abs(r.v)))
+  return (
+    <div className="rounded-xl border border-slate-200 bg-white p-4">
+      <div className="mb-2 text-sm font-semibold text-slate-900">{titolo}</div>
+      {righe.length === 0 && <div className="text-xs text-slate-400">Nessun dato nel periodo.</div>}
+      <ol className="space-y-1.5">
+        {righe.map((r, i) => (
+          <li key={r.nome} className="text-xs">
+            <div className="flex justify-between gap-2"><span className="text-slate-700">{i + 1}. {r.nome}</span><b className="text-slate-900">{formato(r.v)}</b></div>
+            <div className="mt-0.5 h-1.5 rounded bg-slate-100"><div className="h-1.5 rounded" style={{ width: `${Math.max(2, Math.abs(r.v) / max * 100)}%`, background: i === 0 ? COLORI.anno : COLORI.annoChiaro }} /></div>
+          </li>
+        ))}
+      </ol>
+    </div>
+  )
+}
+
+export default function RelazioneSoci() {
+  const { profile } = useAuth()
+  const { year } = usePeriod()
+  const ammesso = !!profile?.role && RUOLI_RELAZIONE_SOCI.includes(profile.role)
+  const [rel, setRel] = useState<Relazione | null>(null)
+  const [errore, setErrore] = useState<string | null>(null)
+  const [caricamento, setCaricamento] = useState(true)
+  const [copiato, setCopiato] = useState(false)
+  const [stampa, setStampa] = useState<'no' | 'in corso' | 'errore'>('no')
+
+  useEffect(() => {
+    if (!ammesso) { setCaricamento(false); return }
+    let vivo = true
+    setCaricamento(true); setErrore(null)
+    Promise.all([
+      supabase.rpc('cruscotto_direzione', { p_anno: year }),
+      supabase.rpc('relazione_soci', { p_anno: year }),
+    ]).then(([a, b]) => {
+      if (!vivo) return
+      const err = a.error || b.error
+      if (err) { setErrore(err.message); setRel(null) }
+      else if (a.data && b.data) setRel(costruisciRelazione(costruisciCruscotto(a.data as unknown as DatiCruscottoRaw), b.data as unknown as DatiRelazioneRaw))
+      setCaricamento(false)
+    })
+    return () => { vivo = false }
+  }, [year, ammesso])
+
+  const frasi = useMemo(() => (rel ? frasiAssemblea(rel) : []), [rel])
+
+  const titolo = 'Relazione ai soci'
+  if (!ammesso) return (
+    <div className="p-6"><PageHeader title={titolo} subtitle="I numeri della crescita per l'assemblea" />
+      <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800">Questa pagina è riservata al Super Advisor e all'amministratore (profilo CEO).</div></div>
+  )
+  if (caricamento && !rel) return <div className="flex items-center gap-2 p-8 text-sm text-slate-500"><Loader2 className="animate-spin" size={16} /> Preparo la relazione…</div>
+  if (errore) return (
+    <div className="p-6"><PageHeader title={titolo} subtitle="I numeri della crescita per l'assemblea" />
+      <div className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">Non riesco a leggere i dati della relazione: {errore}</div></div>
+  )
+  if (!rel) return null
+  const r = rel
+  if (!r.meseUltimo) return (
+    <div className="p-6"><PageHeader title={titolo} subtitle={`Anno ${r.anno}`} />
+      <div className="rounded-xl border border-slate-200 bg-white p-4 text-sm text-slate-600">Nel {r.anno} non ci sono ancora ricavi caricati: scegli un altro anno dal selettore in alto.</div></div>
+  )
+
+  const pR = periodoRicavi(r), pM = periodoModa(r)
+  const copia = async () => {
+    try { await navigator.clipboard.writeText(frasi.map(f => '• ' + f).join('\n')); setCopiato(true); setTimeout(() => setCopiato(false), 2000) } catch { /* appunti non disponibili */ }
+  }
+  const scaricaPdf = async () => {
+    setStampa('in corso')
+    try {
+      const { creaPdfRelazione, nomeFileRelazione } = await import('../lib/stampaRelazioneSoci')
+      const tenant = getCurrentTenant()
+      const doc = await creaPdfRelazione(r, frasi, { marchio: tenant.alias === 'newzago' ? 'newzago' : 'testo', azienda: tenant.displayName })
+      doc.save(nomeFileRelazione(tenant.displayName, r.anno))
+      setStampa('no')
+    } catch (e) { console.error('[relazione-soci] PDF non creato:', e); setStampa('errore') }
+  }
+  const aperti = r.negozi.filter(n => !n.chiuso)
+  const top = (f: (n: NegozioRelazione) => number | null, filtro: (n: NegozioRelazione) => boolean = () => true) =>
+    aperti.filter(filtro).map(n => ({ nome: n.nome, v: f(n) })).filter((x): x is { nome: string; v: number } => x.v != null && Number.isFinite(x.v) && x.v !== 0).sort((a, b) => b.v - a.v).slice(0, 5)
+  const totRegioni = somma(r.regioni.map(x => x.ricavi.ora))
+  const s = r.stima, bp = r.bilancioPrima, bo = r.bilancioOra
+  const pn = s?.prima ?? null
+  const resa = s ? risultatoStessaResa(pn, s.ricavi) : null
+  const pareggio = s ? puntoPareggio(s) : null
+  const mesiRecord = r.mesi.ricavi.map((v, i) => ({ v, i })).filter(x => x.v > 0 && x.v > Math.max(...r.mesi.ricavi0)).map(x => MESI_LUNGHI[x.i])
+
+  return (
+    <div className="space-y-6 p-4 md:p-6">
+      <PageHeader title={titolo} subtitle={`Anno ${r.anno} contro ${r.anno - 1}. Ricavi ${pR}, dati MODA ${pM}. Riservata a Super Advisor e amministratore.`}
+        actions={<button onClick={scaricaPdf} disabled={stampa === 'in corso'} className="flex items-center gap-1.5 rounded-lg bg-blue-600 px-3 py-2 text-sm font-medium text-white hover:bg-blue-700 disabled:opacity-60">
+          {stampa === 'in corso' ? <Loader2 size={16} className="animate-spin" /> : <FileDown size={16} />} PDF per l'assemblea</button>} />
+      {stampa === 'errore' && <div className="rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-700">Il PDF non si è creato. Riprova; se succede ancora, scrivilo nella segnalazione.</div>}
+
+      {r.mesiSenzaRicavi.length > 0 && (
+        <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800">
+          Mancano i ricavi di {r.mesiSenzaRicavi.map(x => `${x.nome} (${x.mesi.map(m => MESI_LUNGHI[m - 1]).join(', ')})`).join('; ')}. Quei mesi escono dal confronto da tutti e due gli anni, così non sembrano un calo; nella chiusura stimata valgono come l'anno prima. Quando arrivano gli incassi, la pagina si aggiorna da sola.
+        </div>
+      )}
+
+      {/* Copertina */}
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-3 xl:grid-cols-6">
+        <Numero titolo="Ricavi" valore={euro(r.ricavi.ora)} prima={euro(r.ricavi.prima)} c={r.ricavi} nota={`${pR}, senza IVA`} />
+        <Numero titolo="Negozi" valore={String(r.negoziAperti.ora)} prima={String(r.negoziAperti.prima)} c={r.negoziAperti} nota="con ricavi nel periodo" />
+        <Numero titolo="Regioni" valore={String(r.regioniNote.filter(x => x.ricavi.ora > 0).length)} prima={String(r.regioniNote.filter(x => x.ricavi.prima > 0).length)} c={{ ora: r.regioniNote.filter(x => x.ricavi.ora > 0).length, prima: r.regioniNote.filter(x => x.ricavi.prima > 0).length }} />
+        <Numero titolo="Capi venduti" valore={nf0.format(r.pezzi.ora)} prima={nf0.format(r.pezzi.prima)} c={r.pezzi} nota={`${pM}, MODA`} />
+        <Numero titolo="Persone entrate" valore={nf0.format(r.ingressi.ora)} prima={nf0.format(r.ingressi.prima)} c={r.ingressi} nota={`${nf0.format(r.scontrini.ora)} hanno comprato`} />
+        <Numero titolo="Persone che lavorano con noi" valore={String(r.persone.ora)} prima={String(r.persone.prima)} c={r.persone} nota={`al ${dataIt(r.riferimento)}, contro fine ${r.anno - 1}`} />
+      </div>
+
+      {/* Frasi */}
+      <Scheda titolo="Frasi per l'assemblea" sotto="Scritte dai numeri di questa pagina. Raccontano solo i confronti in cui l'azienda migliora: gli altri numeri restano nelle tabelle."
+        destra={frasi.length > 0 && <button onClick={copia} className="flex items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50">{copiato ? <><Check size={14} /> Copiate</> : <><Copy size={14} /> Copia le frasi</>}</button>}>
+        {frasi.length === 0 ? <div className="text-sm text-slate-500">Nessun confronto in miglioramento da raccontare per questo periodo.</div> : (
+          <ul className="list-disc space-y-1.5 pl-5 text-sm text-slate-800">{frasi.map(f => <li key={f}>{f}</li>)}</ul>
+        )}
+      </Scheda>
+
+      {/* Crescita */}
+      <Scheda titolo="Come cresciamo" sotto={`Indici sugli stessi mesi nei due anni (${pM}). Ricavi senza IVA.`}>
+        <div className="overflow-x-auto">
+          <table className="w-full text-sm">
+            <thead><tr className="border-b border-slate-200 text-left text-xs text-slate-500"><th className="py-2">Indice</th><th className="text-right">{r.anno}</th><th className="text-right">{r.anno - 1}</th><th className="text-right">Variazione</th></tr></thead>
+            <tbody className="divide-y divide-slate-100">
+              <tr><td className="py-2">Crescita a parità di negozi e di mesi</td><td className="text-right">{r.parita == null ? '—' : (r.parita > 0 ? '+' : '') + nf1.format(r.parita) + '%'}</td><td className="text-right">—</td><td className="text-right text-xs text-slate-500">solo i mesi pieni aperti nei due anni</td></tr>
+              <tr><td className="py-2">Ricavi dei negozi nuovi{r.negoziNuovi.length ? ` (${r.negoziNuovi.join(', ')})` : ''}</td><td className="text-right">{euro(r.ricaviNuovi)}</td><td className="text-right">—</td><td className="text-right text-xs text-slate-500">{r.ricavi.ora > 0 ? `${nf1.format(r.ricaviNuovi / r.ricavi.ora * 100)}% dei ricavi` : ''}</td></tr>
+              <tr><td className="py-2">Su 100 persone che entrano, quante comprano</td><td className="text-right">{r.conversione ? nf1.format(r.conversione.ora) : '—'}</td><td className="text-right">{r.conversione ? nf1.format(r.conversione.prima) : '—'}</td><td className="text-right"><Var c={r.conversione} punti /></td></tr>
+              <tr><td className="py-2">Scontrino medio</td><td className="text-right">{r.scontrinoMedio ? '€ ' + nf2.format(r.scontrinoMedio.ora) : '—'}</td><td className="text-right">{r.scontrinoMedio ? '€ ' + nf2.format(r.scontrinoMedio.prima) : '—'}</td><td className="text-right"><Var c={r.scontrinoMedio} /></td></tr>
+              <tr><td className="py-2">Capi per scontrino</td><td className="text-right">{r.pezziScontrino ? nf2.format(r.pezziScontrino.ora) : '—'}</td><td className="text-right">{r.pezziScontrino ? nf2.format(r.pezziScontrino.prima) : '—'}</td><td className="text-right"><Var c={r.pezziScontrino} /></td></tr>
+              <tr><td className="py-2">Prezzo medio al capo</td><td className="text-right">{r.prezzoPezzo ? '€ ' + nf2.format(r.prezzoPezzo.ora) : '—'}</td><td className="text-right">{r.prezzoPezzo ? '€ ' + nf2.format(r.prezzoPezzo.prima) : '—'}</td><td className="text-right"><Var c={r.prezzoPezzo} /></td></tr>
+              <tr><td className="py-2">Ricavi per persona che lavora con noi</td><td className="text-right">{r.persone.ora ? euro(r.ricavi.ora / r.persone.ora) : '—'}</td><td className="text-right">{r.persone.prima ? euro(r.ricavi.prima / r.persone.prima) : '—'}</td><td className="text-right"><Var c={r.persone.ora && r.persone.prima ? { ora: r.ricavi.ora / r.persone.ora, prima: r.ricavi.prima / r.persone.prima } : null} /></td></tr>
+            </tbody>
+          </table>
+        </div>
+      </Scheda>
+
+      {/* Dove siamo */}
+      <Scheda titolo="Dove siamo" sotto={`Per regione: negozi, persone che lavorano con noi, ricavi (${pR}), capi venduti, persone entrate e clienti che hanno comprato (${pM}). La regione si ricava dalla provincia del negozio.`}>
+        <div className="space-y-2">
+          {r.regioni.map(x => (
+            <div key={x.regione} className="text-xs">
+              <div className="flex justify-between"><span className="font-medium text-slate-800">{x.regione}</span><span className="text-slate-500">{totRegioni > 0 ? nf1.format(x.ricavi.ora / totRegioni * 100) + '% dei ricavi' : ''}</span></div>
+              <div className="mt-0.5 h-2 rounded bg-slate-100"><div className="h-2 rounded" style={{ width: `${totRegioni > 0 ? Math.max(1, x.ricavi.ora / totRegioni * 100) : 0}%`, background: COLORI.anno }} /></div>
+            </div>
+          ))}
+        </div>
+        <div className="mt-4 overflow-x-auto">
+          <table className="w-full text-sm">
+            <thead><tr className="border-b border-slate-200 text-left text-xs text-slate-500"><th className="py-2">Regione</th><th>Negozi</th><th className="text-right">Persone</th><th className="text-right">Ricavi</th><th className="text-right">Var.</th><th className="text-right">Capi</th><th className="text-right">Var.</th><th className="text-right">Entrate</th><th className="text-right">Hanno comprato</th></tr></thead>
+            <tbody className="divide-y divide-slate-100">
+              {r.regioni.map(x => (
+                <tr key={x.regione}>
+                  <td className="py-2 font-medium">{x.regione}</td>
+                  <td className="text-xs text-slate-600">{x.negozi.join(', ') || '—'}{x.negoziPrima !== x.negozi.length ? <span className="text-slate-400"> (erano {x.negoziPrima})</span> : null}</td>
+                  <td className="text-right">{x.persone.ora}</td>
+                  <td className="text-right">{euro(x.ricavi.ora)}</td><td className="text-right text-xs"><Var c={x.ricavi} /></td>
+                  <td className="text-right">{nf0.format(x.pezzi.ora)}</td><td className="text-right text-xs"><Var c={x.pezzi} /></td>
+                  <td className="text-right">{nf0.format(x.ingressi.ora)}</td><td className="text-right">{nf0.format(x.scontrini.ora)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </Scheda>
+
+      {/* Risultato */}
+      <Scheda titolo={bo ? `Il risultato: bilancio ${r.anno} e ${r.anno - 1}` : `Il risultato dai numeri: ${r.anno - 1} e stima ${r.anno}`}
+        sotto={bo ? 'Tutti e due gli anni dal bilancio caricato in Conto Economico.' : `Tutti e due gli anni con lo stesso metro: la merce al costo dei report MODA, senza la sistemazione di magazzino del bilancio. Il ${r.anno} è una STIMA, spiegata sotto la tabella.`}>
+        {bo && bp && (
+          <table className="w-full text-sm"><tbody className="divide-y divide-slate-100">
+            <tr><td className="py-2">Ricavi</td><td className="text-right">{euro(bo.ricavi_vendite || 0)}</td><td className="text-right text-slate-500">{euro(bp.ricavi_vendite || 0)}</td></tr>
+            <tr><td className="py-2 font-semibold">Utile o perdita</td><td className="text-right font-semibold">{euroSegno(bo.utile_netto || 0)}</td><td className="text-right text-slate-500">{euroSegno(bp.utile_netto || 0)}</td></tr>
+          </tbody></table>
+        )}
+        {!bo && !s && <div className="text-sm text-slate-500">Per la stima del {r.anno} servono le paghe e il report MODA con gli importi dell'anno.</div>}
+        {!bo && r.adOggi && (
+          <div className="mb-4 rounded-xl border border-slate-200 p-4 text-sm">
+            <div className="mb-2 text-xs font-medium uppercase text-slate-500">Ad oggi: gennaio-{MESI_LUNGHI[r.adOggi.mese - 1]} {r.anno}, come in Dashboard</div>
+            <table className="w-full"><tbody className="divide-y divide-slate-100">
+              <tr><td className="py-1">Ricavi dei negozi con i dati MODA</td><td className="text-right">{euro(r.adOggi.ricavi)}</td></tr>
+              <tr><td className="py-1">Merce venduta al costo MODA</td><td className="text-right">{euroSegno(-r.adOggi.merce)}</td></tr>
+              <tr><td className="py-1">Personale (dipendenti e amministratori)</td><td className="text-right">{euroSegno(-r.adOggi.personale)}</td></tr>
+              <tr><td className="py-1">Affitti, di competenza</td><td className="text-right">{euroSegno(-r.adOggi.affitto)}</td></tr>
+              <tr><td className="py-1">Spese</td><td className="text-right">{euroSegno(-r.adOggi.spese)}</td></tr>
+              <tr className="font-semibold"><td className="py-1">Risultato prima di allestimenti, ammortamenti e imposte</td><td className="text-right">{euroSegno(r.adOggi.risultato)}</td></tr>
+              <tr><td className="py-1">Allestimenti e lavori dei negozi, una tantum</td><td className="text-right">{euroSegno(-r.adOggi.allestimenti)}</td></tr>
+              <tr className="font-semibold"><td className="py-1">Risultato con gli allestimenti pagati tutti quest'anno</td><td className="text-right">{euroSegno(r.adOggi.risultato - r.adOggi.allestimenti)}</td></tr>
+            </tbody></table>
+          </div>
+        )}
+        {!bo && s && (
+          <>
+            <div className="mb-4 grid gap-3 md:grid-cols-3">
+              {pn ? <div className="rounded-xl border border-slate-200 p-4"><div className="text-xs uppercase text-slate-500">{r.anno - 1} dai numeri</div><div className="mt-1 text-xl font-bold">{euroSegno(pn.risultato)}</div><div className="text-xs text-slate-500">su {euro(pn.ricavi)} di ricavi ({nf1.format(pn.risultato / pn.ricavi * 100)}%)</div></div>
+                : <div className="rounded-xl border border-slate-200 p-4 text-xs text-slate-500">Per il {r.anno - 1} servono il bilancio e il report MODA con gli importi.</div>}
+              <div className="rounded-xl border border-blue-200 bg-blue-50 p-4"><div className="text-xs uppercase text-blue-700">Stima {r.anno}</div><div className="mt-1 text-xl font-bold text-slate-900">{euroSegno(s.risultato)}</div><div className="text-xs text-slate-600">su {euro(s.ricavi)} di ricavi stimati ({nf1.format(s.risultato / (s.ricavi || 1) * 100)}%)</div></div>
+              {resa && <div className="rounded-xl border border-slate-200 p-4"><div className="text-xs uppercase text-slate-500">Con la resa del {r.anno - 1}</div><div className="mt-1 text-xl font-bold">{euroSegno(resa.atteso)}</div><div className="text-xs text-slate-500">i ricavi stimati con il {nf1.format(resa.pct)}% dell'anno prima; differenza della stima {euroSegno(s.risultato - resa.atteso)}</div></div>}
+            </div>
+            <div className="overflow-x-auto">
+              <table className="w-full text-sm">
+                <thead><tr className="border-b border-slate-200 text-left text-xs text-slate-500"><th className="py-2">Voce</th><th className="text-right">Registrato gen-{MESI_LUNGHI[s.meseConto - 1].slice(0, 3)}</th><th className="text-right">Mesi che mancano</th><th className="text-right">Stima {r.anno}</th></tr></thead>
+                <tbody className="divide-y divide-slate-100">
+                  <tr><td className="py-2">Ricavi (chiusura stimata come in Dashboard)</td><td /><td /><td className="text-right font-medium">{euro(s.ricavi)}</td></tr>
+                  <tr><td className="py-2">Merce venduta al costo MODA ({nf1.format(s.mercePct * 100)}% dei ricavi)</td><td /><td /><td className="text-right">{euroSegno(-s.merce)}</td></tr>
+                  {s.voci.map(v => <tr key={v.nome}><td className="py-2">{v.nome}</td><td className="text-right text-slate-600">{euro(v.certo)}</td><td className="text-right text-slate-600">{euro(v.resto)}</td><td className="text-right">{euroSegno(-v.totale)}</td></tr>)}
+                  <tr><td className="py-2">Ammortamenti</td><td /><td /><td className="text-right">{euroSegno(-s.ammortamenti)}</td></tr>
+                  <tr><td className="py-2">Imposte</td><td /><td /><td className="text-right">{euroSegno(-s.imposte)}</td></tr>
+                  <tr className="border-t-2 border-slate-300"><td className="py-2 font-semibold">Risultato stimato</td><td /><td /><td className="text-right font-semibold">{euroSegno(s.risultato)}</td></tr>
+                  {pareggio != null && <tr><td className="py-2 text-slate-500">Punto di pareggio (ricavi che coprono tutti i costi)</td><td /><td /><td className="text-right text-slate-500">{euro(pareggio)}</td></tr>}
+                </tbody>
+              </table>
+            </div>
+            <div className="mt-3 space-y-1 text-xs text-slate-500">
+              <p>Come si costruisce la stima. Ricavi: incassato più il mese in corso in proiezione più i mesi che mancano a budget (senza budget, l'anno prima con la crescita a parità). Merce: ricavi stimati per il costo della merce sul venduto dei report MODA ({nf1.format(s.mercePct * 100)}%), senza correzioni prese dal bilancio.</p>
+              <p>Costi: quelli registrati fino a {MESI_LUNGHI[s.meseConto - 1]} (l'ultimo mese con le paghe); i mesi che mancano valgono la media degli ultimi tre mesi registrati. Gli interessi sono fra le spese bancarie e finanziarie delle fatture. Gli allestimenti e i lavori dei negozi contano tutti nell'anno ({euro(s.allestimenti)}, quelli registrati); ammortamenti dei beni già in uso e imposte come il {r.anno - 1}.</p>
+              {pn && <p>Il {r.anno - 1} dai numeri è il bilancio con la merce al costo MODA ({nf1.format(pn.mercePct * 100)}% dei ricavi, {euro(pn.merce)}) al posto di acquisti e variazione delle rimanenze ({euro(pn.merceBilancio)}). Il bilancio depositato chiude con {euroSegno(pn.bilancio)}: la differenza è la valutazione del magazzino di fine anno.</p>}
+            </div>
+          </>
+        )}
+      </Scheda>
+
+      {/* Classifiche */}
+      <div>
+        <h2 className="mb-2 text-base font-semibold text-slate-900">Classifiche dei negozi</h2>
+        <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+          <Classifica titolo={`Capi venduti (${pM})`} righe={top(n => n.pezzi.ora)} formato={v => nf0.format(v)} />
+          <Classifica titolo={`Ricavi (${pR})`} righe={top(n => n.ricavi.ora)} formato={euro} />
+          <Classifica titolo="Crescita a parità di mesi" righe={top(n => n.crescitaParita)} formato={v => (v > 0 ? '+' : '') + nf1.format(v) + '%'} />
+          <Classifica titolo="Su 100 persone entrate, quante comprano" righe={top(n => (n.ingressi.ora > 0 ? n.scontrini.ora / n.ingressi.ora * 100 : null))} formato={v => nf1.format(v)} />
+          <Classifica titolo="Ricavi per persona che lavora nel negozio" righe={top(n => (n.persone.ora > 0 ? n.ricavi.ora / n.persone.ora : null))} formato={euro} />
+          <Classifica titolo={`Chiusura stimata ${r.anno}`} righe={top(n => n.stima)} formato={euro} />
+        </div>
+      </div>
+
+      {/* Mese per mese */}
+      <Scheda titolo="Mese per mese" sotto={mesiRecord.length ? `Mesi sopra il miglior mese del ${r.anno - 1}: ${mesiRecord.join(', ')}.` : `Ricavi di ogni mese contro lo stesso mese del ${r.anno - 1}.`}
+        destra={<Legenda voci={[{ nome: String(r.anno), colore: COLORI.anno }, { nome: String(r.anno - 1), colore: COLORI.prima }]} />}>
+        <ColonneMensili ora={r.mesi.ricavi} prima={r.mesi.ricavi0} budget={Array(12).fill(null)} meseParziale={r.meseParziale ? r.meseUltimo - 1 : null} ultimoMese={r.meseUltimo} etichettaParziale={`fino al ${r.giornoUltimo}`} />
+        <div className="mt-3 overflow-x-auto">
+          <table className="w-full text-xs">
+            <thead><tr className="text-slate-500"><th className="py-1 text-left">Capi venduti</th>{MESI_LUNGHI.map(m => <th key={m} className="text-right">{m.slice(0, 3)}</th>)}</tr></thead>
+            <tbody>
+              <tr><td className="py-1">{r.anno}</td>{r.mesi.pezzi.map((v, i) => <td key={i} className="text-right">{v ? nf0.format(v) : '—'}</td>)}</tr>
+              <tr className="text-slate-500"><td className="py-1">{r.anno - 1}</td>{r.mesi.pezzi0.map((v, i) => <td key={i} className="text-right">{v ? nf0.format(v) : '—'}</td>)}</tr>
+            </tbody>
+          </table>
+        </div>
+      </Scheda>
+    </div>
+  )
+}

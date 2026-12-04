@@ -16,6 +16,7 @@ import ResetPassword from './pages/ResetPassword'
 // (Dashboard inclusa: importata eager trascinava recharts nel bundle
 // iniziale, pagato anche sulla pagina Login su rete mobile)
 const Dashboard = lazy(() => import('./pages/Dashboard'))
+const RelazioneSoci = lazy(() => import('./pages/RelazioneSoci'))
 const Scadenzario = lazy(() => import('./pages/ScadenzarioSmart'))
 const Banche = lazy(() => import('./pages/TesoreriaManuale'))
 const Outlet = lazy(() => import('./pages/Outlet'))
@@ -188,6 +189,7 @@ function AppRoutes() {
         <Route path="/onboarding" element={<ProtectedRoute><Onboarding /></ProtectedRoute>} />
         <Route element={<ProtectedRoute><OnboardingGate><CashOperatorGate><Layout /></CashOperatorGate></OnboardingGate></ProtectedRoute>}>
           <Route index element={<Dashboard />} />
+          <Route path="relazione-soci" element={<RelazioneSoci />} />
           <Route path="chiusura-cassa" element={<ChiusuraCassa />} />
           <Route path="turni-negozio" element={<TurniNegozio />} />
           <Route path="responsabile" element={<Responsabile />} />

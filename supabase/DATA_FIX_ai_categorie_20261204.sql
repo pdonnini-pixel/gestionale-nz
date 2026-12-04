@@ -1,0 +1,29 @@
+-- DATA FIX 04/12/2026 (solo NZ): ricalcolo delle proposte della pagina AI Categorie
+-- con le regole nuove di supabase/functions/ai-categorize/regole.ts.
+-- Su Zago non c'era nessuna proposta: niente da applicare.
+--
+-- Cosa è stato fatto su NZ (xfvfxsvqpnpvibgeqpqp), già eseguito:
+--   1. copia di sicurezza: public._bkp_cash_movement_ai_20261204
+--      (tutte le colonne di cash_movement_ai, 2.028 righe, RLS attiva, nessun GRANT);
+--   2. UPDATE sulla vista cash_movements delle sole colonne ai_category_id,
+--      ai_confidence, ai_method, ai_categorized_at, solo dove cost_category_id IS NULL
+--      e solo dove il valore cambiava; proposte vecchie che non reggono azzerate;
+--   3. tolta la tabella di lavoro usata per il calcolo.
+--
+-- Esito verificato subito dopo:
+--   categorie confermate          916 prima, 916 dopo, 0 cambiate rispetto alla copia
+--   uscite con proposta           657 prima, 932 dopo (545 dalla fattura collegata)
+--   proposte dall'85% in su       529 (tutte da fattura o regola confermata più volte)
+--   proposte su incassi           0
+--
+-- Ripristino delle proposte di prima (non tocca le categorie confermate):
+-- UPDATE cash_movements c
+--    SET ai_category_id = b.ai_category_id, ai_confidence = b.ai_confidence,
+--        ai_method = b.ai_method, ai_categorized_at = b.ai_categorized_at
+--   FROM public._bkp_cash_movement_ai_20261204 b
+--  WHERE b.bank_transaction_id = c.bank_transaction_id
+--    AND c.cost_category_id IS NULL;
+-- (le uscite che prima non avevano una riga in cash_movement_ai si azzerano a parte:
+--  UPDATE cash_movements SET ai_category_id=NULL, ai_confidence=NULL, ai_method=NULL,
+--  ai_categorized_at=NULL WHERE cost_category_id IS NULL AND bank_transaction_id NOT IN
+--  (SELECT bank_transaction_id FROM public._bkp_cash_movement_ai_20261204);)

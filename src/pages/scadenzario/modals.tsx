@@ -1,6 +1,7 @@
 // Modali dello Scadenzario: modifica scadenza, nuova scadenza (fattura/rate),
 // nuovo fornitore. Estratti da ScadenzarioSmart.tsx (spezzatura ondata 9)
 // senza cambi funzionali: componenti autosufficienti, comunicano solo via props.
+import ZonaTrascina from '../../components/ui/ZonaTrascina'
 import { useState, useEffect, useRef } from 'react';
 import { Search, Plus, RefreshCw, Trash2, FileUp, Loader2, Sparkles, CheckCircle2, AlertCircle } from 'lucide-react';
 import { extractScadenzaFromPdf, ScadenzaExtractError, type ExtractedScadenza } from '../../lib/scadenzaPdfExtract';
@@ -306,13 +307,14 @@ export const InvoiceModal = ({ suppliers, costCenters, paymentGroups, paymentMet
           className="hidden"
           onChange={e => handlePdfFile(e.target.files?.[0])}
         />
+        <ZonaTrascina accept="application/pdf,.pdf" disabled={pdfLoading} testo="Rilascia qui il PDF" onFiles={(fs) => handlePdfFile(fs[0])}>
         <div className="flex items-start gap-3">
           <div className="mt-0.5 shrink-0 w-8 h-8 rounded-lg bg-indigo-100 flex items-center justify-center">
             {pdfLoading ? <Loader2 size={16} className="text-indigo-600 animate-spin" /> : <Sparkles size={16} className="text-indigo-600" />}
           </div>
           <div className="flex-1 min-w-0">
             <p className="text-sm font-semibold text-indigo-800">Compila da PDF</p>
-            <p className="text-[11px] text-indigo-600/80 mb-2">Carica un documento (proforma, notula, fattura…) e i dati vengono letti in automatico. Controlla sempre prima di salvare.</p>
+            <p className="text-[11px] text-indigo-600/80 mb-2">Carica o trascina qui un documento (proforma, notula, fattura…) e i dati vengono letti in automatico. Controlla sempre prima di salvare.</p>
             <button type="button" disabled={pdfLoading}
               onClick={() => fileInputRef.current?.click()}
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-indigo-600 text-white text-xs font-medium hover:bg-indigo-700 disabled:opacity-60 disabled:cursor-not-allowed">
@@ -320,6 +322,7 @@ export const InvoiceModal = ({ suppliers, costCenters, paymentGroups, paymentMet
             </button>
           </div>
         </div>
+        </ZonaTrascina>
         {pdfError && (
           <div className="mt-2 flex items-start gap-1.5 text-[11px] text-red-600">
             <AlertCircle size={13} className="shrink-0 mt-px" /> <span>{pdfError}</span>

@@ -1,4 +1,5 @@
 import { eIndirizzoScheda, indirizzoScheda, posizioneDa, posizioneDaVecchio, type SottoFerie, type SottoOrganico, type SottoPresenze } from '../lib/indirizziDipendenti';
+import ZonaTrascina from '../components/ui/ZonaTrascina';
 import React, { useState, useEffect, useMemo, useCallback, useRef, lazy, Suspense } from 'react';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { BASE_TURNI, eIndirizzoTurni } from '../lib/indirizziTurni';
@@ -925,10 +926,15 @@ export default function Dipendenti() {
   // Allocazioni
   // Cedolino upload/view
   const triggerCedolino = (empId: string) => { cedolinoEmpRef.current = empId; cedolinoRef.current?.click(); };
-  const onCedolinoSelected = async (e: React.ChangeEvent<HTMLInputElement>) => {
+  const onCedolinoSelected = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     const empId = cedolinoEmpRef.current;
-    if (!file || !empId || !COMPANY_ID) return;
+    if (file && empId) void caricaCedolino(file, empId);
+    else if (cedolinoRef.current) cedolinoRef.current.value = '';
+  };
+  // Il cedolino arriva dal pulsante «carica» oppure trascinato sulla riga del dipendente
+  const caricaCedolino = async (file: File, empId: string) => {
+    if (!COMPANY_ID) return;
     try {
       setUploadingEmployee(empId);
       const ext = file.name.split('.').pop();
@@ -1116,6 +1122,7 @@ export default function Dipendenti() {
               onEditCost={(c) => { setEditingCost(c); setCostFormEmp(c.employee_id); setShowCostForm(true); }}
               onDeleteCost={handleDeleteCost}
               onCedolino={triggerCedolino}
+              onCedolinoFile={(f, id) => { void caricaCedolino(f, id); }}
               onViewDoc={handleViewDoc}
               uploadingEmployee={uploadingEmployee}
               ultimoMese={lastGranited && !(lastGranited.year === selectedYear && lastGranited.month === selectedMonth) ? periodLabel(lastGranited) : null}
@@ -1610,6 +1617,7 @@ function CostiTab(props: {
   onEditCost: (c: EmployeeCost) => void;
   onDeleteCost: (id: string) => void;
   onCedolino: (id: string) => void;
+  onCedolinoFile: (file: File, id: string) => void;
   onViewDoc: (d: EmployeeDocument) => void;
   uploadingEmployee: string | null;
   importPanel: React.ReactNode;
@@ -1618,7 +1626,7 @@ function CostiTab(props: {
   onVaiUltimo?: () => void;
 }) {
   const labels = useCompanyLabels();
-  const { contiMese, totalNettoMese, monthLabel, mm, year, employees, allocByEmp, outlets, isPaid, nettoCell, cedoliniDelMese, admins, lordoAmministratori, costForMonth, docsForEmp, onAddCost, onEditCost, onDeleteCost, onCedolino, onViewDoc, uploadingEmployee, importPanel, ultimoMese, onVaiUltimo } = props;
+  const { contiMese, totalNettoMese, monthLabel, mm, year, employees, allocByEmp, outlets, isPaid, nettoCell, cedoliniDelMese, admins, lordoAmministratori, costForMonth, docsForEmp, onAddCost, onEditCost, onDeleteCost, onCedolino, onCedolinoFile, onViewDoc, uploadingEmployee, importPanel, ultimoMese, onVaiUltimo } = props;
   // NO-ZERO: solo chi ha il cedolino del mese; raggruppato in accordion per outlet (admin a parte).
   const paid = employees.filter((e) => isPaid(e.id));
   const cedGroups: Record<string, Employee[]> = {};
@@ -1706,7 +1714,7 @@ function CostiTab(props: {
                                 {docs.length > 0 ? (
                                   <button onClick={() => onViewDoc(docs[0])} className="px-2.5 py-1 rounded-lg border border-slate-300 text-xs text-blue-600 hover:bg-blue-50 inline-flex items-center gap-1"><Eye size={13} /> Vedi</button>
                                 ) : (
-                                  <button onClick={() => onCedolino(e.id)} disabled={uploadingEmployee === e.id} className="px-2.5 py-1 rounded-lg border border-slate-300 text-xs text-slate-600 hover:bg-slate-50 inline-flex items-center gap-1"><Upload size={13} /> carica</button>
+                                  <ZonaTrascina accept=".pdf" className="inline-block" disabled={uploadingEmployee === e.id} onFiles={(fs) => onCedolinoFile(fs[0], e.id)}><button onClick={() => onCedolino(e.id)} disabled={uploadingEmployee === e.id} className="px-2.5 py-1 rounded-lg border border-slate-300 text-xs text-slate-600 hover:bg-slate-50 inline-flex items-center gap-1"><Upload size={13} /> carica</button></ZonaTrascina>
                                 )}
                               </td>
                               <td className="px-4 py-2.5 text-center">
@@ -1861,10 +1869,12 @@ function ElencoStudioModal({ employees, outlets, companyId, userId, onClose, onD
       <p className="text-sm text-slate-600 mb-3">
         Carica l'elenco dipendenti che lo studio paghe manda ogni mese (Excel). Il gestionale lo confronta con l'anagrafica e mostra cosa cambia; niente viene scritto finché non premi «Applica». Il dato dello studio vale come corretto e sostituisce quello in anagrafica; ogni scheda toccata riceve una nota datata.
       </p>
+      <ZonaTrascina accept=".xlsx,.xls" className="inline-block" onFiles={(fs) => leggi(fs[0])}>
       <label className="inline-flex items-center gap-2 px-3 py-2 rounded-lg border border-slate-300 text-sm cursor-pointer hover:bg-slate-50">
-        <FileUp size={15} /> {file ? file.name : 'Scegli il file dell\'elenco'}
+        <FileUp size={15} /> {file ? file.name : 'Scegli o trascina qui il file dell\'elenco'}
         <input type="file" accept=".xlsx,.xls" className="hidden" onChange={(e) => { const f = e.target.files?.[0]; if (f) leggi(f); }} />
       </label>
+      </ZonaTrascina>
       {file && (
         <label className="ml-3 text-sm text-slate-600">Elenco al <input type="date" value={dataElenco} onChange={(e) => setDataElenco(e.target.value)} className="ml-1 px-2 py-1 rounded border border-slate-300 text-sm" /></label>
       )}
