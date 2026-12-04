@@ -7,7 +7,8 @@
 import { useEffect, useMemo, useState } from 'react'
 import { AlertTriangle, Check, Loader2, Send, Undo2, X } from 'lucide-react'
 import { useToast } from './Toast'
-import { avvisiDelGiro, conModifiche, giornoInParole, type ContestoGiro } from '../lib/giroTurni'
+import { avvisiDelGiro, conModifiche, giornoInParole, type AvvisoGiro, type ContestoGiro, type TurnoGiro } from '../lib/giroTurni'
+import ListaAvvisiGiro, { LegendaAvvisi } from './ListaAvvisiGiro'
 import {
   avvisaPerMail, decidiGiro, inviaGiro, pinDellaGuida, ritiraGiro, type Giro, type ModificaGiro, type PinGuida,
 } from '../lib/giroTurniDb'
@@ -25,6 +26,8 @@ export default function GiroReferente(props: {
   /** chi e' nell'elenco HR, puo' scrivere i turni e il mese e' aperto */
   puoAgire: boolean
   occupato: boolean
+  /** i turni del piano (non annullati): prima di mandarlo si controllano le ore della settimana */
+  turniPiano: TurnoGiro[]
   /** il contesto del mese per gli avvisi della referente (null = non calcolato, l'errore lo mostra chi chiama) */
   contesto: () => Promise<ContestoGiro | null>
   /** dopo ogni passaggio: rileggere giro e turni */
@@ -40,6 +43,8 @@ export default function GiroReferente(props: {
   const [cassaProva, setCassaProva] = useState('')
   const [lavoro, setLavoro] = useState(false)
   const [decisioni, setDecisioni] = useState<Record<string, 'approvata' | 'rifiutata'>>({})
+  // Prima di mandare, le settimane in cui le ore non tornano con il contratto (Patrizio, 04/12/2026)
+  const [controllo, setControllo] = useState<{ ctx: ContestoGiro; avvisi: AvvisoGiro[] } | null>(null)
   const { giro } = props
   const aperto = giro && ['alla_referente', 'all_azienda', 'da_pubblicare'].includes(giro.stato)
 
@@ -69,10 +74,15 @@ export default function GiroReferente(props: {
     } finally { setLavoro(false) }
   }
 
-  const invia = () => esegui(async () => {
-    const ctx = await props.contesto()
-    if (!ctx) return
+  const invia = (giaControllato: ContestoGiro | null = null) => esegui(async () => {
     if (prova && !cassaProva) { toast({ type: 'error', message: 'Per la prova scegli l\'account di cassa con cui la fai.' }); return }
+    const ctx = giaControllato ?? await props.contesto()
+    if (!ctx) return
+    if (!giaControllato) {
+      const ore = avvisiDelGiro(ctx, props.turniPiano).filter((a) => a.regola === 'ore_contratto')
+      if (ore.length) { setControllo({ ctx, avvisi: ore }); return }
+    }
+    setControllo(null)
     const id = await inviaGiro(props.planId, ctx, nota.trim() || null, prova ? { cassa: cassaProva } : null)
     const mail = await avvisaPerMail(id, 'inviato')
     toast({ type: 'success', message: prova
@@ -162,13 +172,26 @@ export default function GiroReferente(props: {
             <div className="flex flex-wrap items-end gap-2">
               <textarea value={nota} onChange={(e) => setNota(e.target.value.slice(0, 1000))} rows={1} placeholder="Nota per la referente (facoltativa)"
                 className="flex-1 min-w-[14rem] rounded-lg border border-slate-300 px-2 py-1.5 text-sm" />
-              <button type="button" onClick={() => void invia()} disabled={fermo || !!(pin && !pin.referente && !pin.vice)}
+              <button type="button" onClick={() => void invia()} disabled={fermo || !!controllo || !!(pin && !pin.referente && !pin.vice)}
                 className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-emerald-700 text-white font-semibold disabled:opacity-50">
                 {lavoro ? <Loader2 size={14} className="animate-spin" /> : <Send size={14} />} {prova ? 'Manda la prova' : 'Manda al negozio'}
               </button>
             </div>
           )}
         </>
+      )}
+
+      {controllo && !aperto && (
+        <div role="alert" className="rounded-lg border border-red-300 bg-red-50 px-3 py-2 text-red-900 space-y-2">
+          <p className="font-semibold flex items-center gap-1.5"><AlertTriangle size={14} /> Prima di mandare: {controllo.avvisi.length === 1 ? 'una settimana non torna' : `${controllo.avvisi.length} settimane non tornano`} con le ore di contratto</p>
+          <p className="text-xs">Un contratto da 40 ore non chiude a 39 e mezza: le ore che mancano vanno in un turno, oppure diventano un permesso che proponi alla dipendente.</p>
+          <ListaAvvisiGiro avvisi={controllo.avvisi} className="text-xs" />
+          <div className="flex flex-wrap justify-end gap-2">
+            <button type="button" onClick={() => setControllo(null)} className="px-3 py-1.5 rounded-lg border border-slate-300 bg-white text-slate-700">Torno a sistemare</button>
+            <button type="button" onClick={() => void invia(controllo.ctx)} disabled={fermo}
+              className="px-3 py-1.5 rounded-lg bg-red-700 text-white font-semibold disabled:opacity-50">{prova ? 'Manda la prova lo stesso' : 'Manda lo stesso'}</button>
+          </div>
+        </div>
       )}
 
       {giro?.stato === 'alla_referente' && (
@@ -214,13 +237,23 @@ export default function GiroReferente(props: {
           {(giro.avvisi ?? []).length > 0 && (
             <details className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-amber-900">
               <summary className="cursor-pointer font-semibold inline-flex items-center gap-1.5"><AlertTriangle size={14} /> La referente ha inviato con {giro.avvisi.length} avvisi</summary>
-              <ul className="mt-1 list-disc pl-5 text-xs space-y-0.5">{giro.avvisi.map((a, i) => <li key={i}>{a.testo}</li>)}</ul>
+              <ListaAvvisiGiro avvisi={giro.avvisi} className="mt-1 text-xs" />
             </details>
           )}
           <details className="rounded-lg border border-slate-200 bg-white px-3 py-2" open={avvisiDopo.length > 0}>
             <summary className="cursor-pointer font-semibold text-slate-800">Come diventa il piano con le modifiche che approvi: {avvisiDopo.length ? `${avvisiDopo.length} avvisi` : 'nessun avviso'}</summary>
-            {avvisiDopo.length > 0 && <ul className="mt-1 list-disc pl-5 text-xs space-y-0.5 text-amber-900">{avvisiDopo.map((a, i) => <li key={i}>{a.testo}</li>)}</ul>}
+            {avvisiDopo.length > 0 && <><ListaAvvisiGiro avvisi={avvisiDopo} className="mt-1 text-xs" /><LegendaAvvisi /></>}
           </details>
+          {(() => {
+            const ore = avvisiDopo.filter((a) => a.regola === 'ore_contratto')
+            return ore.length > 0 && (
+              <div role="alert" className="rounded-lg border border-red-300 bg-red-50 px-3 py-2 text-red-900">
+                <p className="font-semibold flex items-center gap-1.5"><AlertTriangle size={14} /> Prima di rimandare: {ore.length === 1 ? 'una settimana non torna' : `${ore.length} settimane non tornano`} con le ore di contratto</p>
+                <p className="text-xs">Le ore che mancano vanno in un turno (rifiutando la modifica che le toglie), oppure diventano un permesso che proponi alla dipendente.</p>
+                <ListaAvvisiGiro avvisi={ore} className="mt-1 text-xs" />
+              </div>
+            )
+          })()}
           {props.puoAgire && (
             <div className="flex flex-wrap items-end gap-2">
               <textarea value={nota} onChange={(e) => setNota(e.target.value.slice(0, 1000))} rows={1} placeholder="Nota per la referente (facoltativa)"

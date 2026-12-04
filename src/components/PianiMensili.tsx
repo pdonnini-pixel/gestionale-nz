@@ -2177,7 +2177,8 @@ export default function PianiMensili({ companyId, outletId, nomeNegozio, dati, p
             </div>
           )}
           {puoScrivere && !pianoAperto.simulazione && (pianoAperto.stato === 'scelto' || (giroPiano && ['alla_referente', 'all_azienda', 'da_pubblicare'].includes(giroPiano.giro.stato))) && (
-            <GiroReferente outletId={outletId} planId={pianoAperto.id} giro={giroPiano?.giro ?? null} modifiche={giroPiano?.modifiche ?? []} pianoScelto={pianoAperto.stato === 'scelto'}
+            <GiroReferente outletId={outletId} planId={pianoAperto.id} giro={giroPiano?.giro ?? null}
+              turniPiano={turniPiano.map((t) => ({ employee_id: t.employee_id, data: t.data, inizio: t.inizio, fine: t.fine, pausa_minuti: t.pausa_minuti, stato: t.stato }))} modifiche={giroPiano?.modifiche ?? []} pianoScelto={pianoAperto.stato === 'scelto'}
               puoAgire={eHr && puoScrivere && !chiuso} occupato={!!lavoro}
               contesto={async () => {
                 try { return await contestoDelGiro(); }
