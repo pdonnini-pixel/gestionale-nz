@@ -13,24 +13,6 @@
 
 import { confrontoMese, contoNegozio, fino, mesePieno, paritaInsieme, parita, somma, stimaChiusura, type Cruscotto, type Negozio } from './cruscotto'
 
-/**
- * Chiusura stimata per la relazione. Come stimaChiusura della Dashboard, salvo il mese in corso:
- * nei primi giorni la proiezione sui giorni sbaglia molto (il 4/12/2026 i 3 giorni di dicembre
- * davano 174 mila euro per tutto il mese, contro 327 mila del dicembre 2025 con due negozi in meno).
- * Per i giorni che restano vale lo stesso mese dell'anno prima, con la crescita a parità del negozio,
- * in proporzione ai giorni; i negozi senza l'anno prima restano sulla proiezione dei giorni.
- */
-export function chiusuraStimata(n: Negozio, c: Cruscotto): number {
-  const base = stimaChiusura(n, c)
-  if (n.chiuso || !c.meseParziale || !(c.giornoUltimo > 0)) return base
-  const i = c.meseUltimo - 1
-  if (!(n.y0[i] > 0)) return base
-  const p = parita(n, mesePieno(c)), g = p ? 1 + p.pct / 100 : 1
-  const proiezione = n.y1[i] / c.giornoUltimo * c.giorniMese
-  const daAnnoPrima = n.y1[i] + n.y0[i] * g * (c.giorniMese - c.giornoUltimo) / c.giorniMese
-  return base - proiezione + daAnnoPrima
-}
-
 /** Chi vede la relazione: Super Advisor e CEO (il profilo dell'amministratore). Lo stesso elenco è nella funzione SQL (533). */
 export const RUOLI_RELAZIONE_SOCI = ['super_advisor', 'ceo']
 
@@ -334,7 +316,7 @@ export function costruisciRelazione(c: Cruscotto, raw: DatiRelazioneRaw): Relazi
     return {
       id: n.id, nome: n.nome, citta: g?.citta ?? null, regione: regioneDelNegozio(g?.regione, g?.provincia),
       nuovo: somma(n.y0) === 0, chiuso: n.chiuso,
-      ricavi: ricaviPeriodo(n, c, mancanti), ricaviAnno0: somma(n.y0), stima: chiusuraStimata(n, c) + stimaMancanti,
+      ricavi: ricaviPeriodo(n, c, mancanti), ricaviAnno0: somma(n.y0), stima: stimaChiusura(n, c) + stimaMancanti,
       pezzi: { ora: fino(p1, meseModa), prima: fino(p0, meseModa) }, ingressi: ing, scontrini: sco,
       persone: persone.get(n.id) ?? coppia(), crescitaParita: par ? par.pct : null, mesiSenzaRicavi: mancanti,
     }

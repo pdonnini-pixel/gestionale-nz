@@ -68,9 +68,12 @@ describe('costruisciCruscotto', () => {
     expect(parita(a, 10)?.pct).toBeCloseTo(10)
     expect(parita(c.negozi.find(n => n.code === 'B')!, 10)).toBeNull()
   })
-  it('stima: proiezione del mese in corso e dicembre a budget', () => {
+  it('stima: mese in corso con i giorni che restano dell\'anno prima, dicembre a budget', () => {
     const a = c.negozi.find(n => n.code === 'A')!
-    expect(stimaChiusura(a, c)).toBeCloseTo(1100 + 50 / 15 * 30 + 130)
+    // novembre: 50 incassati al 15; l'anno prima 100 nel mese, 50 nei primi 15 giorni; crescita a parità +10%
+    expect(stimaChiusura(a, c)).toBeCloseTo(1100 + 50 + 50 * 1.1 + 130)
+    // Beta non ha novembre dell'anno prima: proiezione sui giorni
+    expect(confrontoMese(c.negozi.find(n => n.code === 'B')!, c, 11).stima).toBeCloseTo(100 / 15 * 30)
   })
   it('conto a scalare: merce da MODA, affitto e spese, costo_venduto escluso', () => {
     const k = contoNegozio(c.negozi.find(n => n.code === 'A')!, c)
@@ -88,7 +91,7 @@ describe('costruisciCruscotto', () => {
     const cc = costruisciCruscotto(d)
     const a = cc.negozi.find(n => n.code === 'A')!
     const k = confrontoMese(a, cc, 11)
-    expect(k.parziale).toBe(true); expect(k.prima).toBe(40); expect(k.pct).toBeCloseTo(25); expect(k.stima).toBeCloseTo(100)
+    expect(k.parziale).toBe(true); expect(k.prima).toBe(40); expect(k.pct).toBeCloseTo(25); expect(k.stima).toBeCloseTo(50 + (100 - 40) * 1.1)
     const ott = confrontoMese(a, cc, 10)
     expect(ott.parziale).toBe(false); expect(ott.prima).toBe(100); expect(ott.pct).toBeCloseTo(10)
     expect(confrontoMese(cc.negozi.find(n => n.code === 'B')!, cc, 10).pct).toBeNull()
