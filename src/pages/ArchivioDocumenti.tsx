@@ -7,9 +7,9 @@ const VALID_ARCHIVIO_TABS: ArchivioTab[] = ['archivio', 'banche', 'conservazione
 import {
   FileText, Search, Download, Eye, RefreshCw,
   X, FileWarning, CheckCircle,
-  AlertCircle, Database, FolderOpen, Archive, Users, Receipt,
-  ShieldCheck, AlertTriangle, Lock, Unlock, BarChart3,
-  ChevronDown, ChevronRight, Building2, ExternalLink
+  AlertCircle, Database, FolderOpen, Receipt,
+  ShieldCheck, AlertTriangle, Lock, Unlock,
+  ChevronDown, ChevronRight, ExternalLink
 } from 'lucide-react';
 import { supabase } from '../lib/supabase';
 import { useAuth } from '../hooks/useAuth';
@@ -29,13 +29,6 @@ function formatDate(d: string | null | undefined) {
 function formatCurrency(n: number | null | undefined) {
   if (n == null) return '-';
   return `€ ${Number(n).toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-}
-
-function formatSize(bytes: number | null | undefined) {
-  if (!bytes) return '-';
-  if (bytes < 1024) return bytes + ' B';
-  if (bytes < 1048576) return (bytes / 1024).toFixed(0) + ' KB';
-  return (bytes / 1048576).toFixed(1) + ' MB';
 }
 
 interface RetentionDoc {
@@ -63,7 +56,6 @@ interface RetentionDoc {
   [key: string]: unknown
 }
 
-const MONTH_LABELS = ['Gen', 'Feb', 'Mar', 'Apr', 'Mag', 'Giu', 'Lug', 'Ago', 'Set', 'Ott', 'Nov', 'Dic'];
 const MONTH_FULL = ['Gennaio', 'Febbraio', 'Marzo', 'Aprile', 'Maggio', 'Giugno', 'Luglio', 'Agosto', 'Settembre', 'Ottobre', 'Novembre', 'Dicembre'];
 
 // ═══════════════════════════════════════════════════════════════
@@ -270,36 +262,17 @@ export default function ArchivioDocumenti() {
 }
 
 // ═══════════════════════════════════════════════════════════════
-// TAB ARCHIVIO — 3 SEZIONI (Fatture, Bilanci, Estratti Conto)
+// TAB ARCHIVIO — estratti conto e carte
 // ═══════════════════════════════════════════════════════════════
 
-interface InvoiceRow { id: string; invoice_date?: string | null; invoice_number?: string | null; supplier_name?: string | null; gross_amount?: number | null; xml_content?: string | null; storage_path?: string | null; sdi_status?: string | null; [key: string]: unknown }
-interface BalanceSheetRow { id: string; created_at?: string | null; [key: string]: unknown }
 interface EcFileRow { id: string; filename?: string | null; bank_account_id?: string | null; file_path?: string | null; file_size?: number | null; status?: string | null; transaction_count?: number | null; created_at?: string | null; doc_kind?: string | null; source_label?: string | null; period_year?: number | null; period_month?: number | null; bank_accounts?: { bank_name?: string; account_name?: string } | null; [key: string]: unknown }
 interface EcPreviewRow { id: string; transaction_date?: string | null; description?: string | null; amount?: number | null; running_balance?: number | null; is_reconciled?: boolean | null }
 interface EcPreviewState { ec: EcFileRow; rows: EcPreviewRow[]; loading: boolean }
 
 function ArchivioTab({ companyId, showToast }: { companyId: string | undefined; showToast: (msg: string, type?: string) => void }) {
   const navigate = useNavigate();
-  const [allInvoices, setAllInvoices] = useState<InvoiceRow[]>([]);
-  const [invoices, setInvoices] = useState<InvoiceRow[]>([]);
-  const [balanceSheets, setBalanceSheets] = useState<BalanceSheetRow[]>([]);
   const [ecFiles, setEcFiles] = useState<EcFileRow[]>([]);
   const [loading, setLoading] = useState(false);
-  const [loadingYear, setLoadingYear] = useState(false);
-
-  // Anno corrente selezionato per la sezione Fatture
-  const [year, setYear] = useState(new Date().getFullYear());
-  // Raggruppamento: fornitore | mese
-  const [groupBy, setGroupBy] = useState('supplier');
-  const [searchInvoices, setSearchInvoices] = useState('');
-  const [expandedGroups, setExpandedGroups] = useState(new Set());
-
-  // Viewer fattura. autoPrintViewer = true → il modal si apre e triggera
-  // subito la stampa/PDF senza mostrare l'anteprima (usato da "Scarica PDF")
-  const [viewerXml, setViewerXml] = useState<string | null>(null);
-  const [autoPrintViewer, setAutoPrintViewer] = useState(false);
-  const [loadingXml, setLoadingXml] = useState<string | null>(null);
 
   const [ecPreview, setEcPreview] = useState<EcPreviewState | null>(null);
 
@@ -314,8 +287,6 @@ function ArchivioTab({ companyId, showToast }: { companyId: string | undefined; 
   // con 199 fatture e' la sezione piu' rumorosa. Bilanci ed EC restano
   // aperti perche' sono liste corte (1-5 elementi).
   const [sectionOpen, setSectionOpen] = useState({
-    fatture: false,
-    bilanci: true,
     ec: true,
   });
   const toggleSection = (k: string) => setSectionOpen(s => ({ ...s, [k]: !s[k as keyof typeof s] }));
@@ -325,87 +296,10 @@ function ArchivioTab({ companyId, showToast }: { companyId: string | undefined; 
     loadAll();
   }, [companyId]);
 
-  // Quando cambia anno, ricarica solo le fatture dell'anno (filtro DB-level)
-  useEffect(() => {
-    if (!companyId) return;
-    loadInvoicesForYear(year);
-  }, [companyId, year]);
-
   async function loadAll() {
     setLoading(true);
-    await Promise.all([loadAllInvoicesMinimal(), loadBalanceSheets(), loadEcFiles()]);
+    await loadEcFiles();
     setLoading(false);
-  }
-
-  /**
-   * Carica TUTTE le fatture con campi minimi per alimentare il selettore anno
-   * e il count globale delle KPI card. Non viene usato per il rendering.
-   */
-  async function loadAllInvoicesMinimal() {
-    if (!companyId) return;
-    try {
-      const { data, error } = await supabase
-        .from('electronic_invoices')
-        .select('id, invoice_date')
-        .eq('company_id', companyId)
-        .order('invoice_date', { ascending: false });
-      if (error) throw error;
-      setAllInvoices((data || []) as InvoiceRow[]);
-    } catch (e: unknown) {
-      console.warn('load all invoices:', e instanceof Error ? e.message : e);
-      setAllInvoices([]);
-    }
-  }
-
-  /**
-   * Carica le fatture dell'anno via range DB-level su invoice_date.
-   * IMPORTANTE: electronic_invoices NON ha colonna `year`, quindi il filtro
-   * deve passare da invoice_date. Usiamo gte/lt sull'anno successivo cosi
-   * includiamo anche il 31/12 senza problemi di fuso.
-   */
-  async function loadInvoicesForYear(y: number) {
-    if (!companyId) return;
-    setLoadingYear(true);
-    try {
-      // MAI select('*') qui: electronic_invoices porta xml_content, e per il
-      // solo 2026 sono 1.250 fatture per oltre 100 MB. La query sfondava il
-      // limite di 8 secondi e la pagina rispondeva «Errore caricamento fatture».
-      // L'XML serve solo quando si apre una fattura, e li' si legge per id.
-      const { data, error } = await supabase
-        .from('electronic_invoices')
-        .select('id, invoice_number, invoice_date, supplier_name, supplier_vat, gross_amount, net_amount, vat_amount, sdi_status, sdi_id, storage_path, xml_file_path, tipo_documento, due_date, retention_start, retention_end, retention_status, created_at')
-        .eq('company_id', companyId)
-        .gte('invoice_date', `${y}-01-01`)
-        .lt('invoice_date', `${y + 1}-01-01`)
-        .order('invoice_date', { ascending: false });
-      if (error) throw error;
-      setInvoices((data || []) as InvoiceRow[]);
-    } catch (e: unknown) {
-      const msg = e instanceof Error ? e.message : '';
-      console.warn('load invoices year:', msg);
-      showToast && showToast('Errore caricamento fatture: ' + msg, 'error');
-      setInvoices([]);
-    } finally {
-      setLoadingYear(false);
-    }
-  }
-
-  async function loadBalanceSheets() {
-    if (!companyId) return;
-    try {
-      const { data } = await supabase
-        .from('balance_sheet_imports')
-        .select('*')
-        .eq('company_id', companyId)
-        // un bilancio ricaricato tiene il precedente come 'sostituito': qui solo il corrente
-        .or('status.is.null,status.neq.sostituito')
-        .order('created_at', { ascending: false })
-        .limit(50);
-      setBalanceSheets((data || []) as BalanceSheetRow[]);
-    } catch (e: unknown) {
-      console.warn('load balance sheets:', e instanceof Error ? e.message : e);
-      setBalanceSheets([]);
-    }
   }
 
   /**
@@ -556,78 +450,6 @@ function ArchivioTab({ companyId, showToast }: { companyId: string | undefined; 
 
   // ─── DATI DERIVATI ─────────────────────────────────────────
 
-  // Anni presenti nelle fatture (per il selector). Legge da allInvoices che
-  // contiene solo id + invoice_date di TUTTE le fatture.
-  const availableYears = useMemo(() => {
-    const years = new Set([new Date().getFullYear()]);
-    allInvoices.forEach(inv => {
-      if (!inv.invoice_date) return;
-      // Uso substring per evitare problemi di timezone sul Date parsing
-      const y = parseInt((inv.invoice_date + '').substring(0, 4), 10);
-      if (y && !isNaN(y)) years.add(y);
-    });
-    return Array.from(years).sort((a, b) => b - a);
-  }, [allInvoices]);
-
-  // Conteggio fatture per ciascun anno (usato per i KPI "fatture nell'anno")
-  const invoicesPerYear = useMemo<Record<string, number>>(() => {
-    const counts: Record<string, number> = {};
-    allInvoices.forEach(inv => {
-      if (!inv.invoice_date) return;
-      const y = (inv.invoice_date + '').substring(0, 4);
-      counts[y] = (counts[y] || 0) + 1;
-    });
-    return counts;
-  }, [allInvoices]);
-
-  // Fatture filtrate per ricerca (il filtro anno e' gia' DB-level)
-  const filteredInvoices = useMemo(() => {
-    if (!searchInvoices.trim()) return invoices;
-    const q = searchInvoices.toLowerCase();
-    return invoices.filter(inv =>
-      (inv.supplier_name || '').toLowerCase().includes(q) ||
-      (inv.invoice_number || '').toLowerCase().includes(q) ||
-      (String((inv as { supplier_vat?: string | null }).supplier_vat || '')).toLowerCase().includes(q)
-    );
-  }, [invoices, searchInvoices]);
-
-  // Fatture raggruppate
-  interface GroupAgg { key: string; label: string; sortKey: string; invoices: InvoiceRow[]; total: number }
-  const groups = useMemo<GroupAgg[]>(() => {
-    const map = new Map<string, GroupAgg>();
-    for (const inv of filteredInvoices) {
-      let key: string, label: string, sortKey: string;
-      if (groupBy === 'supplier') {
-        const supplierVat = (inv as { supplier_vat?: string | null }).supplier_vat;
-        key = supplierVat || inv.supplier_name || 'unknown';
-        label = inv.supplier_name || 'Fornitore sconosciuto';
-        sortKey = label.toLowerCase();
-      } else {
-        const d = new Date(inv.invoice_date || '');
-        const m = d.getMonth();
-        key = `${d.getFullYear()}-${String(m).padStart(2, '0')}`;
-        label = `${MONTH_FULL[m]} ${d.getFullYear()}`;
-        sortKey = `${d.getFullYear()}-${String(11 - m).padStart(2, '0')}`; // mesi piu' recenti prima
-      }
-      if (!map.has(key)) {
-        map.set(key, { key, label, sortKey, invoices: [], total: 0 });
-      }
-      const g = map.get(key)!;
-      g.invoices.push(inv);
-      g.total += Number(inv.gross_amount || inv.total_amount || 0);
-    }
-    // Ordina: per fornitore alfabetico, per mese cronologico inverso
-    return Array.from(map.values()).sort((a, b) => {
-      if (groupBy === 'supplier') return a.sortKey.localeCompare(b.sortKey);
-      return a.sortKey.localeCompare(b.sortKey);
-    });
-  }, [filteredInvoices, groupBy]);
-
-  const totalInvoicesAmount = useMemo(
-    () => filteredInvoices.reduce((s, i) => s + Number(i.gross_amount || i.total_amount || 0), 0),
-    [filteredInvoices]
-  );
-
   // ─── ARCHIVIO EC: anni disponibili, filtro e raggruppamento per fonte ───
   const ecAvailableYears = useMemo(() => {
     const ys = new Set<number>();
@@ -672,72 +494,6 @@ function ArchivioTab({ companyId, showToast }: { companyId: string | undefined; 
     return groups;
   }, [ecFiles, ecSearch, ecKind, ecYear]);
 
-  // Quando l'utente inizia a cercare, espande automaticamente i gruppi che
-  // contengono risultati cosi vede subito cosa ha trovato senza click extra.
-  // Se cancella la ricerca tornano tutti chiusi.
-  useEffect(() => {
-    if (!searchInvoices.trim()) {
-      setExpandedGroups(new Set());
-      return;
-    }
-    const matches = new Set(groups.map(g => g.key));
-    setExpandedGroups(matches);
-  }, [searchInvoices]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  const allExpanded = groups.length > 0 && groups.every(g => expandedGroups.has(g.key));
-
-  function toggleAllGroups() {
-    if (allExpanded) {
-      setExpandedGroups(new Set());
-    } else {
-      setExpandedGroups(new Set(groups.map(g => g.key)));
-    }
-  }
-
-  function toggleGroup(key: string) {
-    setExpandedGroups(prev => {
-      const next = new Set(prev);
-      if (next.has(key)) next.delete(key); else next.add(key);
-      return next;
-    });
-  }
-
-  // ─── OPEN VIEWER ───────────────────────────────────────────
-
-  /**
-   * Apre il viewer fattura. Se autoPrint=true viene lanciata subito la
-   * stampa/PDF con layout A4 leggibile — cosi il bottone "Scarica PDF"
-   * produce un PDF tipografico (non l'XML grezzo) riutilizzando la stessa
-   * funzione handlePrint del viewer.
-   */
-  // TODO: tighten type
-  async function openInvoiceViewer(inv: any, { autoPrint = false } = {}) {
-    setLoadingXml(inv.id);
-    try {
-      // L'elenco non porta piu' l'XML (troppo pesante): si legge ora, per id.
-      let xml = inv.xml_content;
-      if (!xml) {
-        const { data: riga } = await supabase
-          .from('electronic_invoices').select('xml_content').eq('id', inv.id).maybeSingle();
-        xml = (riga as { xml_content?: string | null } | null)?.xml_content || null;
-      }
-      if (!xml && inv.xml_file_path) {
-        const { data: blob } = await supabase.storage.from('invoices').download(inv.xml_file_path);
-        if (blob) xml = await blob.text();
-      }
-      if (!xml) {
-        showToast('XML fattura non disponibile', 'error');
-        return;
-      }
-      setAutoPrintViewer(autoPrint);
-      setViewerXml(xml);
-    } catch (err: unknown) {
-      showToast('Errore apertura fattura: ' + (err instanceof Error ? err.message : ''), 'error');
-    } finally {
-      setLoadingXml(null);
-    }
-  }
-
   async function downloadFile(bucket: string, path: string, fileName?: string) {
     try {
       const { data: blob, error } = await supabase.storage.from(bucket).download(path);
@@ -753,16 +509,6 @@ function ArchivioTab({ companyId, showToast }: { companyId: string | undefined; 
       showToast('Download completato');
     } catch (err: unknown) {
       showToast('Errore download: ' + (err instanceof Error ? err.message : ''), 'error');
-    }
-  }
-
-  async function openPdfPreview(bucket: string, path: string) {
-    try {
-      const { data, error } = await supabase.storage.from(bucket).createSignedUrl(path, 3600);
-      if (error) throw error;
-      window.open(data.signedUrl, '_blank');
-    } catch (err: unknown) {
-      showToast('Errore apertura PDF: ' + (err instanceof Error ? err.message : ''), 'error');
     }
   }
 
@@ -916,15 +662,6 @@ function ArchivioTab({ companyId, showToast }: { companyId: string | undefined; 
         </div>
         )}
       </section>
-
-      {/* INVOICE VIEWER MODAL */}
-      {viewerXml && (
-        <InvoiceViewer
-          xmlContent={viewerXml}
-          autoPrint={autoPrintViewer}
-          onClose={() => { setViewerXml(null); setAutoPrintViewer(false); }}
-        />
-      )}
 
       {/* ═══════════ EC PREVIEW MODAL ═══════════ */}
       <Modal
