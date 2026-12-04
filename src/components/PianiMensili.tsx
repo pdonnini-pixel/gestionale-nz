@@ -569,7 +569,7 @@ export default function PianiMensili({ companyId, outletId, nomeNegozio, dati, p
     };
   };
   // Il contesto del mese per gli avvisi della referente: si fotografa quando il piano parte per il negozio,
-  // perché il telefono del negozio non legge orari, traffico, ferie e regole (03/12/2026).
+  // perché il computer del negozio non legge orari, traffico, ferie e regole (03/12/2026).
   const contestoDelGiro = async (): Promise<ContestoGiro | null> => {
     const b = await caricaBase();
     if (!b) return null;

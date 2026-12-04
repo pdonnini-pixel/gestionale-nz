@@ -1063,7 +1063,7 @@ export const PAGE_GUIDES: PageGuide[] = [
       },
       {
         "heading": "Turni: il giro del piano con la referente (dal 03/12/2026)",
-        "body": "Quando un piano del mese è quello che vale (scelto), sotto lo stato del piano compare il riquadro «Giro con la referente». Chi è nell'elenco HR lo manda al negozio con «Manda al negozio», con una nota facoltativa: il riquadro dice se referente e vice hanno già il PIN (si crea in Dipendenti, Presenze, App del dipendente) e se il negozio ha l'account del telefono di cassa. Parte una mail all'account del negozio. Da quel momento i turni di quel piano non si cambiano, né da qui né dal piano settimanale, il piano non si toglie e non se ne sceglie un altro, e «Pubblica il mese» non compare: la referente o la vice li guarda dal telefono del negozio, nella pagina «Turni del negozio», con il suo PIN, cambia quello che serve su una copia e lo rinvia. Al rinvio arriva una mail all'elenco HR e nel riquadro compare ogni modifica, con il turno di prima, quello nuovo e il perché scritto dalla referente, più gli avvisi che lei ha visto inviando (straordinario, ore sotto MODA, negozio senza nessuno, riposi). Per ogni modifica si sceglie «Approva» o «Rifiuta» (o tutte insieme); la riga «Come diventa il piano con le modifiche che approvi» mostra gli avvisi del piano con le sole modifiche approvate. «Conferma e rimanda al negozio» scrive le approvate sui turni del piano come modifiche a mano (un turno tolto si annulla, non si cancella), ricalcola lo straordinario dei giorni forti di quelle persone e settimane e rimanda il piano alla referente, che lo pubblica: tutto il mese o una settimana alla volta. Le rifiutate restano come le aveva fatte l'azienda. «Ritira il giro» ferma il giro in qualunque momento e i turni tornano modificabili da qui. Il giro vale solo per i negozi con una referente o una vice: Sede e Magazzino restano fuori. Per provarlo senza toccare niente di vero si spunta «È una prova: niente di vero cambia» e si sceglie l'account di cassa con cui provare, poi «Manda la prova»: la prova la vede solo quell'account (il telefono vero del negozio no), le mail arrivano solo a chi l'ha mandata con «[PROVA]» nell'oggetto, i turni del piano restano modificabili, approvare non cambia i turni e «Pubblica» dal telefono conta soltanto i turni che uscirebbero. Una prova e un giro vero non stanno mai aperti insieme nello stesso negozio: la prova si manda quando il giro vero è chiuso o ritirato, e prima di mandare il giro vero si ritira la prova."
+        "body": "Quando un piano del mese è quello che vale (scelto), sotto lo stato del piano compare il riquadro «Giro con la referente». Chi è nell'elenco HR lo manda al negozio con «Manda al negozio», con una nota facoltativa: il riquadro dice se referente e vice hanno già il PIN (si crea in Dipendenti, Presenze, App del dipendente) e se il negozio ha l'accesso di cassa. Parte una mail all'account del negozio. Da quel momento i turni di quel piano non si cambiano, né da qui né dal piano settimanale, il piano non si toglie e non se ne sceglie un altro, e «Pubblica il mese» non compare: la referente o la vice li guarda dal computer del negozio, nella pagina «Turni del negozio», con il suo PIN, cambia quello che serve su una copia e lo rinvia. Al rinvio arriva una mail all'elenco HR e nel riquadro compare ogni modifica, con il turno di prima, quello nuovo e il perché scritto dalla referente, più gli avvisi che lei ha visto inviando (straordinario, ore sotto MODA, negozio senza nessuno, riposi). Per ogni modifica si sceglie «Approva» o «Rifiuta» (o tutte insieme); la riga «Come diventa il piano con le modifiche che approvi» mostra gli avvisi del piano con le sole modifiche approvate. «Conferma e rimanda al negozio» scrive le approvate sui turni del piano come modifiche a mano (un turno tolto si annulla, non si cancella), ricalcola lo straordinario dei giorni forti di quelle persone e settimane e rimanda il piano alla referente, che lo pubblica: tutto il mese o una settimana alla volta. Le rifiutate restano come le aveva fatte l'azienda. «Ritira il giro» ferma il giro in qualunque momento e i turni tornano modificabili da qui. Il giro vale solo per i negozi con una referente o una vice: Sede e Magazzino restano fuori. Per provarlo senza toccare niente di vero si spunta «È una prova: niente di vero cambia» e si sceglie l'account di cassa con cui provare, poi «Manda la prova»: la prova la vede solo quell'account (il computer del negozio no, se scegli un accesso diverso dal suo), le mail arrivano solo a chi l'ha mandata con «[PROVA]» nell'oggetto, i turni del piano restano modificabili, approvare non cambia i turni e «Pubblica» dal negozio conta soltanto i turni che uscirebbero. Una prova e un giro vero non stanno mai aperti insieme nello stesso negozio: la prova si manda quando il giro vero è chiuso o ritirato, e prima di mandare il giro vero si ritira la prova."
       },
       {
         "heading": "Turni: passo 2, sistema la settimana",
@@ -1618,7 +1618,7 @@ export const PAGE_GUIDES: PageGuide[] = [
     "path": "/turni-negozio",
     "icon": "CalendarClock",
     "title": "Turni del negozio",
-    "description": "La pagina del telefono del negozio per il piano dei turni del mese mandato dall'azienda. Chiunque sia in cassa lo vede; solo la referente o la vice, con il suo PIN personale, può cambiare i turni, rinviarli all'azienda e pubblicarli.",
+    "description": "La pagina del computer del negozio per il piano dei turni del mese mandato dall'azienda. Chiunque sia in cassa lo vede; solo la referente o la vice, con il suo PIN personale, può cambiare i turni, rinviarli all'azienda e pubblicarli.",
     "sections": [
       {
         "heading": "Guardare il piano",
@@ -1628,10 +1628,10 @@ export const PAGE_GUIDES: PageGuide[] = [
         "heading": "Cambiare i turni con il PIN",
         "body": "Per cambiare i turni la referente o la vice sceglie il suo nome e mette il suo PIN, lo stesso dell'app: il PIN resta solo in questa pagina e si toglie con «Blocca». Dopo cinque PIN sbagliati il PIN si blocca e lo rifà l'HR. Si cambia una copia: i turni veri restano quelli dell'azienda finché l'azienda non approva.",
         "steps": [
-          "Tocca la casella della persona e del giorno.",
+          "Clicca la casella della persona e del giorno.",
           "Scegli entrata e uscita sulle mezz'ore: la pausa non pagata si calcola da sola secondo le regole del negozio.",
           "«Salva» per il turno, «Riposo» per togliere il turno di quel giorno.",
-          "Quando hai finito tocca «Rinvia all'azienda»."
+          "Quando hai finito clicca «Rinvia all'azienda»."
         ]
       },
       {
@@ -1640,7 +1640,7 @@ export const PAGE_GUIDES: PageGuide[] = [
       },
       {
         "heading": "Pubblicare",
-        "body": "Quando l'azienda ha deciso arriva una mail al negozio e la pagina mostra ogni modifica con «approvata» o «rifiutata». Con il PIN si tocca «Pubblica e invia» e si sceglie tutto il mese oppure la settimana a video. Ogni persona riceve i suoi turni nell'app e quelli pubblicati valgono per le timbrature. Il riquadro verde dice quanti turni sono stati pubblicati e quanti restano; quando non ne resta nessuno il giro è chiuso."
+        "body": "Quando l'azienda ha deciso arriva una mail al negozio e la pagina mostra ogni modifica con «approvata» o «rifiutata». Con il PIN si clicca «Pubblica e invia» e si sceglie tutto il mese oppure la settimana a video. Ogni persona riceve i suoi turni nell'app e quelli pubblicati valgono per le timbrature. Il riquadro verde dice quanti turni sono stati pubblicati e quanti restano; quando non ne resta nessuno il giro è chiuso."
       }
     ],
     "faq": [

@@ -131,7 +131,7 @@ Deno.serve(async (req: Request) => {
       inviato: {
         subject: `Turni di ${mese} da guardare: ${nomeNegozio}`,
         righe: [`${g.inviato_da_nome ?? "L'azienda"} ha mandato il piano dei turni di ${mese} per ${nomeNegozio}.`,
-          "La referente o la vice lo apre dal telefono del negozio, nella pagina «Turni del negozio», con il suo PIN: può cambiare i turni e rinviarli all'azienda.",
+          "La referente o la vice lo apre dal computer del negozio, nella pagina «Turni del negozio», con il suo PIN: può cambiare i turni e rinviarli all'azienda.",
           g.nota_azienda ? `Nota: ${g.nota_azienda}` : ""],
       },
       rinviato: {
@@ -143,7 +143,7 @@ Deno.serve(async (req: Request) => {
       deciso: {
         subject: `Turni di ${mese} pronti da pubblicare: ${nomeNegozio}`,
         righe: [`${g.deciso_da_nome ?? "L'azienda"} ha deciso le modifiche al piano dei turni di ${mese}.`,
-          "La referente o la vice lo pubblica dal telefono del negozio, nella pagina «Turni del negozio»: tutto il mese o una settimana alla volta.",
+          "La referente o la vice lo pubblica dal computer del negozio, nella pagina «Turni del negozio»: tutto il mese o una settimana alla volta.",
           g.nota_decisione ? `Nota: ${g.nota_decisione}` : ""],
       },
       pubblicato: {

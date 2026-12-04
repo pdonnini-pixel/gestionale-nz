@@ -1,4 +1,4 @@
-// Turni del negozio: la pagina del telefono del negozio (account di cassa) per il giro del
+// Turni del negozio: la pagina del computer del negozio (account di cassa) per il giro del
 // piano turni (Patrizio, 03/12/2026, migration 531).
 //
 //   1. L'azienda manda il piano del mese: qui compare con i turni, settimana per settimana.
@@ -129,7 +129,7 @@ export default function TurniNegozio() {
 
   const blocca = () => { setSbloccato(false); setPin(''); setPieno(null) }
 
-  // Il telefono è condiviso: dopo 3 minuti senza tocchi, o se si passa ad altro, si blocca da solo.
+  // Il computer del negozio è condiviso: dopo 3 minuti senza usarlo, o se si passa ad altro, si blocca da solo.
   const ultimoTocco = useRef(Date.now())
   useEffect(() => {
     if (!sbloccato) return

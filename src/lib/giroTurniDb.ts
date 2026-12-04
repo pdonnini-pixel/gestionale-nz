@@ -1,5 +1,5 @@
 // Letture e scritture del giro del piano turni (migration 531, giro di prova dalla 533). L'azienda passa da
-// turni_giro_invia / _ritira / _decidi; il telefono del negozio (account di cassa) passa solo da
+// turni_giro_invia / _ritira / _decidi; il computer del negozio (account di cassa) passa solo da
 // turni_giro_negozio_*, che controllano negozio, referente o vice e PIN. Le tabelle si leggono
 // dall'API solo dall'azienda; nessuno ci scrive direttamente.
 // Dove la 531 non c'e' (Made, tenant senza migration) le letture restituiscono «non disponibile»
@@ -129,7 +129,7 @@ export async function decidiGiro(giroId: string, decisioni: { id: string; decisi
   return data as { approvate: number; rifiutate: number };
 }
 
-// ── Telefono del negozio ────────────────────────────────────────────────
+// ── Computer del negozio ────────────────────────────────────────────────
 
 export async function datiNegozio(): Promise<NegozioGiro[] | null> {
   const { data, error } = await db.rpc('turni_giro_negozio_dati');

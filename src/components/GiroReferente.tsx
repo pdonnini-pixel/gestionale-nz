@@ -98,7 +98,7 @@ export default function GiroReferente(props: {
     if (approvate.length && !giro.prova) await props.onApprovate(approvate)
     const mail = await avvisaPerMail(giro.id, 'deciso')
     toast({ type: 'success', message: giro.prova
-      ? `Prova: ${r.approvate} approvate, ${r.rifiutate} rifiutate, nessun turno vero cambiato. Ora la «pubblicazione» dal telefono di prova${mail === 'inviata' ? ' (mail arrivata solo a te)' : ''}.`
+      ? `Prova: ${r.approvate} approvate, ${r.rifiutate} rifiutate, nessun turno vero cambiato. Ora la «pubblicazione» con l'accesso di prova${mail === 'inviata' ? ' (mail arrivata solo a te)' : ''}.`
       : `Decisioni salvate: ${r.approvate} approvate, ${r.rifiutate} rifiutate. Il piano torna alla referente per la pubblicazione${mail === 'inviata' ? ' (mail partita)' : ''}.` })
     props.onCambiato()
   })
@@ -132,13 +132,13 @@ export default function GiroReferente(props: {
       {!aperto && props.pianoScelto && (
         <>
           {giro?.stato === 'chiuso' && <p className="text-emerald-800">Ultimo giro chiuso: pubblicato da {giro.pubblicato_da_nome ?? 'la referente'} il {quando(giro.pubblicato_il)}.</p>}
-          <p className="text-slate-600">Manda il piano al negozio: la referente o la vice lo guarda dal telefono del negozio con il suo PIN, cambia quello che serve e lo rinvia. Finché il giro è aperto i turni qui non si cambiano.</p>
+          <p className="text-slate-600">Manda il piano al negozio: la referente o la vice lo guarda dal computer del negozio con il suo PIN, cambia quello che serve e lo rinvia. Finché il giro è aperto i turni qui non si cambiano.</p>
           {pin && (
             <ul className="text-xs text-slate-700 list-disc pl-5">
               {statoPin(pin.referente, 'Referente')}
               {statoPin(pin.vice, 'Vice')}
               {!pin.referente && !pin.vice && <li className="text-amber-800">Il negozio non ha né referente né vice: sceglile in «Persone».</li>}
-              {!pin.telefono && <li className="text-amber-800">Il negozio non ha l'account del telefono di cassa: nessuno potrà aprire il piano.</li>}
+              {!pin.telefono && <li className="text-amber-800">Il negozio non ha l'accesso di cassa per il computer del negozio: nessuno potrà aprire il piano.</li>}
             </ul>
           )}
           {props.puoAgire && pin?.telefoni && pin.telefoni.length > 0 && (
@@ -149,7 +149,7 @@ export default function GiroReferente(props: {
               </label>
               {prova && (
                 <>
-                  <p>Lo vede solo l'account di cassa che scegli qui, le mail arrivano solo a te, approvare non cambia i turni e «Pubblica» non pubblica niente. Usa un account diverso da quello del telefono del negozio, così la referente non la vede. Finché la prova è aperta non si manda il giro vero.</p>
+                  <p>Lo vede solo l'account di cassa che scegli qui, le mail arrivano solo a te, approvare non cambia i turni e «Pubblica» non pubblica niente. Usa un accesso diverso da quello del computer del negozio, così la referente non la vede. Finché la prova è aperta non si manda il giro vero.</p>
                   <select value={cassaProva} onChange={(e) => setCassaProva(e.target.value)} className="rounded border border-amber-300 bg-white px-2 py-1 text-sm">
                     <option value="">Scegli l'account di cassa della prova…</option>
                     {pin.telefoni.map((t) => <option key={t.id} value={t.id}>{t.email ?? t.id}</option>)}
@@ -176,7 +176,7 @@ export default function GiroReferente(props: {
       )}
 
       {giro?.stato === 'da_pubblicare' && (
-        <p className="text-blue-900">Deciso da {giro.deciso_da_nome ?? 'HR'} il {quando(giro.deciso_il)}: tocca alla referente pubblicare dal telefono del negozio{giro.pubblicato_il ? ` (ha già pubblicato una parte il ${quando(giro.pubblicato_il)})` : ''}.</p>
+        <p className="text-blue-900">Deciso da {giro.deciso_da_nome ?? 'HR'} il {quando(giro.deciso_il)}: tocca alla referente pubblicare dal computer del negozio{giro.pubblicato_il ? ` (ha già pubblicato una parte il ${quando(giro.pubblicato_il)})` : ''}.</p>
       )}
 
       {giro?.stato === 'all_azienda' && (
