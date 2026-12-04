@@ -35,6 +35,9 @@ export default function GiroReferente(props: {
   const { toast } = useToast()
   const [pin, setPin] = useState<PinGuida | null | undefined>(undefined)
   const [nota, setNota] = useState('')
+  // giro di prova (migration 533): l'account di cassa con cui si prova
+  const [prova, setProva] = useState(false)
+  const [cassaProva, setCassaProva] = useState('')
   const [lavoro, setLavoro] = useState(false)
   const [decisioni, setDecisioni] = useState<Record<string, 'approvata' | 'rifiutata'>>({})
   const { giro } = props
@@ -69,16 +72,20 @@ export default function GiroReferente(props: {
   const invia = () => esegui(async () => {
     const ctx = await props.contesto()
     if (!ctx) return
-    const id = await inviaGiro(props.planId, ctx, nota.trim() || null)
+    if (prova && !cassaProva) { toast({ type: 'error', message: 'Per la prova scegli l\'account di cassa con cui la fai.' }); return }
+    const id = await inviaGiro(props.planId, ctx, nota.trim() || null, prova ? { cassa: cassaProva } : null)
     const mail = await avvisaPerMail(id, 'inviato')
-    toast({ type: 'success', message: mail === 'inviata' ? 'Piano mandato al negozio: è partita la mail.' : 'Piano mandato al negozio. La mail non è partita: avvisa tu la referente.' })
+    toast({ type: 'success', message: prova
+      ? `Prova mandata: la vede solo l'account di cassa scelto${mail === 'inviata' ? ', la mail è arrivata solo a te' : ''}. I turni veri non cambiano.`
+      : mail === 'inviata' ? 'Piano mandato al negozio: è partita la mail.' : 'Piano mandato al negozio. La mail non è partita: avvisa tu la referente.' })
+    setProva(false); setCassaProva('')
     props.onCambiato()
   })
 
   const ritira = () => esegui(async () => {
     if (!giro) return
     await ritiraGiro(giro.id)
-    toast({ type: 'success', message: 'Giro ritirato: i turni del piano si cambiano di nuovo da qui.' })
+    toast({ type: 'success', message: giro.prova ? 'Prova ritirata.' : 'Giro ritirato: i turni del piano si cambiano di nuovo da qui.' })
     props.onCambiato()
   })
 
@@ -88,9 +95,11 @@ export default function GiroReferente(props: {
     if (lista.some((x) => !x.decisione)) { toast({ type: 'error', message: 'Decidi ogni modifica prima di rimandare il piano.' }); return }
     const r = await decidiGiro(giro.id, lista as { id: string; decisione: 'approvata' | 'rifiutata' }[], nota.trim() || null)
     const approvate = props.modifiche.filter((m) => decisioni[m.id] === 'approvata').map((m) => ({ employeeId: m.employee_id, data: m.data }))
-    if (approvate.length) await props.onApprovate(approvate)
+    if (approvate.length && !giro.prova) await props.onApprovate(approvate)
     const mail = await avvisaPerMail(giro.id, 'deciso')
-    toast({ type: 'success', message: `Decisioni salvate: ${r.approvate} approvate, ${r.rifiutate} rifiutate. Il piano torna alla referente per la pubblicazione${mail === 'inviata' ? ' (mail partita)' : ''}.` })
+    toast({ type: 'success', message: giro.prova
+      ? `Prova: ${r.approvate} approvate, ${r.rifiutate} rifiutate, nessun turno vero cambiato. Ora la «pubblicazione» con l'accesso di prova${mail === 'inviata' ? ' (mail arrivata solo a te)' : ''}.`
+      : `Decisioni salvate: ${r.approvate} approvate, ${r.rifiutate} rifiutate. Il piano torna alla referente per la pubblicazione${mail === 'inviata' ? ' (mail partita)' : ''}.` })
     props.onCambiato()
   })
 
@@ -103,28 +112,51 @@ export default function GiroReferente(props: {
   return (
     <div className="px-4 py-3 border-b border-slate-100 text-sm bg-slate-50/60 space-y-2">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h4 className="font-semibold text-slate-800">Giro con la referente</h4>
+        <h4 className="font-semibold text-slate-800">Giro con la referente{aperto && giro?.prova ? ' (prova)' : ''}</h4>
         {aperto && props.puoAgire && (
           <button type="button" onClick={() => void ritira()} disabled={fermo}
             className="inline-flex items-center gap-1.5 text-xs px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-slate-700 disabled:opacity-50"><Undo2 size={13} /> Ritira il giro</button>
         )}
       </div>
 
-      {aperto && !props.pianoScelto && (
+      {aperto && giro?.prova && (
+        <p className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-amber-900">
+          <strong>Giro di prova.</strong> Lo vede solo l'account di cassa scelto, le mail arrivano solo a chi l'ha mandato, approvare non cambia i turni veri e «Pubblica» non pubblica niente. I turni del piano restano modificabili come sempre.
+        </p>
+      )}
+
+      {aperto && !props.pianoScelto && !giro?.prova && (
         <p className="text-red-800">Questo piano non è più quello che vale per il mese, ma ha ancora un giro aperto con la referente: ritira il giro.</p>
       )}
 
       {!aperto && props.pianoScelto && (
         <>
           {giro?.stato === 'chiuso' && <p className="text-emerald-800">Ultimo giro chiuso: pubblicato da {giro.pubblicato_da_nome ?? 'la referente'} il {quando(giro.pubblicato_il)}.</p>}
-          <p className="text-slate-600">Manda il piano al negozio: la referente o la vice lo guarda dal telefono del negozio con il suo PIN, cambia quello che serve e lo rinvia. Finché il giro è aperto i turni qui non si cambiano.</p>
+          <p className="text-slate-600">Manda il piano al negozio: la referente o la vice lo guarda dal computer del negozio con il suo PIN, cambia quello che serve e lo rinvia. Finché il giro è aperto i turni qui non si cambiano.</p>
           {pin && (
             <ul className="text-xs text-slate-700 list-disc pl-5">
               {statoPin(pin.referente, 'Referente')}
               {statoPin(pin.vice, 'Vice')}
               {!pin.referente && !pin.vice && <li className="text-amber-800">Il negozio non ha né referente né vice: sceglile in «Persone».</li>}
-              {!pin.telefono && <li className="text-amber-800">Il negozio non ha l'account del telefono di cassa: nessuno potrà aprire il piano.</li>}
+              {!pin.telefono && <li className="text-amber-800">Il negozio non ha l'accesso di cassa per il computer del negozio: nessuno potrà aprire il piano.</li>}
             </ul>
+          )}
+          {props.puoAgire && pin?.telefoni && pin.telefoni.length > 0 && (
+            <div className="rounded-lg border border-amber-200 bg-amber-50/60 px-3 py-2 text-xs text-amber-900 space-y-1.5">
+              <label className="flex items-center gap-2 font-medium">
+                <input type="checkbox" checked={prova} onChange={(e) => { setProva(e.target.checked); if (!e.target.checked) setCassaProva('') }} />
+                È una prova: niente di vero cambia
+              </label>
+              {prova && (
+                <>
+                  <p>Lo vede solo l'account di cassa che scegli qui, le mail arrivano solo a te, approvare non cambia i turni e «Pubblica» non pubblica niente. Usa un accesso diverso da quello del computer del negozio, così la referente non la vede. Finché la prova è aperta non si manda il giro vero.</p>
+                  <select value={cassaProva} onChange={(e) => setCassaProva(e.target.value)} className="rounded border border-amber-300 bg-white px-2 py-1 text-sm">
+                    <option value="">Scegli l'account di cassa della prova…</option>
+                    {pin.telefoni.map((t) => <option key={t.id} value={t.id}>{t.email ?? t.id}</option>)}
+                  </select>
+                </>
+              )}
+            </div>
           )}
           {props.puoAgire && (
             <div className="flex flex-wrap items-end gap-2">
@@ -132,7 +164,7 @@ export default function GiroReferente(props: {
                 className="flex-1 min-w-[14rem] rounded-lg border border-slate-300 px-2 py-1.5 text-sm" />
               <button type="button" onClick={() => void invia()} disabled={fermo || !!(pin && !pin.referente && !pin.vice)}
                 className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-emerald-700 text-white font-semibold disabled:opacity-50">
-                {lavoro ? <Loader2 size={14} className="animate-spin" /> : <Send size={14} />} Manda al negozio
+                {lavoro ? <Loader2 size={14} className="animate-spin" /> : <Send size={14} />} {prova ? 'Manda la prova' : 'Manda al negozio'}
               </button>
             </div>
           )}
@@ -140,11 +172,11 @@ export default function GiroReferente(props: {
       )}
 
       {giro?.stato === 'alla_referente' && (
-        <p className="text-blue-900">Mandato da {giro.inviato_da_nome ?? 'HR'} il {quando(giro.inviato_il)}: è dalla referente. I turni del piano restano fermi finché non lo rinvia (o finché non ritiri il giro).</p>
+        <p className="text-blue-900">Mandato da {giro.inviato_da_nome ?? 'HR'} il {quando(giro.inviato_il)}: è dalla referente. {giro.prova ? 'È una prova: i turni del piano restano modificabili.' : 'I turni del piano restano fermi finché non lo rinvia (o finché non ritiri il giro).'}</p>
       )}
 
       {giro?.stato === 'da_pubblicare' && (
-        <p className="text-blue-900">Deciso da {giro.deciso_da_nome ?? 'HR'} il {quando(giro.deciso_il)}: tocca alla referente pubblicare dal telefono del negozio{giro.pubblicato_il ? ` (ha già pubblicato una parte il ${quando(giro.pubblicato_il)})` : ''}.</p>
+        <p className="text-blue-900">Deciso da {giro.deciso_da_nome ?? 'HR'} il {quando(giro.deciso_il)}: tocca alla referente pubblicare dal computer del negozio{giro.pubblicato_il ? ` (ha già pubblicato una parte il ${quando(giro.pubblicato_il)})` : ''}.</p>
       )}
 
       {giro?.stato === 'all_azienda' && (

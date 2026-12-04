@@ -1,4 +1,4 @@
-// Turni del negozio: la pagina del telefono del negozio (account di cassa) per il giro del
+// Turni del negozio: la pagina del computer del negozio (account di cassa) per il giro del
 // piano turni (Patrizio, 03/12/2026, migration 531).
 //
 //   1. L'azienda manda il piano del mese: qui compare con i turni, settimana per settimana.
@@ -129,7 +129,7 @@ export default function TurniNegozio() {
 
   const blocca = () => { setSbloccato(false); setPin(''); setPieno(null) }
 
-  // Il telefono è condiviso: dopo 3 minuti senza tocchi, o se si passa ad altro, si blocca da solo.
+  // Il computer del negozio è condiviso: dopo 3 minuti senza usarlo, o se si passa ad altro, si blocca da solo.
   const ultimoTocco = useRef(Date.now())
   useEffect(() => {
     if (!sbloccato) return
@@ -208,6 +208,12 @@ export default function TurniNegozio() {
             {giro.nota_azienda && <p className="mt-1">Nota dell'azienda: «{giro.nota_azienda}»</p>}
             {giro.nota_decisione && <p className="mt-1">Nota sulla decisione: «{giro.nota_decisione}»</p>}
           </div>
+
+          {giro.prova && (
+            <div className="rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
+              <strong>Giro di prova.</strong> Funziona come quello vero, ma niente viene pubblicato e nessuna collega riceve niente: i turni veri del negozio non cambiano.
+            </div>
+          )}
 
           {/* PIN della referente o della vice */}
           {(giro.stato === 'alla_referente' || giro.stato === 'da_pubblicare') && (
@@ -428,7 +434,9 @@ export default function TurniNegozio() {
               setPubblica(false)
               blocca()
               void avvisaPerMail(giro.id, 'pubblicato')
-              setFinito(r.restano === 0
+              setFinito(r.prova
+                ? `Prova: con questa pubblicazione sarebbero usciti ${r.pubblicati} turni${r.restano ? `, ne resterebbero ${r.restano} nelle altre settimane` : ''}. Nella prova nessun turno è stato pubblicato e nessuno ha ricevuto niente.`
+                : r.restano === 0
                 ? `Finito, tutti i turni del mese sono pubblicati (${r.pubblicati} in questa volta): ogni persona li vede nell'app.`
                 : `Pubblicati ${r.pubblicati} turni: ogni persona li vede nell'app. Restano ${r.restano} turni da pubblicare nelle altre settimane.`)
               await carica()
