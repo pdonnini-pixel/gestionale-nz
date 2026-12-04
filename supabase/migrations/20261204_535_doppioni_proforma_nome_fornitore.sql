@@ -256,12 +256,14 @@ CREATE OR REPLACE FUNCTION public.rpc_detect_notula_duplicates(p_company uuid)
  STABLE
  SET search_path TO 'public', 'pg_temp', 'extensions'
 AS $function$
-  WITH manual AS (
-    SELECT id, invoice_number, invoice_date, gross_amount, status::text AS st, supplier_id, supplier_vat, supplier_name
+  WITH manual AS MATERIALIZED (  -- 535: nome pulito calcolato una volta per riga
+    SELECT id, invoice_number, invoice_date, gross_amount, status::text AS st, supplier_id, supplier_vat, supplier_name,
+           public.fn_normalize_supplier_name(supplier_name) AS n
     FROM payables WHERE company_id=p_company AND electronic_invoice_id IS NULL AND acube_uuid IS NULL
       AND status IS DISTINCT FROM 'annullato' AND COALESCE(installment_number,1)=1),
-  acube AS (
-    SELECT id, invoice_number, invoice_date, gross_amount, status::text AS st, supplier_id, supplier_vat, supplier_name
+  acube AS MATERIALIZED (
+    SELECT id, invoice_number, invoice_date, gross_amount, status::text AS st, supplier_id, supplier_vat, supplier_name,
+           public.fn_normalize_supplier_name(supplier_name) AS n
     FROM payables WHERE company_id=p_company AND electronic_invoice_id IS NOT NULL
       AND status IS DISTINCT FROM 'annullato' AND COALESCE(installment_number,1)=1 AND COALESCE(installment_total,1)=1),
   pairs AS (
@@ -274,8 +276,7 @@ AS $function$
           OR (m.supplier_id IS NOT NULL AND a.supplier_id=m.supplier_id)
           OR (m.supplier_name IS NOT NULL AND a.supplier_name=m.supplier_name)
           -- 535: riga manuale senza P.IVA, stesso nome pulito
-          OR (COALESCE(m.supplier_vat,'')='' AND length(public.fn_normalize_supplier_name(m.supplier_name))>=4
-              AND public.fn_normalize_supplier_name(m.supplier_name)=public.fn_normalize_supplier_name(a.supplier_name)))
+          OR (COALESCE(m.supplier_vat,'')='' AND length(m.n)>=4 AND m.n=a.n))
      AND ((public.fn_normalize_invoice_number(m.invoice_number)<>'' AND public.fn_normalize_invoice_number(m.invoice_number)=public.fn_normalize_invoice_number(a.invoice_number))
           OR (m.gross_amount IS NOT NULL AND m.gross_amount<>0 AND abs(coalesce(a.gross_amount,0)-m.gross_amount)<0.01
               AND m.invoice_date IS NOT NULL AND a.invoice_date IS NOT NULL AND m.invoice_date BETWEEN (a.invoice_date-200) AND (a.invoice_date+45))))
@@ -318,7 +319,7 @@ BEGIN
     payment_method_code=COALESCE(m.payment_method_code,a.payment_method_code), cost_category_id=COALESCE(m.cost_category_id,a.cost_category_id),
     -- 535: senza P.IVA la riga passa alla scheda del fornitore della fattura
     supplier_id=CASE WHEN COALESCE(m.supplier_vat,'')='' AND a.supplier_id IS NOT NULL THEN a.supplier_id ELSE m.supplier_id END,
-    supplier_name=CASE WHEN COALESCE(m.supplier_vat,'')='' AND a.supplier_id IS NOT NULL THEN a.supplier_name ELSE m.supplier_name END,
+    supplier_name=CASE WHEN COALESCE(m.supplier_vat,'')='' AND a.supplier_id IS NOT NULL THEN COALESCE(a.supplier_name,m.supplier_name) ELSE m.supplier_name END,
     supplier_vat=COALESCE(NULLIF(m.supplier_vat,''),a.supplier_vat),
     document_type=CASE WHEN m.document_type IN ('proforma','notula','parcella') THEN 'fattura' ELSE m.document_type END,
     notes=COALESCE(NULLIF(m.notes,''),'')||CASE WHEN COALESCE(m.notes,'')<>'' THEN ' ' ELSE '' END||'[Notula agganciata alla fattura SDI '||COALESCE(a.invoice_number,'')||']'
