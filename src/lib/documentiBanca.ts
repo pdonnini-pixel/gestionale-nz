@@ -605,7 +605,9 @@ export function leggiDistintaMps(righe: string[]): DistintaRiba | null {
   }
 
   const RE_DATE = /(\d{2}\/\d{2}\/\d{2,4})\s+(\d{2}\/\d{2}\/\d{2,4})\b(.*)$/
-  const RE_PIVA = /(?:IT)?(\d{11})\b/
+  // P.IVA di 11 cifre, oppure il codice fiscale di 16 caratteri delle ditte
+  // individuali (NOIR, MANICHINI: la banca le identifica cosi', 04/12/2026).
+  const RE_PIVA = /(?:IT)?(\d{11})\b|\b([A-Z]{6}[0-9LMNPQRSTUV]{2}[A-Z][0-9LMNPQRSTUV]{2}[A-Z][0-9LMNPQRSTUV]{3}[A-Z])\b/i
   // Righe di pagina (intestazione della tabella, piede con l'indirizzo, data di stampa).
   const scarta = (r: string) => /(https?:\/\/|^\d{2}\/\d{2}\/\d{2},\s*\d{2}:\d{2}|Creaz\.\s*Scad\.|DETTAGLIO DISPOSIZIONI|Distinta di Ritiro effetti)/i.test(r)
   let blocco: string[] = []
@@ -646,7 +648,7 @@ export function leggiDistintaMps(righe: string[]): DistintaRiba | null {
     out.disposizioni.push({
       row_no: out.disposizioni.length + 1,
       beneficiario: norm(b[0]) || null,
-      vat: iva ? iva[1] : null,
+      vat: iva ? (iva[1] ?? iva[2].toUpperCase()) : null,
       due_date: scad,
       amount: importo,
       causale,
@@ -726,8 +728,8 @@ export function leggiDistintaEffettiPagati(righe: string[]): DistintaRiba | null
     if (!b) continue
     if (!b.dopoDomiciliataria) {
       if (/^Domiciliataria\b/i.test(r)) { b.dopoDomiciliataria = true; continue }
-      const iva = /(?:^|\s)(?:IT)?(\d{11})$/.exec(r)
-      if (iva && !b.vat) b.vat = iva[1]
+      const iva = /(?:^|\s)(?:IT)?(\d{11})$|(?:^|\s)([A-Z]{6}[0-9LMNPQRSTUV]{2}[A-Z][0-9LMNPQRSTUV]{2}[A-Z][0-9LMNPQRSTUV]{3}[A-Z])$/i.exec(r)
+      if (iva && !b.vat) b.vat = iva[1] ?? iva[2].toUpperCase()
       continue
     }
     b.causale = b.causale.endsWith('-') ? b.causale + r : (b.causale ? `${b.causale} ${r}` : r)

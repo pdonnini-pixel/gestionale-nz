@@ -1,3 +1,24 @@
+> ## RiBa da ottobre 2025 a luglio 2026: addebiti riconciliati ma scadenze «a mano» (04/12/2026)
+>
+> `NZ_ONLY_20261204_564` (gia' eseguita, il file e' la traccia). I 29 addebiti MPS «effetti
+> ritirati» di quel periodo erano stati ricostruiti dalle distinte il 04/09/2026 e segnati
+> riconciliati, con la nota degli effetti, senza legare le rate: lo Scadenzario mostrava
+> «Chiusa a mano» anche dove l'estratto c'era. Il motore (`try_match_riba_effetti_da_distinta`)
+> non riprende un addebito gia' riconciliato. Agganciate 95 rate (86 effetti) dove una sola
+> composizione torna entro 2 centesimi; le altre restano chiuse a mano, elenco e motivo in
+> `_bkp_riba_aggancio_proposte_20261204.esito`. **Da ricordare**: un addebito si segna
+> riconciliato solo insieme alle rate che paga, mai da solo con una nota.
+> Secondo giro dello stesso giorno: la distinta identifica il creditore con il **codice
+> fiscale** quando e' una ditta individuale (NOIR, MANICHINI), e il confronto per sole cifre
+> della P.IVA non lo riconosceva. Rilanciato confrontando P.IVA e codice fiscale: +3 rate NOIR
+> (30, 62, 73/2026). ARCO e DENIM: aggiunto in anagrafica il codice della distinta come codice
+> fiscale. **Sistemato con la 565 (NZ e Zago)**: `riba_id_norm` tiene le lettere (toglie solo
+> spazi, simboli e «IT» davanti a una P.IVA), e `apply_riba_distinta`, `riba_gruppo_proposto` e
+> `riba_stesso_fornitore` la usano su tutti e due i lati, cercando il fornitore anche su
+> `fiscal_code`/`codice_fiscale`. Anche il lettore dei PDF MPS (`src/lib/documentiBanca.ts`)
+> prendeva solo 11 cifre: ora legge anche il codice fiscale di 16 caratteri. **Da ricordare**:
+> mai normalizzare un identificativo con `[^0-9]`, il codice fiscale ha le lettere.
+>
 > ## GRUPPO FB: i 30,00 della 4340 recuperati nella 5828, e la 3657 rata 3 chiusa senza prove (04/12/2026)
 >
 > `NZ_ONLY_20261204_536`. L'effetto del 30/09 «ACC FATT N 4340 MENO NC 4336 E 4307» valeva 522,95
