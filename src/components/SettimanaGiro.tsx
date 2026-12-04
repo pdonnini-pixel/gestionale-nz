@@ -79,11 +79,11 @@ export default function SettimanaGiro(props: SettimanaGiroProps) {
   const dellaPersona = (p: string) => qui.filter((a) => !a.data && a.employeeId === p && a.regola !== 'ore_contratto')
   const senzaPosto = qui.filter((a) => !a.data && !a.employeeId)
   const tutti = turni.map(versoTurno)
-  const bordo = props.bordo === 'verde' ? 'border-2 border-emerald-500' : props.bordo === 'rosso' ? 'border-2 border-red-400' : 'border border-slate-200'
+  const bordo = props.bordo === 'verde' ? 'border-4 border-emerald-600' : props.bordo === 'rosso' ? 'border-4 border-red-600' : 'border border-slate-300'
 
   return (
     <div className={`rounded-xl bg-white overflow-hidden ${bordo}`}>
-      {props.titolo && <div className="px-3 py-2 border-b border-slate-100 text-sm">{props.titolo}</div>}
+      {props.titolo && <div className={`px-3 py-2 border-b text-sm font-medium ${props.bordo === 'verde' ? 'bg-emerald-50 border-emerald-200 text-emerald-900' : props.bordo === 'rosso' ? 'bg-red-50 border-red-200 text-red-900' : 'border-slate-100'}`}>{props.titolo}</div>}
       <div className="overflow-x-auto">
         <table className="min-w-full text-xs">
           <thead className="bg-slate-50 text-slate-600">
@@ -125,7 +125,7 @@ export default function SettimanaGiro(props: SettimanaGiroProps) {
                       : g.chiuso ? <span className="text-slate-300">·</span>
                       : <span className={preferiti.includes(giornoIso(d)) ? 'text-emerald-700' : 'text-slate-400'}>{preferiti.includes(giornoIso(d)) ? 'riposo preferito' : 'riposo'}</span>
                     const segni = dellaCella(p.id, d)
-                    const classi = `w-full rounded-md px-1 py-1.5 ${cambiato ? 'border-2 border-red-500 bg-red-50/40' : 'border border-slate-200'} ${bozza ? 'italic text-slate-500' : ''}`
+                    const classi = `w-full rounded-md px-1 py-1.5 ${cambiato ? 'border-[3px] border-red-600 bg-red-100 shadow-[0_0_0_1px_rgba(220,38,38,0.35)]' : 'border border-slate-300'} ${bozza ? 'italic text-slate-500' : ''}`
                     return (
                       <td key={d} className="px-1 py-1 text-center">
                         {props.onCella && !g.chiuso

@@ -41,7 +41,7 @@ describe('la settimana del giro', () => {
     expect(testo).toContain('In negozio');
     expect(testo).toContain('una persona sola');
     expect(testo).toContain('mancano');
-    expect(div.querySelectorAll('.border-red-500').length).toBe(1);
+    expect(div.querySelectorAll('.bg-red-100.border-red-600').length).toBe(1);
   });
 
   it('senza il PIN (solo nomi) non si rompe', () => {
