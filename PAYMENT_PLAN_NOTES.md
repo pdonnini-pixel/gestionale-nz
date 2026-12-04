@@ -11,7 +11,7 @@
 > 31/10 (`is_provisional_paid`), ma il fornitore non l'ha presentata ne' il 30/09 ne' il 31/10 ne'
 > il 30/11, e la sua nota in coppia 3797 rata 3 (-2.914,91) e' ancora aperta. L'effetto atteso era
 > 290,44 (come la rata 2 del 31/08). **Decisione di Patrizio del 04/12/2026: resta chiusa.**
-> Con lei si chiude la nota in coppia, 3797 rata 3 (`NZ_ONLY_20261204_537`): chiusa a mano e collegata
+> Con lei si chiude la nota in coppia, 3797 rata 3 (`NZ_ONLY_20261204_545` (applicata col nome 537)): chiusa a mano e collegata
 > alla 3657 rata 3, cosi' non compare piu' fra le note da scalare.
 
 > ## Una nota di credito non si paga, si scala: il controllo RiBa non vale per lei (02/12/2026)

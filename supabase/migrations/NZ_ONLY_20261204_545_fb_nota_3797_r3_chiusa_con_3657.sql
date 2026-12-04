@@ -1,6 +1,8 @@
 -- =============================================================================
 -- NZ_ONLY — GRUPPO FB: la nota 3797 rata 3 si chiude insieme alla 3657 rata 3
--- Applicata su NZ il 04/12/2026 via MCP. Dati NZ-specifici: non si replica.
+-- Applicata su NZ il 04/12/2026 via MCP col nome NZ_ONLY_20261204_537_fb_nota_3797_r3_chiusa_con_3657
+-- (cosi' compare in schema_migrations e nella nota di payable_actions); rinumerata 545
+-- perche' su main il 537 era gia' usato. Dati NZ-specifici: non si replica.
 -- Solo UPDATE e INSERT (collegamento e registro); nessun DELETE.
 -- Backup in public._bkp_fb_3797_r3_20261204.
 -- =============================================================================
@@ -19,7 +21,7 @@
 -- GUARDIE: si ferma se la nota non e' -2.914,91 aperta e libera, se la 3657
 -- rata 3 non e' chiusa, o se la nota e' gia' impegnata in un collegamento.
 --
--- Rollback: NZ_ONLY_20261204_537_fb_nota_3797_r3_chiusa_con_3657_ROLLBACK.sql
+-- Rollback: NZ_ONLY_20261204_545_fb_nota_3797_r3_chiusa_con_3657_ROLLBACK.sql
 -- =============================================================================
 
 BEGIN;
@@ -43,20 +45,20 @@ BEGIN
      AND p.status::text = 'nota_credito' AND COALESCE(p.closed_manually, false) = false
      AND p.bank_transaction_id IS NULL;
   IF v_ok <> 1 THEN
-    RAISE EXCEPTION '537: la 3797 rata 3 non e'' piu'' -2.914,91 aperta, fermarsi';
+    RAISE EXCEPTION '545: la 3797 rata 3 non e'' piu'' -2.914,91 aperta, fermarsi';
   END IF;
 
   SELECT p.company_id INTO v_company FROM public.payables p
    WHERE p.id = v_fatt AND p.supplier_vat = v_vat AND p.invoice_number = '3657'
      AND p.installment_number = 3 AND p.status::text = 'pagato';
   IF v_company IS NULL THEN
-    RAISE EXCEPTION '537: la 3657 rata 3 non e'' chiusa, fermarsi';
+    RAISE EXCEPTION '545: la 3657 rata 3 non e'' chiusa, fermarsi';
   END IF;
 
   IF EXISTS (SELECT 1 FROM public.payable_credit_note_links l
               WHERE l.credit_note_payable_id = v_nota
                 AND l.status::text IN ('pending','applied')) THEN
-    RAISE EXCEPTION '537: la nota e'' gia'' impegnata in un collegamento, fermarsi';
+    RAISE EXCEPTION '545: la nota e'' gia'' impegnata in un collegamento, fermarsi';
   END IF;
 
   UPDATE public.payables p
@@ -77,10 +79,10 @@ BEGIN
 
   INSERT INTO public.payable_actions (payable_id, action_type, amount, note, operator_name, performed_at)
   VALUES (v_nota, 'abbinamento_nc_riba', 2914.91,
-          'Nota di credito chiusa con la fattura 3657 rata 3 (migration NZ_ONLY_20261204_537)',
+          'Nota di credito chiusa con la fattura 3657 rata 3 (migration NZ_ONLY_20261204_545)',
           'Claude Code', now());
 
-  RAISE NOTICE '537: 3797 rata 3 chiusa e collegata alla 3657 rata 3';
+  RAISE NOTICE '545: 3797 rata 3 chiusa e collegata alla 3657 rata 3';
 END $$;
 
 COMMIT;

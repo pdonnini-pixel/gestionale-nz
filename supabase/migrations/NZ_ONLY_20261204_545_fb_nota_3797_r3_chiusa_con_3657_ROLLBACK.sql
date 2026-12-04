@@ -1,4 +1,4 @@
--- ROLLBACK della NZ_ONLY_20261204_537: riapre la nota 3797 rata 3 dal backup
+-- ROLLBACK della NZ_ONLY_20261204_545 (applicata col nome 537): riapre la nota 3797 rata 3 dal backup
 -- e annulla il collegamento con la 3657 rata 3. Solo UPDATE.
 BEGIN;
 
