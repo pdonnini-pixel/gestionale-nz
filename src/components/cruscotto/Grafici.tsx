@@ -86,7 +86,7 @@ export function ColonneMensili({ ora, prima, budget, meseParziale, ultimoMese, e
               <text x={cx} y={H - 8} textAnchor="middle" fontSize={11} fill={COLORI.testo2}>{nome}</text>
               {col(prima[i], cx - bar - 1, COLORI.prima)}
               {col(ora[i], cx + 1, COLORI.anno, meseParziale === i || daCaricare.includes(i) ? 0.55 : 1)}
-              {daCaricare.includes(i) && <text x={cx} y={y(0) - 6} textAnchor="middle" fontSize={10} fontWeight={600} fill="#b45309">da caricare</text>}
+              {daCaricare.includes(i) && <text x={cx + 4} y={y(0) - 6} transform={`rotate(-90 ${cx + 4} ${y(0) - 6})`} fontSize={10} fontWeight={600} fill="#b45309">da caricare</text>}
               {budget[i] ? <line x1={cx - bar - 4} x2={cx + bar + 4} y1={y(budget[i] as number)} y2={y(budget[i] as number)} stroke={COLORI.budget} strokeWidth={2} strokeLinecap="round" /> : null}
               <rect x={m.l + bw * i} y={m.t} width={bw} height={H - m.t - m.b} fill="transparent" tabIndex={0}
                 onPointerMove={e => setTip({ x: e.clientX, y: e.clientY, titolo: nome.toUpperCase(), righe })}
