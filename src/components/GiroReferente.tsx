@@ -7,8 +7,9 @@
 import { useEffect, useMemo, useState } from 'react'
 import { AlertTriangle, Check, Loader2, Send, Undo2, X } from 'lucide-react'
 import { useToast } from './Toast'
-import { avvisiDelGiro, conModifiche, giornoInParole, type AvvisoGiro, type ContestoGiro, type TurnoGiro } from '../lib/giroTurni'
+import { avvisiDelGiro, chiaveGiorno, conModifiche, giornoInParole, settimaneDelMese, type AvvisoGiro, type ContestoGiro, type TurnoGiro } from '../lib/giroTurni'
 import ListaAvvisiGiro, { LegendaAvvisi } from './ListaAvvisiGiro'
+import SettimanaGiro from './SettimanaGiro'
 import {
   avvisaPerMail, decidiGiro, inviaGiro, pinDellaGuida, ritiraGiro, type Giro, type ModificaGiro, type PinGuida,
 } from '../lib/giroTurniDb'
@@ -62,6 +63,13 @@ export default function GiroReferente(props: {
     const approvate = props.modifiche.filter((m) => decisioni[m.id] === 'approvata')
     return avvisiDelGiro(giro.contesto, conModifiche(giro.turni_azienda ?? [], approvate))
   }, [giro, props.modifiche, decisioni])
+
+  // Le settimane del mese con i turni dell'azienda e con quelli della referente, e i loro avvisi
+  const rinviato = giro?.stato === 'all_azienda'
+  const settimane = useMemo(() => (giro && rinviato ? settimaneDelMese(giro.contesto) : []), [giro, rinviato])
+  const copiaReferente = useMemo(() => (giro && rinviato ? conModifiche(giro.turni_azienda ?? [], props.modifiche) : []), [giro, rinviato, props.modifiche])
+  const avvisiAzienda = useMemo(() => (giro && rinviato ? avvisiDelGiro(giro.contesto, giro.turni_azienda ?? []) : []), [giro, rinviato])
+  const avvisiReferente = useMemo(() => (giro && rinviato ? avvisiDelGiro(giro.contesto, copiaReferente) : []), [giro, rinviato, copiaReferente])
 
   // La 531 non c'e' su questo gestionale: niente giro.
   if (pin === null && !giro) return null
@@ -209,15 +217,33 @@ export default function GiroReferente(props: {
             {giro.nota_referente && <> Nota: «{giro.nota_referente}»</>}
           </p>
           {props.modifiche.length > 0 && (
-            <>
-              <div className="flex justify-end gap-2 text-xs">
-                <button type="button" onClick={() => setDecisioni(Object.fromEntries(props.modifiche.map((m) => [m.id, 'approvata'])))} disabled={fermo}
-                  className="px-2 py-1 rounded border border-emerald-300 text-emerald-800 bg-white">Approva tutte</button>
-                <button type="button" onClick={() => setDecisioni(Object.fromEntries(props.modifiche.map((m) => [m.id, 'rifiutata'])))} disabled={fermo}
-                  className="px-2 py-1 rounded border border-red-300 text-red-800 bg-white">Rifiuta tutte</button>
-              </div>
-              <ul className="divide-y divide-slate-200 rounded-lg border border-slate-200 bg-white">
-                {props.modifiche.map((m) => (
+            <div className="flex justify-end gap-2 text-xs">
+              <button type="button" onClick={() => setDecisioni(Object.fromEntries(props.modifiche.map((m) => [m.id, 'approvata'])))} disabled={fermo}
+                className="px-2 py-1 rounded border border-emerald-300 text-emerald-800 bg-white">Approva tutte</button>
+              <button type="button" onClick={() => setDecisioni(Object.fromEntries(props.modifiche.map((m) => [m.id, 'rifiutata'])))} disabled={fermo}
+                className="px-2 py-1 rounded border border-red-300 text-red-800 bg-white">Rifiuta tutte</button>
+            </div>
+          )}
+          {/* Settimana per settimana (Patrizio, 04/12/2026): sopra come l'ha mandata l'azienda, sotto con le
+              modifiche della referente riquadrate in rosso, e sotto ancora le modifiche da decidere. Le
+              settimane senza modifiche una volta sola, con il bordo verde. */}
+          {settimane.map((sett) => {
+            const mods = props.modifiche.filter((m) => sett.date.includes(m.data))
+            const dal = `${Number(sett.lunedi.slice(8))}/${Number(sett.lunedi.slice(5, 7))}`
+            if (!mods.length) return (
+              <SettimanaGiro key={sett.lunedi} ctx={giro.contesto} lunedi={sett.lunedi} turni={giro.turni_azienda ?? []} avvisi={avvisiAzienda} bordo="verde"
+                titolo={<span className="font-semibold text-slate-800">Settimana dal {dal}: <span className="text-emerald-700">nessuna modifica</span></span>} />
+            )
+            const cambiati = new Set(mods.map((m) => chiaveGiorno(m.employee_id, m.data)))
+            return (
+              <section key={sett.lunedi} className="rounded-xl border border-red-200 bg-red-50/30 p-2 space-y-2">
+                <h5 className="font-semibold text-slate-800 px-1">Settimana dal {dal}: {mods.length} {mods.length === 1 ? 'modifica' : 'modifiche'} della referente</h5>
+                <SettimanaGiro ctx={giro.contesto} lunedi={sett.lunedi} turni={giro.turni_azienda ?? []} avvisi={avvisiAzienda}
+                  titolo={<span className="font-medium text-slate-700">Come l'ha mandata l'azienda</span>} />
+                <SettimanaGiro ctx={giro.contesto} lunedi={sett.lunedi} turni={copiaReferente} avvisi={avvisiReferente} cambiati={cambiati} bordo="rosso"
+                  titolo={<span className="font-medium text-red-800">Con le modifiche della referente (riquadrate in rosso)</span>} />
+                <ul className="divide-y divide-slate-200 rounded-lg border border-slate-200 bg-white">
+                    {mods.map((m) => (
                   <li key={m.id} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2">
                     <div>
                       <p className="font-medium text-slate-800">{nomi.get(m.employee_id) ?? 'Persona'} {giornoInParole(m.data)}: {orario(m.prima)} → {orario(m.dopo)}</p>
@@ -231,9 +257,10 @@ export default function GiroReferente(props: {
                     </div>
                   </li>
                 ))}
-              </ul>
-            </>
-          )}
+                </ul>
+              </section>
+            )
+          })}
           {(giro.avvisi ?? []).length > 0 && (
             <details className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-amber-900">
               <summary className="cursor-pointer font-semibold inline-flex items-center gap-1.5"><AlertTriangle size={14} /> La referente ha inviato con {giro.avvisi.length} avvisi</summary>

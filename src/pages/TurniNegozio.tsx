@@ -16,9 +16,9 @@ import { AlertTriangle, CalendarDays, Check, ChevronLeft, ChevronRight, Loader2,
 import PageHeader from '../components/PageHeader'
 import { Modal } from '../components/ui/Modal'
 import { useToast } from '../components/Toast'
-import { giorniDellaSettimana, oreEMinuti, NOMI_GIORNO_BREVI, giornoIso } from '../lib/turni'
+import { giorniDellaSettimana, oreEMinuti } from '../lib/turni'
 import {
-  avvisiDelGiro, avvisiFerie, chiaveGiorno, differenze, giornoInParole, orariDelGiorno, oreSettimanaPersona,
+  avvisiDelGiro, avvisiFerie, chiaveGiorno, differenze, giornoInParole, orariDelGiorno,
   pausaDelTurno, settimaneDelMese, type AvvisoGiro, type TurnoGiro,
 } from '../lib/giroTurni'
 import {
@@ -26,8 +26,9 @@ import {
   type FerieGiro, type NegozioGiro, type OrarioGiro,
 } from '../lib/giroTurniDb'
 import type { ContestoGiro } from '../lib/giroTurni'
-import { livelloDi, oreMancantiSettimana, versoTurno } from '../lib/giroTurni'
+import { livelloDi } from '../lib/giroTurni'
 import ListaAvvisiGiro, { contaPerLivello, LegendaAvvisi } from '../components/ListaAvvisiGiro'
+import SettimanaGiro from '../components/SettimanaGiro'
 
 const MESI = ['gennaio', 'febbraio', 'marzo', 'aprile', 'maggio', 'giugno', 'luglio', 'agosto', 'settembre', 'ottobre', 'novembre', 'dicembre']
 const meseInParole = (mese: string) => `${MESI[Number(mese.slice(5, 7)) - 1]} ${mese.slice(0, 4)}`
@@ -279,69 +280,13 @@ export default function TurniNegozio() {
           )}
 
           {sett && (
-            <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white">
-              <table className="min-w-full text-xs">
-                <thead className="bg-slate-50 text-slate-600">
-                  <tr>
-                    <th className="px-2 py-2 text-left font-medium sticky left-0 bg-slate-50">Persona</th>
-                    {giorniDellaSettimana(sett.lunedi).map((d) => {
-                      const g = ctx.giorni.find((x) => x.data === d)
-                      return (
-                        <th key={d} className={`px-2 py-2 font-medium text-center ${!g ? 'text-slate-300' : g.chiuso ? 'text-slate-400' : ''}`}>
-                          {NOMI_GIORNO_BREVI[giornoIso(d)]} {Number(d.slice(8))}{g?.chiuso ? ' chiuso' : ''}
-                        </th>
-                      )
-                    })}
-                    <th className="px-2 py-2 font-medium text-right">Ore</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {ctx.persone.map((p) => {
-                    const ore = oreSettimanaPersona(ctx, turni, sett.lunedi, p.id)
-                    const oltre = completo && p.oreSett != null && ore.fatte > ore.disponibili + 0.25
-                    // le ore della settimana devono tornare con il contratto (Patrizio, 04/12/2026)
-                    const manca = completo ? oreMancantiSettimana(p, turni.map(versoTurno), sett.lunedi, ctx.giorni.map((g) => g.data)) : 0
-                    const preferiti = ctx.riposi?.preferiti?.[p.id] ?? []
-                    return (
-                      <tr key={p.id} className="border-t border-slate-100">
-                        <td className="px-2 py-2 font-medium text-slate-800 whitespace-nowrap sticky left-0 bg-white">{p.nome}</td>
-                        {giorniDellaSettimana(sett.lunedi).map((d) => {
-                          const g = ctx.giorni.find((x) => x.data === d)
-                          if (!g) return <td key={d} className="px-2 py-2 text-center text-slate-300">·</td>
-                          const del = turni.filter((t) => t.employee_id === p.id && t.data === d)
-                          const ferie = ferieMese.find((f) => f.employee_id === p.id && f.data === d)
-                          const cambiato = cambiati.has(chiaveGiorno(p.id, d))
-                          const bozza = del.some((t) => t.stato === 'bozza') && (giro.stato === 'da_pubblicare' || giro.stato === 'chiuso')
-                          const contenuto = del.length
-                            ? del.map((t) => <div key={t.inizio}>{orario(t)}{t.pausa_minuti ? <span className="text-slate-400"> · {t.pausa_minuti}'</span> : null}</div>)
-                            : ferie?.tipo === 'giornata' ? <span className="text-emerald-700">ferie</span>
-                            : (p.nonDisponibile ?? []).includes(d) ? <span className="text-slate-400">non disp.</span>
-                            : preferiti.includes(giornoIso(d)) ? <span className="text-emerald-700">riposo preferito</span>
-                            : <span className="text-slate-400">riposo</span>
-                          return (
-                            <td key={d} className="px-1 py-1 text-center">
-                              {puoCambiare && !g.chiuso ? (
-                                <button onClick={() => setCella({ persona: p.id, data: d })}
-                                  className={`w-full rounded-md px-1 py-1.5 border ${cambiato ? 'border-amber-400 bg-amber-50' : 'border-slate-200 hover:bg-slate-50'}`}>
-                                  {contenuto}
-                                </button>
-                              ) : (
-                                <div className={`rounded-md px-1 py-1.5 ${cambiato && giro.stato !== 'chiuso' ? 'bg-amber-50' : ''} ${bozza ? 'text-slate-500 italic' : ''}`}>{contenuto}</div>
-                              )}
-                            </td>
-                          )
-                        })}
-                        <td className={`px-2 py-2 text-right whitespace-nowrap ${manca > 0 ? 'bg-red-50 text-red-700 font-semibold' : oltre ? 'text-amber-700 font-semibold' : 'text-slate-600'}`}>
-                          {oreEMinuti(ore.fatte)}{completo && p.oreSett != null ? ` / ${oreEMinuti(ore.disponibili)}` : ''}
-                          {manca > 0 && <span className="block text-[10px] font-semibold">mancano {oreEMinuti(manca)}</span>}
-                        </td>
-                      </tr>
-                    )
-                  })}
-                </tbody>
-              </table>
-              <p className="px-3 py-2 text-[11px] text-slate-500 border-t border-slate-100">
-                In giallo i giorni cambiati rispetto al piano dell'azienda. Ore: lavorate nella settimana / ore di contratto che restano (tolte ferie e giorni dell'altro mese); in rosso se non tornano: le ore che mancano vanno in un turno o diventano un permesso che l'azienda propone.
+            <div>
+              <SettimanaGiro ctx={ctx} lunedi={sett.lunedi} turni={turni} avvisi={avvisi}
+                cambiati={giro.stato !== 'chiuso' ? cambiati : undefined} ferie={ferieMese}
+                bozzeInCorsivo={giro.stato === 'da_pubblicare' || giro.stato === 'chiuso'}
+                onCella={puoCambiare ? (persona, data) => setCella({ persona, data }) : undefined} />
+              <p className="px-1 pt-2 text-[11px] text-slate-500">
+                Riquadrati in rosso i giorni cambiati rispetto al piano dell'azienda. Le segnalazioni stanno nel giorno e sulla persona, nella colonna Ore (lavorate / contratto che resta, in rosso se mancano ore: vanno in un turno o diventano un permesso che l'azienda propone) e nella riga «In negozio». Rosso da sistemare, arancione regola del negozio, grigio facoltativo.
                 {(giro.stato === 'da_pubblicare' || giro.stato === 'chiuso') && ' In corsivo i turni non ancora pubblicati.'}
               </p>
             </div>

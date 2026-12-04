@@ -213,7 +213,11 @@ export default function PianiMensili({ companyId, outletId, nomeNegozio, dati, p
   const { toast } = useToast();
   // conferme dentro il gestionale, non del browser (Patrizio, 26/11/2026)
   const { conferma } = useConferma();
-  const [mese, setMese] = useState(() => ultimoMeseScelto ?? meseSuccessivo(oggiRoma().slice(0, 7), 1));
+  // ?mese=AAAA-MM nell'indirizzo (il link della mail del giro, 04/12/2026) vince sull'ultimo mese visto
+  const [mese, setMese] = useState(() => {
+    const dalLink = new URLSearchParams(window.location.search).get('mese');
+    return dalLink && /^\d{4}-\d{2}$/.test(dalLink) ? dalLink : ultimoMeseScelto ?? meseSuccessivo(oggiRoma().slice(0, 7), 1);
+  });
   useEffect(() => { ultimoMeseScelto = mese; }, [mese]);
   const [piani, setPiani] = useState<Piano[]>([]);
   const [eHr, setEHr] = useState(false);

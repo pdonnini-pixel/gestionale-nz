@@ -134,7 +134,8 @@ Deno.serve(async (req: Request) => {
     // (il gestionale del tenant che ha chiamato), solo un sito Netlify in https e senza percorso
     const origine = (req.headers.get("origin") ?? "").trim();
     const base = (((settings?.app_url as string | null) ?? "") || (/^https:\/\/[a-z0-9-]+\.netlify\.app$/i.test(origine) ? origine : "")).replace(/\/$/, "");
-    const link = base ? `${base}${daAzienda ? "/turni-negozio" : "/dipendenti/turni"}` : null;
+    // all'azienda il link apre proprio quel negozio e quel mese del piano (Patrizio, 04/12/2026)
+    const link = base ? `${base}${daAzienda ? "/turni-negozio" : `/dipendenti/turni/mese?negozio=${encodeURIComponent(String(g.outlet_id))}&mese=${String(g.mese).slice(0, 7)}`}` : null;
     const testi: Record<Evento, { subject: string; righe: string[] }> = {
       inviato: {
         subject: `Turni di ${mese} da guardare: ${nomeNegozio}`,
