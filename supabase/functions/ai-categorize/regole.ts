@@ -109,7 +109,7 @@ export function normalizza(testo: string | null | undefined): string {
   return (testo || '')
     .toLowerCase()
     .normalize('NFD')
-    .replace(/[̀-ͯ]/g, '')
+    .replace(/[\u0300-\u036f]/g, '')
     .replace(/\s+/g, ' ')
     .trim();
 }
