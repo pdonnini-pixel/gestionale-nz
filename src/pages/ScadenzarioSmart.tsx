@@ -2087,6 +2087,9 @@ const ScadenzarioSmart = () => {
 
       const nSalvate = Array.isArray(salvate) ? salvate.length : 0;
       if (nSalvate < rows.length && invoiceData.invoiceNumber) {
+        // Nessuna riga salvata: la ricorrenza appena creata resterebbe senza scadenze
+        // (oggi non capita, la rata 1 con recurring_cost_id il trigger la lascia passare).
+        if (nSalvate === 0 && recurringId) await supabase.from('recurring_costs').delete().eq('id', recurringId);
         // Cerco la scadenza già presente che il database ha tenuto al posto della nuova.
         let q = supabase.from('payables')
           .select('id, status, notes, gross_amount, amount_paid, due_date, invoice_date, installment_number')
