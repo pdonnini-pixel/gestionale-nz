@@ -36,7 +36,7 @@ import {
   statusConfig, paymentMethodLabels, paymentGroups, toDbPaymentMethod,
   ESTIMATE_HORIZON_MONTHS, ESTIMATE_MATCH_TOLERANCE_PCT, ESTIMATE_MATCH_TOLERANCE_ABS,
   RECURRENCE_STEP_MONTHS, normSupplier, categorizeIncome,
-  documentTypeLabel, notaDistintaNC,
+  documentTypeLabel, notaDistintaNC, motivoAnnullamento,
   isRibaMethod, RIBA_PROVVISORIE_FILTER, provisionalRatesByInvoice, provisionalSiblingsOf,
 } from './scadenzario/helpers';
 import { StatusPill, Modal } from './scadenzario/SharedUI';
@@ -2073,11 +2073,78 @@ const ScadenzarioSmart = () => {
         installment_total: nRate > 1 ? nRate : null,
         recurring_cost_id: idx === 0 ? recurringId : null,
       }));
-      const { error: payErr } = await supabase.from('payables').insert(rows as never);
+      // .select('id'): il trigger fn_prevent_duplicate_payable può scartare una riga
+      // (RETURN NULL) senza dare errore quando esiste già la stessa scadenza a mano
+      // (stesso numero e fornitore). Senza contare le righe salvate la pagina diceva
+      // «Scadenza creata» anche quando non c'era niente di nuovo (proforma 505, 04/12/2026).
+      const { data: salvate, error: payErr } = await supabase.from('payables').insert(rows as never).select('id');
       if (payErr) {
         // Rollback ricorrenza per non lasciare orfani.
         if (recurringId) await supabase.from('recurring_costs').delete().eq('id', recurringId);
         toast({ type: 'error', message: 'Errore creazione scadenza: ' + payErr.message });
+        return;
+      }
+
+      const nSalvate = Array.isArray(salvate) ? salvate.length : 0;
+      if (nSalvate < rows.length && invoiceData.invoiceNumber) {
+        // Nessuna riga salvata: la ricorrenza appena creata resterebbe senza scadenze
+        // (oggi non capita, la rata 1 con recurring_cost_id il trigger la lascia passare).
+        if (nSalvate === 0 && recurringId) await supabase.from('recurring_costs').delete().eq('id', recurringId);
+        // Cerco la scadenza già presente che il database ha tenuto al posto della nuova.
+        let q = supabase.from('payables')
+          .select('id, status, notes, gross_amount, amount_paid, due_date, invoice_date, installment_number')
+          .eq('company_id', String(COMPANY_ID)).is('electronic_invoice_id', null)
+          .eq('invoice_number', invoiceData.invoiceNumber);
+        q = supplierId ? q.eq('supplier_id', supplierId) : q.eq('supplier_name', effectiveName);
+        const { data: esistenti } = await q;
+        const gia = (esistenti || []) as { id: string; status: string | null; notes: string | null; gross_amount: number | null; amount_paid: number | null; due_date: string | null; invoice_date: string | null; installment_number: number | null }[];
+        const annullate = gia.filter(g => g.status === 'annullato');
+        const doc = `${invoiceData.invoiceNumber}${effectiveName ? ` di ${effectiveName}` : ''}`;
+        setModals(prev => ({ ...prev, invoice: { open: false, data: null } }));
+
+        if (nSalvate === 0 && rows.length === 1 && annullate.length === 1 && gia.length === 1) {
+          const vecchia = annullate[0];
+          const motivo = motivoAnnullamento(vecchia.notes);
+          const ok = await askConfirm(
+            `La scadenza ${doc} esiste già ed è annullata${motivo ? ` (motivo: ${motivo})` : ''}, quindi non ne è stata creata una nuova.\n\n`
+            + `Vuoi ripristinarla con l'importo e la scadenza che hai appena inserito (${fmt(rows[0].gross_amount)}, scadenza ${fmtDate(rows[0].due_date)})?`,
+          );
+          if (!ok) {
+            toast({ type: 'warning', message: `Nessuna scadenza creata: la ${doc} resta annullata.` });
+            fetchData();
+            return;
+          }
+          // Ripristino: si riapre la riga esistente (mai una seconda riga con lo
+          // stesso numero, l'indice unico non esclude le annullate).
+          const pagato = Number(vecchia.amount_paid) || 0;
+          const lordo = Number(rows[0].gross_amount) || 0;
+          const chi = [profile?.first_name, profile?.last_name].filter(Boolean).join(' ') || profile?.email || '';
+          const nota = `${todayYMD().split('-').reverse().join('/')}: annullamento revocato dallo Scadenzario`
+            + `${chi ? ` (${chi})` : ''}, ricreata a mano`
+            + `${motivo ? `; il motivo dell'annullamento era «${motivo}»` : ''}.`;
+          const { error: upErr } = await supabase.from('payables').update({
+            status: 'da_pagare',
+            due_date: rows[0].due_date,
+            gross_amount: lordo,
+            amount_remaining: Math.max(0, lordo - pagato),
+            invoice_date: rows[0].invoice_date || vecchia.invoice_date,
+            notes: [vecchia.notes, nota].filter(Boolean).join(' | '),
+          } as never).eq('id', vecchia.id).eq('status', 'annullato');
+          if (upErr) {
+            toast({ type: 'error', message: 'Ripristino non riuscito: ' + upErr.message });
+          } else {
+            toast({ type: 'success', message: `Scadenza ${doc} ripristinata.` });
+          }
+          fetchData();
+          return;
+        }
+
+        if (gia.length > 0 && annullate.length < gia.length) {
+          toast({ type: 'info', message: `La scadenza ${doc} esisteva già: è stata aggiornata con i dati inseriti, non ne è stata creata una seconda.` });
+        } else {
+          toast({ type: 'warning', message: `Nessuna nuova scadenza: la ${doc} esiste già${annullate.length ? ' ed è annullata' : ''}. La trovi nello Scadenzario con il filtro di stato «Annullato».` });
+        }
+        fetchData();
         return;
       }
 
@@ -2088,7 +2155,7 @@ const ScadenzarioSmart = () => {
       console.error('Error creating scadenza:', error);
       toast({ type: 'error', message: 'Errore creazione scadenza: ' + (error instanceof Error ? error.message : String(error)) });
     }
-  }, [COMPANY_ID, suppliers, toast, pdvLabels]);
+  }, [COMPANY_ID, suppliers, toast, pdvLabels, askConfirm, profile]);
 
   type SupplierData = {
     name: string; vat?: string; fiscal?: string; iban?: string; category?: string; paymentMethod?: string
