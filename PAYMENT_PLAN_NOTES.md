@@ -1,3 +1,17 @@
+> ## GRUPPO FB: i 30,00 della 4340 recuperati nella 5828, e la 3657 rata 3 chiusa senza prove (04/12/2026)
+>
+> `NZ_ONLY_20261204_536`. L'effetto del 30/09 «ACC FATT N 4340 MENO NC 4336 E 4307» valeva 522,95
+> invece di 552,95: 30,00 rimasti aperti sulla 4340 rata 2. Il 12/10 Sabrina ha scritto che il
+> fornitore li avrebbe messi su una RiBa successiva: sono arrivati il 30/11 nell'effetto della 5828
+> («+ DIFF 30»), che la 516 ha gia' registrato. Stavano quindi due volte nel debito: la 536 chiude
+> la 4340 rata 2 (decisione di Patrizio). Conseguenza: l'aumento di debito della 516 e' di fatto
+> 1.983,05, non 2.013,05, perche' i 30,00 erano gia' contati.
+>
+> **Da sapere**: la 3657 rata 3 (3.205,35) risulta pagata solo per la chiusura provvisoria RiBa del
+> 31/10 (`is_provisional_paid`), ma il fornitore non l'ha presentata ne' il 30/09 ne' il 31/10 ne'
+> il 30/11, e la sua nota in coppia 3797 rata 3 (-2.914,91) e' ancora aperta. L'effetto atteso era
+> 290,44 (come la rata 2 del 31/08). Non toccata: da chiarire con il fornitore.
+
 > ## Una nota di credito non si paga, si scala: il controllo RiBa non vale per lei (02/12/2026)
 >
 > Migration `20261202_519` su **NZ e Zago**, impronta di `rpc_confirm_riba_distinta_line`
