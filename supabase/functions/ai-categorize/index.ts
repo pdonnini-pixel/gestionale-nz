@@ -131,7 +131,7 @@ Deno.serve(async (req: Request) => {
       const fornitori = [...new Set(righe.filter(r => !r.cost_category_id && r.supplier_id).map(r => r.supplier_id as string))];
       const catFornitore = new Map<string, string>();
       for (let i = 0; i < fornitori.length; i += 200) {
-        const { data, error } = await admin.from('suppliers').select('id, default_cost_category_id').in('id', fornitori.slice(i, i + 200));
+        const { data, error } = await admin.from('suppliers').select('id, default_cost_category_id').eq('company_id', companyId).in('id', fornitori.slice(i, i + 200));
         if (error) throw error;
         for (const s of (data || [])) if (s.default_cost_category_id) catFornitore.set(s.id, s.default_cost_category_id);
       }
@@ -188,7 +188,7 @@ Deno.serve(async (req: Request) => {
           scritture.push(async () => {
             const { error } = await admin.from('cash_movements').update({
               ai_category_id: p.categoryId, ai_confidence: p.confidence, ai_categorized_at: now, ai_method: p.method,
-            }).eq('id', mov.id);
+            }).eq('id', mov.id).eq('company_id', companyId).is('cost_category_id', null);
             if (error) { errori++; console.error('[ai-categorize] update', mov.id, error.message); }
           });
         } else if (mov.ai_category_id) {
@@ -196,7 +196,7 @@ Deno.serve(async (req: Request) => {
           scritture.push(async () => {
             const { error } = await admin.from('cash_movements').update({
               ai_category_id: null, ai_confidence: null, ai_categorized_at: null, ai_method: null,
-            }).eq('id', mov.id);
+            }).eq('id', mov.id).eq('company_id', companyId).is('cost_category_id', null);
             if (error) { errori++; console.error('[ai-categorize] clear', mov.id, error.message); }
           });
         } else {
@@ -272,7 +272,8 @@ Deno.serve(async (req: Request) => {
           ai_confidence: 1.0,
           ai_categorized_at: new Date().toISOString(),
         })
-        .eq('id', movementId);
+        .eq('id', movementId)
+        .eq('company_id', companyId);
       // Prima l'errore veniva ignorato e la pagina mostrava «confermato» anche
       // quando la scrittura non era riuscita.
       if (errConferma) throw errConferma;
