@@ -348,6 +348,15 @@ const DISTINTA_EFFETTI = [
   '872FV-95NC',
 ]
 
+// Una ditta individuale: la banca scrive il codice fiscale della titolare (inventato).
+const DISTINTA_EFFETTI_CF = [
+  ...DISTINTA_EFFETTI.slice(0, 13),
+  '29/10/2026 31/10/2026 Ricevuta DELTA DI ROSSI MARIA 1.000,00',
+  'Banca RSSMRA80A41H501U',
+  'Domiciliataria: 01030 38020',
+  'FT 30',
+]
+
 describe('distinta RiBa MPS «Distinta Effetti Pagati»', () => {
   it('legge testata ed effetti, anche con la causale spezzata a capo e su due pagine', () => {
     const d = leggiDistintaMps(DISTINTA_EFFETTI)
@@ -365,6 +374,12 @@ describe('distinta RiBa MPS «Distinta Effetti Pagati»', () => {
     expect(d!.disposizioni[2]).toMatchObject({ due_date: '2026-11-10', vat: '11122233344', fatture: ['872'], note_credito: ['95'] })
     const somma = d!.disposizioni.reduce((a, x) => a + Math.round(x.amount * 100), 0) / 100
     expect(somma).toBe(d!.totale)
+  })
+  it('riconosce il codice fiscale di una ditta individuale, con le lettere', () => {
+    const d = leggiDistintaMps(DISTINTA_EFFETTI_CF)
+    expect(d!.disposizioni[0]).toMatchObject({ beneficiario: 'DELTA DI ROSSI MARIA', vat: 'RSSMRA80A41H501U', amount: 1000 })
+    const v = leggiDistintaMps(DISTINTA_MPS.map((r) => (r === '01234567890' ? 'RSSMRA80A41H501U' : r)))
+    expect(v!.disposizioni[0].vat).toBe('RSSMRA80A41H501U')
   })
   it('una causale che continua dopo il cambio pagina resta intera', () => {
     const righe = [

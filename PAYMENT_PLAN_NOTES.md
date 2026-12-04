@@ -12,8 +12,12 @@
 > fiscale** quando e' una ditta individuale (NOIR, MANICHINI), e il confronto per sole cifre
 > della P.IVA non lo riconosceva. Rilanciato confrontando P.IVA e codice fiscale: +3 rate NOIR
 > (30, 62, 73/2026). ARCO e DENIM: aggiunto in anagrafica il codice della distinta come codice
-> fiscale. Da sistemare nel codice: `riba_gruppo_proposto` e il motore tolgono le lettere dal
-> codice, quindi un codice fiscale di persona non trova mai il fornitore.
+> fiscale. **Sistemato con la 565 (NZ e Zago)**: `riba_id_norm` tiene le lettere (toglie solo
+> spazi, simboli e «IT» davanti a una P.IVA), e `apply_riba_distinta`, `riba_gruppo_proposto` e
+> `riba_stesso_fornitore` la usano su tutti e due i lati, cercando il fornitore anche su
+> `fiscal_code`/`codice_fiscale`. Anche il lettore dei PDF MPS (`src/lib/documentiBanca.ts`)
+> prendeva solo 11 cifre: ora legge anche il codice fiscale di 16 caratteri. **Da ricordare**:
+> mai normalizzare un identificativo con `[^0-9]`, il codice fiscale ha le lettere.
 
 > ## La nota di credito tiene le rate del suo documento (04/12/2026)
 >
