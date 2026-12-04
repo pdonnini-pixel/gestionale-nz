@@ -560,6 +560,19 @@ const ScadenzarioSmart = () => {
       .map(nid => { const nc = payables.find(p => p.id === nid); return nc ? { num: nc.invoice_number || 'NC', date: (nc.invoice_date as string | null) || null, amt: ncAmountOf(nc) } : null; })
       .filter(Boolean) as { num: string; date: string | null; amt: number }[];
 
+  // Una nota di credito si scala UNA volta sola. Le NC già scalate su un'altra fattura
+  // selezionata in questa distinta non si offrono più sulle altre: il 04/12/2026 le
+  // stesse sei NC GGZ (5.866,13) erano state scalate su tre fatture insieme, e i
+  // bonifici risultavano più bassi di 11.732,26.
+  const ncScalateAltrove = (pid: string): Set<string> => {
+    const usate = new Set<string>();
+    for (const id of selectedIds) {
+      if (id === pid) continue;
+      for (const nid of paymentPlan[id]?.ncIds || []) usate.add(nid);
+    }
+    return usate;
+  };
+
   // Date range
   const getDynamicDateRange = () => {
     // Default: NESSUN filtro data, cosi' l'utente vede TUTTE le scadenze
@@ -2439,6 +2452,20 @@ const ScadenzarioSmart = () => {
     // Il previsionale non blocca mai. Oltre il saldo reale si chiede conferma
     // (può essere voluto: fido, incassi in arrivo), non si vieta.
     if (!(await confirmOverdraftIfNeeded())) return;
+    // Guardia: la stessa nota di credito non può stare su due fatture della distinta.
+    {
+      const viste = new Map<string, string>();
+      for (const id of selectedIds) {
+        for (const nid of paymentPlan[id]?.ncIds || []) {
+          if (viste.has(nid)) {
+            const nc = payables.find(x => x.id === nid);
+            toast({ type: 'error', message: `La nota di credito ${nc?.invoice_number || ''} è scalata su più fatture: lasciala su una sola e ricrea la distinta.` });
+            return;
+          }
+          viste.set(nid, id);
+        }
+      }
+    }
     setIsSaving(true);
     const results = [];
     const items: DistintaItem[] = [];
@@ -4826,7 +4853,8 @@ const ScadenzarioSmart = () => {
                           // Residuo su cui si imposta acconto/saldo = quota ancora aperta
                           // (per una fattura con acconto già in distinta è il residuo).
                           const residuo = rowOpenAmount(p);
-                          const ncOpts = openCreditNotesFor(p);
+                          const ncAltrove = ncScalateAltrove(pid);
+                          const ncOpts = openCreditNotesFor(p).filter(nc => !ncAltrove.has(nc.id as string) || (plan.ncIds || []).includes(nc.id as string));
                           // PERIODO = mese di SCADENZA della fattura che si sta pagando, cioè il mese
                           // sotto cui la fattura compare nello scadenzario (raggruppamento per due_date).
                           // Le NC con scadenza nello STESSO mese (o precedente) fanno parte del periodo
