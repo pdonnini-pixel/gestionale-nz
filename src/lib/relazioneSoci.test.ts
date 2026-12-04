@@ -154,6 +154,7 @@ describe('mesi senza ricavi caricati', () => {
     raw.ricavi = raw.ricavi.filter(x => !(x.o === 'A' && x.y === 2026 && x.m === 9)) // settembre di Alfa non caricato
     const r = costruisciRelazione(costruisciCruscotto(raw), relazione())
     expect(r.mesiSenzaRicavi).toEqual([{ nome: 'Alfa', mesi: [9] }])
+    expect(r.mesiDaCaricare).toEqual([9])
     const alfa = r.negozi.find(n => n.nome === 'Alfa')!
     expect(alfa.ricavi.ora).toBe(1080)
     expect(alfa.ricavi.prima).toBeCloseTo(800 + 100 * 28 / 31)

@@ -283,7 +283,7 @@ export default function RelazioneSoci() {
       {/* Mese per mese */}
       <Scheda titolo="Mese per mese" sotto={mesiRecord.length ? `Mesi sopra il miglior mese del ${r.anno - 1}: ${mesiRecord.join(', ')}.` : `Ricavi di ogni mese contro lo stesso mese del ${r.anno - 1}.`}
         destra={<Legenda voci={[{ nome: String(r.anno), colore: COLORI.anno }, { nome: String(r.anno - 1), colore: COLORI.prima }]} />}>
-        <ColonneMensili ora={r.mesi.ricavi} prima={r.mesi.ricavi0} budget={Array(12).fill(null)} meseParziale={r.meseParziale ? r.meseUltimo - 1 : null} ultimoMese={r.meseUltimo} etichettaParziale={`fino al ${r.giornoUltimo}`} />
+        <ColonneMensili ora={r.mesi.ricavi} prima={r.mesi.ricavi0} budget={Array(12).fill(null)} meseParziale={r.meseParziale ? r.meseUltimo - 1 : null} ultimoMese={r.meseUltimo} etichettaParziale={`fino al ${r.giornoUltimo}`} daCaricare={r.mesiDaCaricare.map(m => m - 1)} />
         <div className="mt-3 overflow-x-auto">
           <table className="w-full text-xs">
             <thead><tr className="text-slate-500"><th className="py-1 text-left">Capi venduti</th>{MESI_LUNGHI.map(m => <th key={m} className="text-right">{m.slice(0, 3)}</th>)}</tr></thead>

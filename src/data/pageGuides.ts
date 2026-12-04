@@ -132,7 +132,7 @@ export const PAGE_GUIDES: PageGuide[] = [
       },
       {
         "heading": "Classifiche e mese per mese",
-        "body": "Le classifiche mettono in fila i primi cinque negozi per capi venduti, ricavi, crescita a parità di mesi, persone che comprano su 100 entrate, ricavi per persona che lavora nel negozio e chiusura stimata. Il grafico mese per mese confronta i ricavi di ogni mese con lo stesso mese dell'anno prima e segnala i mesi sopra il miglior mese dell'anno prima; sotto, i capi venduti mese per mese nei due anni."
+        "body": "Le classifiche mettono in fila i primi cinque negozi per capi venduti, ricavi, crescita a parità di mesi, persone che comprano su 100 entrate, ricavi per persona che lavora nel negozio e chiusura stimata. Il grafico mese per mese confronta i ricavi di ogni mese con lo stesso mese dell'anno prima e segnala i mesi sopra il miglior mese dell'anno prima; sotto, i capi venduti mese per mese nei due anni. Un mese in cui almeno un negozio non ha ancora gli incassi caricati porta la scritta «da caricare» al posto del valore, sia nel grafico sia nella tabella del PDF, così non sembra un calo."
       },
       {
         "heading": "PDF per l'assemblea",
