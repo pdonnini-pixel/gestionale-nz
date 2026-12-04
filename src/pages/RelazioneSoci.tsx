@@ -94,19 +94,19 @@ export default function RelazioneSoci() {
 
   const titolo = 'Relazione ai soci'
   if (!ammesso) return (
-    <div className="p-6"><PageHeader title={titolo} subtitle="I numeri della crescita per l'assemblea" />
-      <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800">Questa pagina è riservata al Super Advisor e all'amministratore (profilo CEO).</div></div>
+    <div className="min-h-screen bg-white"><div className="mx-auto max-w-[1600px] space-y-6 p-4 sm:p-6"><PageHeader title={titolo} subtitle="I numeri della crescita per l'assemblea" />
+      <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800">Questa pagina è riservata al Super Advisor e all'amministratore (profilo CEO).</div></div></div>
   )
   if (caricamento && !rel) return <div className="flex items-center gap-2 p-8 text-sm text-slate-500"><Loader2 className="animate-spin" size={16} /> Preparo la relazione…</div>
   if (errore) return (
-    <div className="p-6"><PageHeader title={titolo} subtitle="I numeri della crescita per l'assemblea" />
-      <div className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">Non riesco a leggere i dati della relazione: {errore}</div></div>
+    <div className="min-h-screen bg-white"><div className="mx-auto max-w-[1600px] space-y-6 p-4 sm:p-6"><PageHeader title={titolo} subtitle="I numeri della crescita per l'assemblea" />
+      <div className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">Non riesco a leggere i dati della relazione: {errore}</div></div></div>
   )
   if (!rel) return null
   const r = rel
   if (!r.meseUltimo) return (
-    <div className="p-6"><PageHeader title={titolo} subtitle={`Anno ${r.anno}`} />
-      <div className="rounded-xl border border-slate-200 bg-white p-4 text-sm text-slate-600">Nel {r.anno} non ci sono ancora ricavi caricati: scegli un altro anno dal selettore in alto.</div></div>
+    <div className="min-h-screen bg-white"><div className="mx-auto max-w-[1600px] space-y-6 p-4 sm:p-6"><PageHeader title={titolo} subtitle={`Anno ${r.anno}`} />
+      <div className="rounded-xl border border-slate-200 bg-white p-4 text-sm text-slate-600">Nel {r.anno} non ci sono ancora ricavi caricati: scegli un altro anno dal selettore in alto.</div></div></div>
   )
 
   const pR = periodoRicavi(r), pM = periodoModa(r)
@@ -134,7 +134,7 @@ export default function RelazioneSoci() {
   const mesiRecord = r.mesi.ricavi.map((v, i) => ({ v, i })).filter(x => x.v > 0 && x.v > Math.max(...r.mesi.ricavi0)).map(x => MESI_LUNGHI[x.i])
 
   return (
-    <div className="space-y-6 p-4 md:p-6">
+    <div className="min-h-screen bg-white"><div className="mx-auto max-w-[1600px] space-y-6 p-4 sm:p-6">
       <PageHeader title={titolo} subtitle={`Anno ${r.anno} contro ${r.anno - 1}. Ricavi ${pR}, dati MODA ${pM}. Riservata a Super Advisor e amministratore.`}
         actions={<button onClick={scaricaPdf} disabled={stampa === 'in corso'} className="flex items-center gap-1.5 rounded-lg bg-blue-600 px-3 py-2 text-sm font-medium text-white hover:bg-blue-700 disabled:opacity-60">
           {stampa === 'in corso' ? <Loader2 size={16} className="animate-spin" /> : <FileDown size={16} />} PDF per l'assemblea</button>} />
@@ -294,6 +294,6 @@ export default function RelazioneSoci() {
           </table>
         </div>
       </Scheda>
-    </div>
+    </div></div>
   )
 }
