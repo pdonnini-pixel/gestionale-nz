@@ -2531,3 +2531,13 @@ Scadenze aperte senza numero: 0 su 359.
 > somma: nessun aggancio e nessuna proposta scritta. Gli altri motori (per nome fornitore o
 > importo) non escludono le fatture in rimborso. Su Made la funzione non c'è: il salvataggio
 > risponde «non ancora disponibile».
+
+## Proforma a mano e fattura SDI con il fornitore scritto diverso (04/12/2026, migration 535)
+
+**Il caso (NZ).** Il 23/10/2026 è stata registrata a mano la proforma Texcart 603 (3.580,70 €), pagata lo stesso giorno con un bonifico istantaneo. Registrandola è nata una scheda fornitore «Texcart srl» senza P.IVA. Il 07/11 lo SDI ha portato la fattura vera 2388/V del 26/10 di «TEXCART S.R.L. UNIPERSONALE», con P.IVA. L'aggancio proforma → fattura confronta il fornitore per P.IVA, per scheda o per nome identico: nessuno combaciava, e lo scadenzario mostrava la fattura «scaduta» accanto alla proforma pagata. Il riquadro dei doppioni non la vedeva.
+
+**Sistemato il 04/12/2026 (Patrizio)** con `rpc_merge_manual_notula`: la riga pagata ha preso numero, data e fattura elettronica della 2388/V ed è passata alla scheda con P.IVA; la riga doppia è annullata (non cancellata); la scheda «Texcart srl» è nascosta (`is_deleted`, come il pulsante Elimina), con la sua regola di riparto spenta.
+
+**La regola nuova (535).** Una riga messa a mano **senza P.IVA** e una fattura SDI sono dello stesso fornitore anche quando il nome cambia solo nella forma societaria o nella punteggiatura: `fn_normalize_supplier_name` toglie SRL, S.R.L., SPA, SNC, Unipersonale e simili, e i due nomi puliti devono essere uguali e lunghi almeno 4 caratteri. Se la riga a mano ha una P.IVA vale solo la P.IVA. Restano tutte le altre condizioni (importo, date o numero, aggancio da solo solo con una candidata). Vale nel trigger `fn_prevent_duplicate_payable` (tre punti) e nel riquadro `rpc_detect_notula_duplicates`. Quando la riga a mano assorbe la fattura, se non aveva P.IVA prende scheda, nome e P.IVA del fornitore della fattura, e una proforma, notula o parcella diventa «fattura». La scheda a mano rimasta vuota non si tocca: si nasconde da Fornitori.
+
+**Misura del 04/12/2026.** Coppie nuove fra le righe aperte: 0 su NZ, 0 su Zago (Texcart già sistemata). Nomi di fornitori con P.IVA diverse che diventano uguali dopo la pulizia: solo nomi di una o due lettere (A.B.N./S.B.A., L&M/M & C.), esclusi dal minimo di 4.
