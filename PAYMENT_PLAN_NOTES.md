@@ -2593,3 +2593,24 @@ Scadenze aperte senza numero: 0 su 359.
 **La regola nuova (535).** Una riga messa a mano **senza P.IVA** e una fattura SDI sono dello stesso fornitore anche quando il nome cambia solo nella forma societaria o nella punteggiatura: `fn_normalize_supplier_name` toglie SRL, S.R.L., SPA, SNC, Unipersonale e simili, e i due nomi puliti devono essere uguali e lunghi almeno 4 caratteri. Se la riga a mano ha una P.IVA vale solo la P.IVA. Restano tutte le altre condizioni (importo, date o numero, aggancio da solo solo con una candidata). Vale nel trigger `fn_prevent_duplicate_payable` (tre punti) e nel riquadro `rpc_detect_notula_duplicates`. Quando la riga a mano assorbe la fattura, se non aveva P.IVA prende scheda, nome e P.IVA del fornitore della fattura, e una proforma, notula o parcella diventa «fattura». La scheda a mano rimasta vuota non si tocca: si nasconde da Fornitori.
 
 **Misura del 04/12/2026.** Coppie nuove fra le righe aperte: 0 su NZ, 0 su Zago (Texcart già sistemata). Nomi di fornitori con P.IVA diverse che diventano uguali dopo la pulizia: solo nomi di una o due lettere (A.B.N./S.B.A., L&M/M & C.), esclusi dal minimo di 4.
+
+---
+
+## MP22 «Trattenuta su somme già riscosse» = pagata con la carta (04/12/2026, migration 541)
+
+Caso: Quattro Stelle S.r.l. - Fashion Hotel, F 2427/H 2026 del 22/10/2026, 130,50 € (pernottamento a
+Valmontone). MP22 vuol dire che il fornitore ha già incassato la somma al banco: la fattura documenta una
+spesa pagata, l'IBAN stampato in fondo non è una richiesta di bonifico. Patrizio: «carta aziendale».
+
+Prima della 541 MP22 diventava `compensazione` (per noi è la compensazione con una nota di credito) e
+contava come canale dichiarato: la scadenza nasceva da pagare a 30 giorni fine mese e risultava scaduta,
+anche con la categoria Viaggi e trasferte a carta.
+
+Ora:
+- `fn_sdi_mp_to_payment_method`: MP22 → famiglia carta (`carta_credito`, o la carta di debito del fornitore);
+- `fn_payable_auto_debit`: MP22 vale come MP08 → `is_auto_debit`, `carta_credito`, scadenza al 20 del mese
+  dopo la fattura; il codice `MP22` resta sulla scadenza come traccia;
+- `MODALITA_TO_DB_ENUM` in `src/lib/parsers/xmlInvoiceParser.ts` (caricamento manuale degli XML): MP22 → `carta_credito`.
+
+Si chiude come le altre spese con carta, con l'estratto della carta. Al 04/12/2026: NZ 1 scadenza MP22
+(riscritta dalla 541), Zago 0.
