@@ -133,6 +133,10 @@ export const PAGE_GUIDES: PageGuide[] = [
       {
         "heading": "Classifiche e mese per mese",
         "body": "Le classifiche mettono in fila i primi cinque negozi per capi venduti, ricavi, crescita a parità di mesi, persone che comprano su 100 entrate, ricavi per persona che lavora nel negozio e chiusura stimata. Il grafico mese per mese confronta i ricavi di ogni mese con lo stesso mese dell'anno prima e segnala i mesi sopra il miglior mese dell'anno prima; sotto, i capi venduti mese per mese nei due anni."
+      },
+      {
+        "heading": "PDF per l'assemblea",
+        "body": "Il pulsante «PDF per l'assemblea», in alto a destra, scarica la relazione in un file A4 da stampare o da mandare ai soci, con il logo dell'azienda. Contiene gli stessi numeri della pagina: in copertina i sei numeri e le frasi, poi come cresciamo, le regioni, il risultato con la spiegazione della stima, la tabella dei negozi e il mese per mese. Se mancano i ricavi di qualche mese, il PDF lo scrive in una nota. Il file si crea sul momento con i dati di quel giorno: per una versione aggiornata basta scaricarlo di nuovo."
       }
     ],
     "faq": [

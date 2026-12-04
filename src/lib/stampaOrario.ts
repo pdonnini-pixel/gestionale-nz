@@ -494,7 +494,7 @@ function aCapo(doc: jsPDF, nomi: string[], size: number, maxL: number, codaSenza
  * Logo New Zago in vettoriale: gli stessi tracciati di public/brand/newzago-logo.svg
  * (viewBox -3 -3 290 46, tratto nero 2.4), così non serve caricare un'immagine.
  */
-function disegnaLogo(doc: jsPDF, x0: number, y0: number, altezza: number): void {
+export function disegnaLogo(doc: jsPDF, x0: number, y0: number, altezza: number): void {
   const k = altezza / 46;
   const X = (x: number): number => x0 + (x + 3) * k;
   const Y = (y: number): number => y0 + (y + 3) * k;

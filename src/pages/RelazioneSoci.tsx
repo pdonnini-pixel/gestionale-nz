@@ -3,9 +3,10 @@
 // funzione relazione_soci (migration 533), che rifiuta gli altri ruoli.
 // Dati: cruscotto_direzione (481/482) + relazione_soci (533); calcoli in src/lib/relazioneSoci.ts.
 import { useEffect, useMemo, useState } from 'react'
-import { Loader2, Copy, Check } from 'lucide-react'
+import { Loader2, Copy, Check, FileDown } from 'lucide-react'
 import PageHeader from '../components/PageHeader'
 import { supabase } from '../lib/supabase'
+import { getCurrentTenant } from '../lib/tenants'
 import { useAuth } from '../hooks/useAuth'
 import { usePeriod } from '../hooks/usePeriod'
 import { costruisciCruscotto, somma, type DatiCruscottoRaw } from '../lib/cruscotto'
@@ -70,6 +71,7 @@ export default function RelazioneSoci() {
   const [errore, setErrore] = useState<string | null>(null)
   const [caricamento, setCaricamento] = useState(true)
   const [copiato, setCopiato] = useState(false)
+  const [stampa, setStampa] = useState<'no' | 'in corso' | 'errore'>('no')
 
   useEffect(() => {
     if (!ammesso) { setCaricamento(false); return }
@@ -111,6 +113,16 @@ export default function RelazioneSoci() {
   const copia = async () => {
     try { await navigator.clipboard.writeText(frasi.map(f => '• ' + f).join('\n')); setCopiato(true); setTimeout(() => setCopiato(false), 2000) } catch { /* appunti non disponibili */ }
   }
+  const scaricaPdf = async () => {
+    setStampa('in corso')
+    try {
+      const { creaPdfRelazione, nomeFileRelazione } = await import('../lib/stampaRelazioneSoci')
+      const tenant = getCurrentTenant()
+      const doc = await creaPdfRelazione(r, frasi, { marchio: tenant.alias === 'newzago' ? 'newzago' : 'testo', azienda: tenant.displayName })
+      doc.save(nomeFileRelazione(tenant.displayName, r.anno))
+      setStampa('no')
+    } catch { setStampa('errore') }
+  }
   const aperti = r.negozi.filter(n => !n.chiuso)
   const top = (f: (n: NegozioRelazione) => number | null, filtro: (n: NegozioRelazione) => boolean = () => true) =>
     aperti.filter(filtro).map(n => ({ nome: n.nome, v: f(n) })).filter((x): x is { nome: string; v: number } => x.v != null && Number.isFinite(x.v) && x.v !== 0).sort((a, b) => b.v - a.v).slice(0, 5)
@@ -123,7 +135,10 @@ export default function RelazioneSoci() {
 
   return (
     <div className="space-y-6 p-4 md:p-6">
-      <PageHeader title={titolo} subtitle={`Anno ${r.anno} contro ${r.anno - 1}. Ricavi ${pR}, dati MODA ${pM}. Riservata a Super Advisor e amministratore.`} />
+      <PageHeader title={titolo} subtitle={`Anno ${r.anno} contro ${r.anno - 1}. Ricavi ${pR}, dati MODA ${pM}. Riservata a Super Advisor e amministratore.`}
+        actions={<button onClick={scaricaPdf} disabled={stampa === 'in corso'} className="flex items-center gap-1.5 rounded-lg bg-blue-600 px-3 py-2 text-sm font-medium text-white hover:bg-blue-700 disabled:opacity-60">
+          {stampa === 'in corso' ? <Loader2 size={16} className="animate-spin" /> : <FileDown size={16} />} PDF per l'assemblea</button>} />
+      {stampa === 'errore' && <div className="rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-700">Il PDF non si è creato. Riprova; se succede ancora, scrivilo nella segnalazione.</div>}
 
       {r.mesiSenzaRicavi.length > 0 && (
         <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800">

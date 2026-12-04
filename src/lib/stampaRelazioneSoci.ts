@@ -1,0 +1,294 @@
+// PDF della relazione ai soci (Patrizio, 04/12/2026: «fai anche il PDF per l'assemblea»).
+// Stessi numeri della pagina Relazione ai soci, in A4 verticale da stampare o mandare ai soci:
+// copertina con i numeri chiave e le frasi, poi crescita, regioni, risultato, negozi e mese per mese.
+// Il logo New Zago è lo stesso delle stampe dei turni (disegnaLogo); negli altri tenant il nome dell'azienda.
+// Solo caratteri che i font standard del PDF sanno scrivere: niente frecce né segno meno tipografico.
+import type { jsPDF } from 'jspdf'
+import { disegnaLogo } from './stampaOrario'
+import {
+  variazione, risultatoStessaResa, puntoPareggio, periodoRicavi, periodoModa, ANNI_AMMORTAMENTO_ALLESTIMENTI,
+  type Coppia, type Relazione,
+} from './relazioneSoci'
+
+export interface OpzioniStampaRelazione {
+  marchio: 'newzago' | 'testo'
+  azienda: string
+}
+
+const MESI = ['gennaio', 'febbraio', 'marzo', 'aprile', 'maggio', 'giugno', 'luglio', 'agosto', 'settembre', 'ottobre', 'novembre', 'dicembre']
+const nf0 = new Intl.NumberFormat('de-DE', { maximumFractionDigits: 0 })
+const nf1 = new Intl.NumberFormat('it-IT', { minimumFractionDigits: 1, maximumFractionDigits: 1 })
+const nf2 = new Intl.NumberFormat('it-IT', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+// i separatori di Intl possono essere spazi speciali: nel PDF diventano normali
+const pulito = (s: string) => s.replace(/[  ]/g, ' ')
+export const euroPdf = (v: number) => pulito((v < 0 ? '- ' : '') + '€ ' + nf0.format(Math.round(Math.abs(v))))
+const euro2 = (v: number) => pulito('€ ' + nf2.format(v))
+const num = (v: number) => pulito(nf0.format(Math.round(v)))
+export const dataPdf = (s: string) => { const [y, m, d] = s.split('-').map(Number); return y ? `${d} ${MESI[m - 1]} ${y}` : s }
+
+/** Variazione scritta: «+12,3%», «-4,0%», «nuovo», «-»; con punti per gli indici in percentuale. */
+export function varPdf(c: Coppia | null, punti = false): string {
+  if (!c) return '-'
+  const v = punti ? c.ora - c.prima : variazione(c)
+  if (v == null) return 'nuovo'
+  return pulito(`${v > 0 ? '+' : v < 0 ? '-' : ''}${nf1.format(Math.abs(v))}${punti ? ' punti' : '%'}`)
+}
+
+export function nomeFileRelazione(azienda: string, anno: number): string {
+  const base = azienda.replace(/[^\p{L}\p{N}]+/gu, '_').replace(/^_|_$/g, '')
+  return `Relazione_soci_${anno}_${base || 'azienda'}.pdf`
+}
+
+// colori: blu del cruscotto, grigi neutri
+const BLU: [number, number, number] = [37, 99, 235]
+const SCURO: [number, number, number] = [15, 23, 42]
+const GRIGIO: [number, number, number] = [100, 116, 139]
+const VERDE: [number, number, number] = [4, 120, 87]
+const ROSSO: [number, number, number] = [220, 38, 38]
+const M = 16 // margine
+const L = 210, H = 297
+
+type AutoTable = (doc: jsPDF, o: Record<string, unknown>) => void
+
+export async function creaPdfRelazione(r: Relazione, frasi: string[], o: OpzioniStampaRelazione): Promise<jsPDF> {
+  const [{ jsPDF: JsPDF }, { default: autoTable }] = await Promise.all([import('jspdf'), import('jspdf-autotable')])
+  const at = autoTable as unknown as AutoTable
+  const doc = new JsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' })
+  const anno = r.anno, anno0 = anno - 1
+  const pR = periodoRicavi(r), pM = periodoModa(r)
+  const fineY = () => (doc as unknown as { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY ?? M
+  const colore = (c: [number, number, number]) => doc.setTextColor(c[0], c[1], c[2])
+  const font = (size: number, bold = false) => { doc.setFont('helvetica', bold ? 'bold' : 'normal'); doc.setFontSize(size) }
+
+  // intestazione delle pagine dopo la prima
+  const testata = () => {
+    if (o.marchio === 'newzago') disegnaLogo(doc, M, 10, 5)
+    else { font(10, true); colore(SCURO); doc.text(o.azienda, M, 14) }
+    font(9); colore(GRIGIO); doc.text(`Relazione ai soci ${anno}`, L - M, 14, { align: 'right' })
+    doc.setDrawColor(226, 232, 240); doc.setLineWidth(0.3); doc.line(M, 18, L - M, 18)
+  }
+  const titolo = (t: string, sotto: string | null, y: number) => {
+    font(14, true); colore(SCURO); doc.text(t, M, y)
+    if (sotto) { font(8.5); colore(GRIGIO); const righe = doc.splitTextToSize(sotto, L - 2 * M); doc.text(righe, M, y + 5); return y + 5 + righe.length * 3.8 + 2 }
+    return y + 4
+  }
+  // pagina nuova se sotto restano meno di `serve` millimetri
+  const spazio = (y: number, serve: number) => { if (y + serve > H - 20) { doc.addPage(); testata(); return 28 } return y }
+  const stileTabella = {
+    theme: 'plain' as const,
+    margin: { left: M, right: M, top: 26 },
+    styles: { font: 'helvetica', fontSize: 8.5, cellPadding: { top: 1.6, bottom: 1.6, left: 1.5, right: 1.5 }, textColor: SCURO },
+    headStyles: { fontStyle: 'bold', textColor: GRIGIO, fontSize: 7.5, lineWidth: { bottom: 0.3 }, lineColor: [203, 213, 225] },
+    bodyStyles: { lineWidth: { bottom: 0.1 }, lineColor: [241, 245, 249] },
+    didDrawPage: (d: { pageNumber: number }) => { if (d.pageNumber > 1) testata() },
+  }
+  const coloreVar = (testo: string) => (testo.startsWith('+') || testo === 'nuovo' ? VERDE : testo.startsWith('-') && testo !== '-' ? ROSSO : GRIGIO)
+  // colonne a destra (intestazione compresa, che columnStyles non tocca) e variazioni colorate
+  const celle = (destre: number[], vars: number[] = []) => (d: { section: string; column: { index: number }; cell: { text: string[]; styles: { textColor: unknown; halign: string } } }) => {
+    if (destre.includes(d.column.index)) d.cell.styles.halign = 'right'
+    if (d.section === 'body' && vars.includes(d.column.index)) d.cell.styles.textColor = coloreVar(d.cell.text.join(''))
+  }
+
+  // ───── copertina ─────
+  if (o.marchio === 'newzago') disegnaLogo(doc, M, 16, 9)
+  else { font(16, true); colore(SCURO); doc.text(o.azienda, M, 24) }
+  font(26, true); colore(SCURO); doc.text(`Relazione ai soci ${anno}`, M, 46)
+  font(10); colore(GRIGIO)
+  doc.text(pulito(`${o.azienda}. Anno ${anno} contro ${anno0}: ricavi ${pR}, dati di negozio MODA ${pM}.`), M, 54)
+  doc.text(`Dati aggiornati al ${dataPdf(r.riferimento)}.`, M, 59)
+  doc.setFillColor(BLU[0], BLU[1], BLU[2]); doc.rect(M, 63, 24, 1.2, 'F')
+
+  const regioniOra = r.regioniNote.filter(x => x.ricavi.ora > 0).length, regioniPrima = r.regioniNote.filter(x => x.ricavi.prima > 0).length
+  const box: { t: string; v: string; c: Coppia; prima: string; nota: string }[] = [
+    { t: 'Ricavi', v: euroPdf(r.ricavi.ora), c: r.ricavi, prima: euroPdf(r.ricavi.prima), nota: `${pR}, senza IVA` },
+    { t: 'Negozi', v: String(r.negoziAperti.ora), c: r.negoziAperti, prima: String(r.negoziAperti.prima), nota: 'con ricavi nel periodo' },
+    { t: 'Regioni', v: String(regioniOra), c: { ora: regioniOra, prima: regioniPrima }, prima: String(regioniPrima), nota: r.regioniNote.map(x => x.regione).join(', ') },
+    { t: 'Capi venduti', v: num(r.pezzi.ora), c: r.pezzi, prima: num(r.pezzi.prima), nota: `${pM}` },
+    { t: 'Persone entrate nei negozi', v: num(r.ingressi.ora), c: r.ingressi, prima: num(r.ingressi.prima), nota: `${num(r.scontrini.ora)} hanno comprato` },
+    { t: 'Persone che lavorano con noi', v: String(r.persone.ora), c: r.persone, prima: String(r.persone.prima), nota: `al ${dataPdf(r.riferimento)}, contro fine ${anno0}` },
+  ]
+  const bw = (L - 2 * M - 2 * 5) / 3, bh = 30
+  box.forEach((b, i) => {
+    const x = M + (i % 3) * (bw + 5), y = 72 + Math.floor(i / 3) * (bh + 5)
+    doc.setDrawColor(226, 232, 240); doc.setLineWidth(0.3); doc.roundedRect(x, y, bw, bh, 2, 2, 'S')
+    font(7, true); colore(GRIGIO); doc.text(b.t.toUpperCase(), x + 4, y + 6)
+    font(17, true); colore(SCURO); doc.text(b.v, x + 4, y + 15)
+    const vv = varPdf(b.c); font(8, true); colore(coloreVar(vv)); doc.text(vv, x + 4, y + 21)
+    font(7.5); colore(GRIGIO); doc.text(`anno prima ${b.prima}`, x + 4 + doc.getTextWidth(vv) + 6, y + 21)
+    font(6.5); doc.text(doc.splitTextToSize(b.nota, bw - 8).slice(0, 1), x + 4, y + 26)
+  })
+
+  let y = 72 + 2 * (bh + 5) + 8
+  font(13, true); colore(SCURO); doc.text('In sintesi', M, y); y += 7
+  if (!frasi.length) { font(9.5); colore(GRIGIO); doc.text('Nessun confronto in miglioramento da raccontare per questo periodo.', M, y) }
+  for (const f of frasi) {
+    font(10); const righe = doc.splitTextToSize(pulito(f), L - 2 * M - 6)
+    y = spazio(y, righe.length * 4.8 + 2)
+    doc.setFillColor(BLU[0], BLU[1], BLU[2]); doc.circle(M + 1.2, y - 1.2, 0.9, 'F')
+    colore(SCURO); doc.text(righe, M + 5, y); y += righe.length * 4.8 + 2.2
+  }
+  if (r.mesiSenzaRicavi.length) {
+    font(8); const t = doc.splitTextToSize(`Nota: mancano i ricavi di ${r.mesiSenzaRicavi.map(x => `${x.nome} (${x.mesi.map(m => MESI[m - 1]).join(', ')})`).join('; ')}. Quei mesi sono fuori dal confronto in tutti e due gli anni; nella stima valgono come l'anno prima.`, L - 2 * M)
+    y = spazio(y + 2, t.length * 3.6); colore(GRIGIO); doc.text(t, M, y)
+  }
+
+  // ───── come cresciamo ─────
+  doc.addPage(); testata()
+  y = titolo('Come cresciamo', `Indici sugli stessi mesi nei due anni (${pM}). Ricavi senza IVA.`, 30)
+  const ricaviPersona = r.persone.ora && r.persone.prima ? { ora: r.ricavi.ora / r.persone.ora, prima: r.ricavi.prima / r.persone.prima } : null
+  at(doc, {
+    ...stileTabella, startY: y,
+    head: [['Indice', String(anno), String(anno0), 'Variazione']],
+    body: [
+      ['Ricavi ' + pR, euroPdf(r.ricavi.ora), euroPdf(r.ricavi.prima), varPdf(r.ricavi)],
+      ['Crescita a parità di negozi e di mesi', r.parita == null ? '-' : varPdf({ ora: 100 + r.parita, prima: 100 }), '-', 'mesi pieni aperti nei due anni'],
+      [`Ricavi dei negozi nuovi${r.negoziNuovi.length ? ` (${r.negoziNuovi.join(', ')})` : ''}`, euroPdf(r.ricaviNuovi), '-', r.ricavi.ora > 0 ? pulito(`${nf1.format(r.ricaviNuovi / r.ricavi.ora * 100)}% dei ricavi`) : ''],
+      ['Capi venduti', num(r.pezzi.ora), num(r.pezzi.prima), varPdf(r.pezzi)],
+      ['Persone entrate nei negozi', num(r.ingressi.ora), num(r.ingressi.prima), varPdf(r.ingressi)],
+      ['Su 100 persone che entrano, quante comprano', r.conversione ? pulito(nf1.format(r.conversione.ora)) : '-', r.conversione ? pulito(nf1.format(r.conversione.prima)) : '-', varPdf(r.conversione, true)],
+      ['Scontrino medio', r.scontrinoMedio ? euro2(r.scontrinoMedio.ora) : '-', r.scontrinoMedio ? euro2(r.scontrinoMedio.prima) : '-', varPdf(r.scontrinoMedio)],
+      ['Capi per scontrino', r.pezziScontrino ? pulito(nf2.format(r.pezziScontrino.ora)) : '-', r.pezziScontrino ? pulito(nf2.format(r.pezziScontrino.prima)) : '-', varPdf(r.pezziScontrino)],
+      ['Prezzo medio al capo', r.prezzoPezzo ? euro2(r.prezzoPezzo.ora) : '-', r.prezzoPezzo ? euro2(r.prezzoPezzo.prima) : '-', varPdf(r.prezzoPezzo)],
+      ['Persone che lavorano con noi', String(r.persone.ora), String(r.persone.prima), varPdf(r.persone)],
+      ['Ricavi per persona che lavora con noi', ricaviPersona ? euroPdf(ricaviPersona.ora) : '-', ricaviPersona ? euroPdf(ricaviPersona.prima) : '-', varPdf(ricaviPersona)],
+    ],
+    columnStyles: { 1: { halign: 'right' }, 2: { halign: 'right', textColor: GRIGIO }, 3: { halign: 'right' } },
+    didParseCell: celle([1, 2, 3], [3]),
+  })
+
+  // ───── dove siamo ─────
+  y = spazio(fineY() + 12, 40)
+  y = titolo('Dove siamo', `Per regione: negozi, persone che lavorano con noi, ricavi (${pR}), capi venduti e persone entrate (${pM}).`, y)
+  const totReg = r.regioni.reduce((s, x) => s + x.ricavi.ora, 0)
+  at(doc, {
+    ...stileTabella, startY: y,
+    head: [['Regione', 'Negozi', 'Persone', 'Ricavi', 'Quota', 'Var.', 'Capi', 'Var.', 'Entrate']],
+    body: r.regioni.map(x => [
+      x.regione, x.negozi.join(', ') || '-', String(x.persone.ora), euroPdf(x.ricavi.ora),
+      totReg > 0 ? pulito(nf1.format(x.ricavi.ora / totReg * 100) + '%') : '-', varPdf(x.ricavi), num(x.pezzi.ora), varPdf(x.pezzi), num(x.ingressi.ora),
+    ]),
+    columnStyles: { 0: { fontStyle: 'bold', cellWidth: 30 }, 1: { cellWidth: 38, fontSize: 7.5 }, 2: { halign: 'right' }, 3: { halign: 'right' }, 4: { halign: 'right' }, 5: { halign: 'right' }, 6: { halign: 'right' }, 7: { halign: 'right' }, 8: { halign: 'right' } },
+    didParseCell: celle([2, 3, 4, 5, 6, 7, 8], [5, 7]),
+  })
+
+  // ───── il risultato ─────
+  const s = r.stima, bp = r.bilancioPrima, bo = r.bilancioOra
+  doc.addPage(); testata()
+  y = titolo(bo ? `Il risultato: bilancio ${anno} e ${anno0}` : `Il risultato: bilancio ${anno0} e stima ${anno}`,
+    bo ? 'Tutti e due gli anni dal bilancio.' : `Il ${anno0} è il bilancio; il ${anno} è una stima costruita voce per voce, spiegata in fondo alla pagina.`, 30)
+  if (bo && bp) {
+    at(doc, {
+      ...stileTabella, startY: y, head: [['', String(anno), String(anno0)]],
+      body: [['Ricavi', euroPdf(bo.ricavi_vendite || 0), euroPdf(bp.ricavi_vendite || 0)], ['Utile o perdita', euroPdf(bo.utile_netto || 0), euroPdf(bp.utile_netto || 0)]],
+      columnStyles: { 1: { halign: 'right', fontStyle: 'bold' }, 2: { halign: 'right', textColor: GRIGIO } },
+    })
+  } else if (!bp) {
+    font(9.5); colore(GRIGIO); doc.text(`Manca il bilancio del ${anno0}: senza, il confronto del risultato non si fa.`, M, y + 2)
+  } else if (!s) {
+    font(9.5); colore(GRIGIO); doc.text(`Per la stima del ${anno} servono le paghe e il report MODA con gli importi dell'anno.`, M, y + 2)
+  } else {
+    const resa = risultatoStessaResa(bp, s.ricavi)
+    const pareggio = puntoPareggio(s)
+    const utile0 = bp.utile_netto || 0
+    const tre: { t: string; v: string; n: string; blu?: boolean }[] = [
+      { t: `Bilancio ${anno0}`, v: euroPdf(utile0), n: pulito(`su ${euroPdf(bp.ricavi_vendite || 0)} di ricavi (${nf1.format(utile0 / (bp.ricavi_vendite || 1) * 100)}%)`) },
+      { t: `Stima ${anno}`, v: euroPdf(s.risultato), n: pulito(`su ${euroPdf(s.ricavi)} di ricavi stimati (${nf1.format(s.risultato / (s.ricavi || 1) * 100)}%)`), blu: true },
+    ]
+    if (resa) tre.push({ t: `Con la resa del ${anno0}`, v: euroPdf(resa.atteso), n: pulito(`ricavi stimati con il ${nf1.format(resa.pct)}% dell'anno prima`) })
+    const w3 = (L - 2 * M - 2 * 5) / 3
+    tre.forEach((b, i) => {
+      const x = M + i * (w3 + 5)
+      if (b.blu) { doc.setFillColor(239, 246, 255); doc.setDrawColor(191, 219, 254) } else { doc.setFillColor(255, 255, 255); doc.setDrawColor(226, 232, 240) }
+      doc.setLineWidth(0.3); doc.roundedRect(x, y, w3, 24, 2, 2, 'FD')
+      font(7, true); colore(b.blu ? BLU : GRIGIO); doc.text(b.t.toUpperCase(), x + 4, y + 6)
+      font(15, true); colore(SCURO); doc.text(b.v, x + 4, y + 14)
+      font(6.8); colore(GRIGIO); doc.text(doc.splitTextToSize(b.n, w3 - 8).slice(0, 2), x + 4, y + 19)
+    })
+    y += 32
+    if (resa && resa.atteso < 0 && s.risultato > resa.atteso) {
+      font(9.5); colore(SCURO)
+      const t = doc.splitTextToSize(pulito(`Con la stessa resa del ${anno0}, ricavi per ${euroPdf(s.ricavi)} avrebbero portato una perdita di ${euroPdf(-resa.atteso)}. La stima è ${s.risultato >= 0 ? `un utile di ${euroPdf(s.risultato)}` : `una perdita di ${euroPdf(-s.risultato)}`}: ${euroPdf(s.risultato - resa.atteso)} meglio.`), L - 2 * M)
+      doc.text(t, M, y); y += t.length * 4.5 + 3
+    }
+    const meseC = MESI[s.meseConto - 1]
+    at(doc, {
+      ...stileTabella, startY: y,
+      head: [['Voce', `Registrato gen-${meseC.slice(0, 3)}`, 'Mesi che mancano', `Stima ${anno}`]],
+      body: [
+        ['Ricavi (chiusura stimata)', '', '', euroPdf(s.ricavi)],
+        [pulito(`Merce venduta (${nf1.format(s.merce / (s.ricavi || 1) * 100)}% dei ricavi)`), '', '', euroPdf(-s.merce)],
+        ...s.voci.map(v => [v.nome, euroPdf(v.certo), euroPdf(v.resto), euroPdf(-v.totale)]),
+        ['Ammortamenti', '', '', euroPdf(-s.ammortamenti)],
+        ['Interessi', '', '', euroPdf(-s.interessi)],
+        ['Imposte', '', '', euroPdf(-s.imposte)],
+        [{ content: 'Risultato stimato', styles: { fontStyle: 'bold' } }, '', '', { content: euroPdf(s.risultato), styles: { fontStyle: 'bold' } }],
+        [{ content: 'Versione prudente (merce al costo MODA, senza correzione)', styles: { textColor: GRIGIO } }, '', '', { content: euroPdf(s.risultatoPrudente), styles: { textColor: GRIGIO } }],
+        ...(pareggio != null ? [[{ content: 'Punto di pareggio (ricavi che coprono tutti i costi)', styles: { textColor: GRIGIO } }, '', '', { content: euroPdf(pareggio), styles: { textColor: GRIGIO } }]] : []),
+      ],
+      columnStyles: { 1: { textColor: GRIGIO }, 2: { textColor: GRIGIO } },
+      didParseCell: celle([1, 2, 3]),
+    })
+    const metodo = [
+      `Come si costruisce la stima. Ricavi: incassato, più il mese in corso in proiezione, più i mesi che mancano a budget (senza budget, l'anno prima con la crescita a parità). Merce: ricavi stimati per il costo della merce di MODA (${nf1.format(s.mercePct * 100)}%)${s.correzione != null ? `, corretto con lo scarto fra bilancio e MODA misurato sul ${anno0} (x ${nf2.format(s.correzione)})` : ''}.`,
+      `Costi: quelli registrati fino a ${meseC}, l'ultimo mese con le paghe; i mesi che mancano valgono la media degli ultimi tre mesi registrati. Gli allestimenti dell'anno entrano negli ammortamenti divisi in ${ANNI_AMMORTAMENTO_ALLESTIMENTI} anni (${euroPdf(s.quotaAllestimenti)}). Ammortamenti, interessi e imposte del bilancio ${anno0} restano uguali.`,
+      'È una stima: il risultato vero lo dà il bilancio. La versione prudente è il caso peggiore, con la merce al costo dei report di negozio senza correzione.',
+    ]
+    y = fineY() + 6
+    font(7.8); colore(GRIGIO)
+    for (const p of metodo) { const t = doc.splitTextToSize(pulito(p), L - 2 * M); y = spazio(y, t.length * 3.5); doc.text(t, M, y); y += t.length * 3.5 + 1.5 }
+  }
+
+  // ───── i negozi ─────
+  doc.addPage(); testata()
+  y = titolo('I negozi', `Ricavi ${pR}; capi, entrate e clienti ${pM}; persone in forza al ${dataPdf(r.riferimento)}. In ordine di ricavi.`, 30)
+  const negozi = r.negozi.filter(n => n.ricavi.ora > 0 || n.ricavi.prima > 0).sort((a, b) => b.ricavi.ora - a.ricavi.ora)
+  at(doc, {
+    ...stileTabella, startY: y,
+    styles: { ...stileTabella.styles, fontSize: 7.8 },
+    body: negozi.map(n => [
+      n.nome + (n.nuovo ? ' (nuovo)' : '') + (n.chiuso ? ' (chiuso)' : ''), n.regione || '-', euroPdf(n.ricavi.ora), varPdf(n.ricavi),
+      n.crescitaParita == null ? '-' : varPdf({ ora: 100 + n.crescitaParita, prima: 100 }),
+      num(n.pezzi.ora), varPdf(n.pezzi), n.ingressi.ora > 0 ? pulito(nf1.format(n.scontrini.ora / n.ingressi.ora * 100)) : '-',
+      String(n.persone.ora), euroPdf(n.stima),
+    ]),
+    head: [['Negozio', 'Regione', 'Ricavi', 'Var.', 'A parità', 'Capi', 'Var.', 'Comprano su 100', 'Persone', 'Chiusura stimata']],
+    columnStyles: { 0: { fontStyle: 'bold', cellWidth: 27 }, 1: { cellWidth: 22, fontSize: 7 }, 2: { cellWidth: 19 }, 3: { cellWidth: 14 }, 4: { cellWidth: 14 }, 5: { cellWidth: 13 }, 6: { cellWidth: 14 }, 7: { cellWidth: 16 }, 8: { cellWidth: 15 }, 9: { cellWidth: 24 } },
+    didParseCell: celle([2, 3, 4, 5, 6, 7, 8, 9], [3, 4, 6]),
+  })
+  const topPezzi = [...negozi].filter(n => n.pezzi.ora > 0).sort((a, b) => b.pezzi.ora - a.pezzi.ora)[0]
+  if (topPezzi) {
+    y = spazio(fineY() + 6, 8); font(9.5); colore(SCURO)
+    doc.text(pulito(`Il negozio che vende più capi è ${topPezzi.nome}, con ${num(topPezzi.pezzi.ora)} capi (${pM}).`), M, y)
+  }
+
+  // ───── mese per mese ─────
+  y = spazio(fineY() + 16, 60)
+  y = titolo('Mese per mese', `Ricavi senza IVA e capi venduti di ogni mese, ${anno} contro ${anno0}.${r.meseParziale ? ` ${MESI[r.meseUltimo - 1].charAt(0).toUpperCase() + MESI[r.meseUltimo - 1].slice(1)} ${anno} è fino al giorno ${r.giornoUltimo}.` : ''}`, y)
+  const corto = (v: number) => (v ? (v >= 1000 ? pulito(nf0.format(Math.round(v / 1000))) + 'k' : num(v)) : '-')
+  at(doc, {
+    ...stileTabella, startY: y,
+    styles: { ...stileTabella.styles, fontSize: 7, cellPadding: { top: 1.4, bottom: 1.4, left: 0.8, right: 0.8 } },
+    head: [['', ...MESI.map(m => m.slice(0, 3))]],
+    body: [
+      [`Ricavi ${anno} (€)`, ...r.mesi.ricavi.map(corto)],
+      [`Ricavi ${anno0} (€)`, ...r.mesi.ricavi0.map(corto)],
+      [`Capi ${anno}`, ...r.mesi.pezzi.map(v => (v ? num(v) : '-'))],
+      [`Capi ${anno0}`, ...r.mesi.pezzi0.map(v => (v ? num(v) : '-'))],
+    ],
+    columnStyles: { 0: { fontStyle: 'bold', cellWidth: 26 } },
+    didParseCell: (d: { section: string; row: { index: number }; column: { index: number }; cell: { styles: { textColor: unknown; halign: string } } }) => {
+      if (d.column.index > 0) d.cell.styles.halign = 'right'
+      if (d.section === 'body' && d.row.index % 2 === 1) d.cell.styles.textColor = GRIGIO
+    },
+  })
+  y = spazio(fineY() + 4, 6); font(7); colore(GRIGIO); doc.text('k = migliaia di euro.', M, y)
+
+  // piè di pagina su tutte le pagine
+  const n = doc.getNumberOfPages()
+  for (let i = 1; i <= n; i++) {
+    doc.setPage(i); font(7); colore(GRIGIO)
+    doc.text(pulito(`${o.azienda} · Relazione ai soci ${anno} · dati al ${dataPdf(r.riferimento)}`), M, H - 9)
+    doc.text(`${i} / ${n}`, L - M, H - 9, { align: 'right' })
+  }
+  return doc
+}
