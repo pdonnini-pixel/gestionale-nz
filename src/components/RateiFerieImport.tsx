@@ -33,6 +33,24 @@ type Props = {
   inArrivo?: FileInArrivo | null;
 };
 
+// Due blocchi «Totali ditta» uguali voce per voce (al centesimo di ora): stesso documento.
+function stessiTotali(a: unknown, b: unknown): boolean {
+  if (!a || !b || typeof a !== 'object' || typeof b !== 'object') return false;
+  const va = a as Record<string, Record<string, unknown> | undefined>;
+  const vb = b as Record<string, Record<string, unknown> | undefined>;
+  const voci = new Set([...Object.keys(va), ...Object.keys(vb)]);
+  if (voci.size === 0) return false;
+  for (const voce of voci) {
+    const x = va[voce] ?? {}; const y = vb[voce] ?? {};
+    for (const k of new Set([...Object.keys(x), ...Object.keys(y)])) {
+      const nx = x[k] == null ? null : Number(x[k]); const ny = y[k] == null ? null : Number(y[k]);
+      if (nx == null || ny == null || Number.isNaN(nx) || Number.isNaN(ny)) { if (nx !== ny) return false; continue; }
+      if (Math.abs(nx - ny) > 0.005) return false;
+    }
+  }
+  return true;
+}
+
 // I file della zona gia' presi in carico: la stessa consegna non si rilavora a ogni rimontaggio.
 const arrivatiVisti = new Set<number>();
 
@@ -463,10 +481,15 @@ export default function RateiFerieImport({ companyId, userId, inArrivo }: Props)
       }
       if (!letto.periodo) { rispondi('errore', 'Nel tabulato non trovo il mese: caricalo da «Ferie e permessi → Saldi dalle paghe».'); return; }
       const { anno, mese } = letto.periodo;
-      const { data: gia, error } = await supabase.from('leave_accrual_imports').select('id')
+      const { data: gia, error } = await supabase.from('leave_accrual_imports').select('id, persone, totali_ditta')
         .eq('company_id', companyId).eq('periodo_anno', anno).eq('periodo_mese', mese).eq('attivo', true);
       if (error) { rispondi('da_confermare', `Non riesco a controllare se ${MESI[mese]} ${anno} c'è già: conferma in «Ferie e permessi → Saldi dalle paghe».`); return; }
-      if (gia?.length) { rispondi('da_confermare', `I saldi di ${MESI[mese]} ${anno} ci sono già: il file li sostituirebbe. Controlla e conferma in «Ferie e permessi → Saldi dalle paghe».`); return; }
+      // Lo stesso tabulato ricaricato (stesse persone, stessi totali ditta voce per voce)
+      // non cambia niente: si salva da solo, senza chiedere conferma.
+      const uguale = (gia ?? []).length === 1
+        && (gia![0] as { persone: number | null }).persone === persone.length
+        && stessiTotali((gia![0] as { totali_ditta: unknown }).totali_ditta, letto.totaliDitta);
+      if (gia?.length && !uguale) { rispondi('da_confermare', `I saldi di ${MESI[mese]} ${anno} ci sono già: il file li sostituirebbe. Controlla e conferma in «Ferie e permessi → Saldi dalle paghe».`); return; }
       if (letto.quadraturaOk === false) { rispondi('da_confermare', 'I totali del tabulato non tornano: controlla in «Ferie e permessi → Saldi dalle paghe».'); return; }
       if (daConfermare.length) { rispondi('da_confermare', `${daConfermare.length === 1 ? 'Una persona non è riconosciuta' : `${daConfermare.length} persone non sono riconosciute`}: indicale in «Ferie e permessi → Saldi dalle paghe», poi «Salva i ratei».`); return; }
       await salva();

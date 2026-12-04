@@ -113,15 +113,19 @@ export default function PresenzeNegozi({ companyId, parte = 'giornata' }: { comp
       const mese = `${giorno.slice(0, 7)}-01`
       const dal = new Date(oraRomaInMs(giorno, '00:00')).toISOString()
       const al = new Date(oraRomaInMs(giorno, '23:59') + 60_000).toISOString()
+      // «Regole e avvisi» mostra solo le impostazioni: turni, timbrature, avvisi e
+      // accessi del giorno si leggono solo nella scheda della giornata.
+      const giornata = parte === 'giornata'
+      const vuoto = Promise.resolve({ data: null, error: null })
       const [sRes, pianoRes, tRes, pRes, nRes, aRes, eRes] = await Promise.all([
         // Tutte le colonne: avvisa_confermatori (382) puo' mancare dove la migration non c'e'
         supabase.from('attendance_settings').select('*').eq('outlet_id', outletId).maybeSingle(),
-        supabase.from('shift_plans').select('id').eq('outlet_id', outletId).eq('mese', mese).eq('stato', 'scelto').maybeSingle(),
+        !giornata ? vuoto : supabase.from('shift_plans').select('id').eq('outlet_id', outletId).eq('mese', mese).eq('stato', 'scelto').maybeSingle(),
         // Tutte le colonne: pausa_pagata_minuti (401) puo' mancare dove la migration non c'e'
-        supabase.from('shifts').select('*').eq('outlet_id', outletId).eq('data', giorno).neq('stato', 'annullato'),
-        supabase.from('attendance_punches').select('id, employee_id, tipo, ora, origine, verifica, nota').eq('outlet_id', outletId).eq('annullata', false).gte('ora', dal).lt('ora', al),
-        supabase.from('attendance_alerts').select('employee_id, tipo, destinatario, esito').eq('outlet_id', outletId).eq('data', giorno),
-        supabase.rpc('app_accessi_elenco', { p_outlet_id: outletId }),
+        !giornata ? vuoto : supabase.from('shifts').select('*').eq('outlet_id', outletId).eq('data', giorno).neq('stato', 'annullato'),
+        !giornata ? vuoto : supabase.from('attendance_punches').select('id, employee_id, tipo, ora, origine, verifica, nota').eq('outlet_id', outletId).eq('annullata', false).gte('ora', dal).lt('ora', al),
+        !giornata ? vuoto : supabase.from('attendance_alerts').select('employee_id, tipo, destinatario, esito').eq('outlet_id', outletId).eq('data', giorno),
+        !giornata ? vuoto : supabase.rpc('app_accessi_elenco', { p_outlet_id: outletId }),
         supabase.from('employees').select('id, nome, cognome, first_name, last_name').eq('company_id', companyId),
       ])
       const manca = (e: { code?: string } | null) => !!e && ['PGRST205', '42P01', 'PGRST202', '42883', '42703'].includes(e.code ?? '')
@@ -133,7 +137,7 @@ export default function PresenzeNegozi({ companyId, parte = 'giornata' }: { comp
       } else setImp(IMP_DEFAULT)
       const [refRes, pushRes] = await Promise.all([
         supabase.from('outlets').select('referente_employee_id').eq('id', outletId).maybeSingle(),
-        supabase.rpc('app_push_stato', { p_outlet_id: outletId }),
+        !giornata ? vuoto : supabase.rpc('app_push_stato', { p_outlet_id: outletId }),
       ])
       setResponsabile((refRes.data as { referente_employee_id: string | null } | null)?.referente_employee_id ?? null)
       setConApp(new Map(((pushRes.data ?? []) as { employee_id: string; piattaforme: string }[]).map((x) => [x.employee_id, x.piattaforme])))
@@ -151,7 +155,7 @@ export default function PresenzeNegozi({ companyId, parte = 'giornata' }: { comp
     } finally {
       setCarico(false)
     }
-  }, [outletId, giorno, companyId])
+  }, [outletId, giorno, companyId, parte])
 
   useEffect(() => { void carica() }, [carica])
 
