@@ -278,9 +278,19 @@ Deno.serve(async (req: Request) => {
       // quando la scrittura non era riuscita.
       if (errConferma) throw errConferma;
 
+      // Le regole imparate sono un di più: se una scrittura non riesce la
+      // conferma resta valida, ma l'errore si registra e si restituisce
+      // (prima veniva ignorato e l'apprendimento si perdeva senza traccia).
+      let regolaNonSalvata = false;
+      const segnaErrore = (dove: string, err: { message: string } | null) => {
+        if (!err) return;
+        regolaNonSalvata = true;
+        console.error(`[ai-categorize] regola non salvata (${dove}):`, err.message);
+      };
+
       const counterpart = (mov.counterpart || '').trim();
       if (counterpart) {
-        const { data: existing } = await admin
+        const { data: existing, error: errLettura } = await admin
           .from('ai_categorization_rules')
           .select('id, times_confirmed')
           .eq('company_id', companyId)
@@ -288,14 +298,17 @@ Deno.serve(async (req: Request) => {
           .eq('rule_type', 'counterpart')
           .eq('counterpart_pattern', counterpart)
           .maybeSingle();
+        segnaErrore('lettura controparte', errLettura);
 
         if (existing) {
-          await admin
+          const { error } = await admin
             .from('ai_categorization_rules')
             .update({ times_confirmed: existing.times_confirmed + 1, last_used_at: new Date().toISOString() })
-            .eq('id', existing.id);
-        } else {
-          await admin
+            .eq('id', existing.id)
+            .eq('company_id', companyId);
+          segnaErrore('controparte', error);
+        } else if (!errLettura) {
+          const { error } = await admin
             .from('ai_categorization_rules')
             .insert({
               company_id: companyId,
@@ -305,6 +318,7 @@ Deno.serve(async (req: Request) => {
               confidence: 0.85,
               times_confirmed: 1,
             });
+          segnaErrore('controparte', error);
         }
       }
 
@@ -313,7 +327,7 @@ Deno.serve(async (req: Request) => {
       if (sddMatch) {
         const beneficiary = sddMatch[1].trim();
         if (beneficiary.length > 3) {
-          const { data: existingDesc } = await admin
+          const { data: existingDesc, error: errLetturaDesc } = await admin
             .from('ai_categorization_rules')
             .select('id, times_confirmed')
             .eq('company_id', companyId)
@@ -321,14 +335,17 @@ Deno.serve(async (req: Request) => {
             .eq('rule_type', 'description_pattern')
             .eq('description_pattern', beneficiary)
             .maybeSingle();
+          segnaErrore('lettura beneficiario', errLetturaDesc);
 
           if (existingDesc) {
-            await admin
+            const { error } = await admin
               .from('ai_categorization_rules')
               .update({ times_confirmed: existingDesc.times_confirmed + 1, last_used_at: new Date().toISOString() })
-              .eq('id', existingDesc.id);
-          } else {
-            await admin
+              .eq('id', existingDesc.id)
+              .eq('company_id', companyId);
+            segnaErrore('beneficiario', error);
+          } else if (!errLetturaDesc) {
+            const { error } = await admin
               .from('ai_categorization_rules')
               .insert({
                 company_id: companyId,
@@ -338,11 +355,12 @@ Deno.serve(async (req: Request) => {
                 confidence: 0.80,
                 times_confirmed: 1,
               });
+            segnaErrore('beneficiario', error);
           }
         }
       }
 
-      return new Response(JSON.stringify({ data: { confirmed: true, movementId, categoryId } }), {
+      return new Response(JSON.stringify({ data: { confirmed: true, movementId, categoryId, regolaNonSalvata } }), {
         status: 200,
         headers: { ...corsHeaders, 'Content-Type': 'application/json' },
       });

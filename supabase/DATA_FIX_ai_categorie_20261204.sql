@@ -27,3 +27,25 @@
 --  UPDATE cash_movements SET ai_category_id=NULL, ai_confidence=NULL, ai_method=NULL,
 --  ai_categorized_at=NULL WHERE cost_category_id IS NULL AND bank_transaction_id NOT IN
 --  (SELECT bank_transaction_id FROM public._bkp_cash_movement_ai_20261204);)
+
+-- ---------------------------------------------------------------------------
+-- Seconda parte, 04/12/2026 pomeriggio (solo NZ), su richiesta di Patrizio:
+--   copia di sicurezza: public._bkp_cash_movement_ai_20261204b (2.664 righe, RLS, nessun GRANT)
+--   a) parola chiave «hera» aggiunta a «Energia elettrica e gas» (NZ e Zago, stesso id);
+--      17 uscite Hera senza categoria ricevono la proposta (parola chiave, 65%);
+--   b) 13 uscite confermate con una categoria diversa da quella della fattura collegata:
+--      portate alla categoria della fattura (la prevalente per importo);
+--   c) 127 acquisti con carta confermati come «Commissioni carte e varie»: tolta la
+--      conferma (cost_category_id e ai_* a NULL, verified false), da riassegnare dalla pagina.
+--   I 33 saldi carta e ricariche confermati NON sono stati toccati: le spese delle carte
+--   non arrivano nel gestionale, il saldo è l'unica traccia di quei costi.
+-- Esito: confermate 916 -> 789; 140 righe cambiate rispetto alla copia (13 + 127).
+--
+-- Ripristino della seconda parte:
+-- UPDATE cash_movements c
+--    SET cost_category_id = b.cost_category_id, verified = b.verified,
+--        ai_category_id = b.ai_category_id, ai_confidence = b.ai_confidence,
+--        ai_method = b.ai_method, ai_categorized_at = b.ai_categorized_at
+--   FROM public._bkp_cash_movement_ai_20261204b b
+--  WHERE b.bank_transaction_id = c.bank_transaction_id
+--    AND c.cost_category_id IS DISTINCT FROM b.cost_category_id;
