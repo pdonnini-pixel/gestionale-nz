@@ -289,6 +289,7 @@ export function contoAdOggi(c: Cruscotto): ContoAdOggi | null {
   const T = { ricavi: 0, merce: 0, personale: 0, affitto: 0, spese: 0, allestimenti: 0 }
   for (const n of c.negozi) {
     const k = contoNegozio(n, c)
+    if (!(k.ricavi || k.affitto || k.allestimenti)) continue // come la Dashboard
     if (k.merce != null) { T.ricavi += k.ricavi; T.merce += k.merce }
     T.personale += k.personale; T.affitto += k.affitto; T.spese += k.spese; T.allestimenti += k.allestimenti
   }
