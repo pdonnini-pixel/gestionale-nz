@@ -3395,7 +3395,7 @@ export const PAGE_GUIDES: PageGuide[] = [
       },
       {
         "q": "Posso modificare o cancellare una segnalazione dopo averla inviata?",
-        "a": "Dal dettaglio puoi aggiungere commenti e cambiare lo stato (ad esempio riaprirla o chiuderla), ma non modificare il testo originale: titolo, descrizione, priorità e allegati li cambia solo chi ha aperto la segnalazione o il Super Advisor, e il database lo impone anche fuori dall'interfaccia. La cancellazione definitiva è riservata al Super Advisor."
+        "a": "Dal dettaglio puoi aggiungere commenti e cambiare lo stato (ad esempio riaprirla o chiuderla), ma non modificare il testo originale: titolo, descrizione, priorità e allegati li cambia solo chi ha aperto la segnalazione o il Super Advisor, e una segnalazione si apre solo a proprio nome: il database lo impone anche fuori dall'interfaccia. La cancellazione definitiva è riservata al Super Advisor."
       },
       {
         "q": "Cosa significa \"Chiudi senza lavorare\"?",
