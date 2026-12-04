@@ -184,7 +184,7 @@ export function confrontoMese(n: Negozio, c: Cruscotto, mese: number): Confronto
   const parziale = c.meseParziale && mese === c.meseUltimo && c.giornoUltimo > 0
   const prima = parziale ? (n.primaStessiGiorni ?? primaMeseIntero * c.giornoUltimo / c.giorniMese) : primaMeseIntero
   const confrontabile = !!n.aperturaMese && mese >= n.aperturaMese && prima > 0 && ora > 0
-  return { ora, prima, primaMeseIntero, pct: confrontabile ? (ora / prima - 1) * 100 : null, parziale, stima: parziale ? ora / c.giornoUltimo * c.giorniMese : ora }
+  return { ora, prima, primaMeseIntero, pct: confrontabile ? (ora / prima - 1) * 100 : null, parziale, stima: parziale ? stimaMeseInCorso(n, c) : ora }
 }
 
 /** Ultimo mese pieno con i ricavi. */
@@ -204,13 +204,30 @@ export function paritaInsieme(ns: Negozio[], finoMese: number): number | null {
 
 /** Stima di chiusura anno: incassato, più il mese in corso in proiezione, più i mesi che mancano a budget
  *  (o, senza budget, lo stesso mese dell'anno prima con la crescita a parità del negozio). */
+/**
+ * Stima del mese in corso (Patrizio, 04/12/2026). La proiezione sui giorni passati sbaglia molto nei
+ * primi giorni: il 4/12/2026 tre giorni di dicembre davano 174 mila euro per tutto il mese a New Zago,
+ * contro 327 mila del dicembre 2025 con due negozi in meno. Quindi: incassato fin qui, più quello che
+ * l'anno prima il negozio aveva incassato nei giorni che restano del mese, con la crescita a parità.
+ * Un negozio senza lo stesso mese dell'anno prima resta sulla proiezione dei giorni.
+ */
+export function stimaMeseInCorso(n: Negozio, c: Cruscotto): number {
+  const i = c.meseUltimo - 1, ora = n.y1[i] || 0
+  if (!c.meseParziale || !(c.giornoUltimo > 0)) return ora
+  const meseIntero = n.y0[i] || 0
+  if (!(meseIntero > 0)) return ora / c.giornoUltimo * c.giorniMese
+  const stessiGiorni = n.primaStessiGiorni ?? meseIntero * c.giornoUltimo / c.giorniMese
+  const p = parita(n, mesePieno(c)), g = p ? 1 + p.pct / 100 : 1
+  return ora + Math.max(0, meseIntero - stessiGiorni) * g
+}
+
 export function stimaChiusura(n: Negozio, c: Cruscotto): number {
   if (n.chiuso) return somma(n.y1)
   let tot = somma(n.y1)
   const p = parita(n, mesePieno(c)), g = p ? 1 + p.pct / 100 : 1
   if (c.meseParziale && c.giornoUltimo > 0) {
     const i = c.meseUltimo - 1
-    tot += n.y1[i] / c.giornoUltimo * c.giorniMese - n.y1[i]
+    tot += stimaMeseInCorso(n, c) - n.y1[i]
   }
   for (let i = c.meseUltimo; i < 12; i++) tot += n.budget && n.budget[i] ? n.budget[i] : n.y0[i] * g
   return tot
