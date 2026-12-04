@@ -1,0 +1,29 @@
+-- NZ_ONLY 566: terzo giro dell'aggancio delle rate agli addebiti RiBa «effetti ritirati»
+-- (distinte MPS ottobre 2025 - luglio 2026). GIA' ESEGUITA il 04/12/2026 via execute_sql:
+-- questo file e' la traccia, non va rieseguito.
+--
+-- Dopo la 564 restavano effetti senza rate legate. Il terzo giro confronta il numero di
+-- fattura intero (non solo le cifre finali) e, per gli effetti che pagano piu' fatture meno
+-- note di credito, le rate citate nella causale con la stessa scadenza dell'effetto.
+-- Ogni addebito e' trovato per numero di distinta e importo dell'effetto nella nota, uno solo.
+--
+-- Agganciate 13 rate su 8 effetti:
+--   EGO 1/1096 e 1/1244, SYS-DAT 26101465 e 26101748, FALIERO 73/2026 rata 2 (numero intero);
+--   SHINE 30/06/2026 (388, 560, 563, 618: 5.077,03 contro effetto 5.007,69, differenza 69,34
+--   = quote delle note di credito 33, 44 e 56 che il fornitore divide per rata);
+--   S.B.A. 31/05 e 30/06/2026 (343FV2026, differenza 24,35 = quota delle NC 36 e 51).
+-- Per SHINE 30/06 e S.B.A. il totale legato all'addebito supera il netto della quota delle note
+-- di credito, che nello scadenzario sono una riga intera e non per rata: e' voluto.
+--
+-- Per ogni rata: backup in _bkp_riba_aggancio_payables_20261204, bank_transaction_id,
+-- closed_manually = false, is_provisional_paid = false, nota datata; payable_actions
+-- 'conferma_effetti_ritirati'; reconciliation_log 'applied'. Esito per effetto in
+-- _bkp_riba_aggancio_terzo_20261204.esito (RLS attiva, nessun grant).
+--
+-- Restano senza aggancio 25 effetti, perche' il piano rate nello scadenzario non corrisponde
+-- agli effetti del fornitore (rate doppie, scadenze diverse, note di credito non divise):
+-- MIAN (7), GRUPPO FB (6), DISTRIBUZIONE 93 (2), SHINE 31/05 e 31/07, TANESINI 30/06 e 31/07,
+-- SYS-DAT 31/01; ARCO (4) e NOIR 01/06 senza un addebito trovato. Nessun aggancio parziale.
+--
+-- Rollback: vedi NZ_ONLY_20261204_566_riba_aggancio_terzo_giro_ROLLBACK.sql
+SELECT 1;

@@ -19,6 +19,14 @@
 > prendeva solo 11 cifre: ora legge anche il codice fiscale di 16 caratteri. **Da ricordare**:
 > mai normalizzare un identificativo con `[^0-9]`, il codice fiscale ha le lettere.
 >
+> Terzo giro (`NZ_ONLY_20261204_566`): numero di fattura intero e, per gli effetti che pagano
+> piu' fatture meno note di credito, le rate citate con la scadenza dell'effetto. +13 rate su
+> 8 effetti (EGO, SYS-DAT, FALIERO, SHINE 30/06, S.B.A. 31/05 e 30/06). Restano 25 effetti
+> (MIAN, GRUPPO FB, DISTRIBUZIONE 93, SHINE, TANESINI, SYS-DAT 31/01, ARCO, NOIR 01/06): il
+> piano rate dello scadenzario non e' quello degli effetti del fornitore (rate doppie, scadenze
+> diverse, note di credito intere invece che divise per rata). **Da ricordare**: niente
+> agganci parziali; quegli effetti si sistemano rifacendo il piano rate dalla distinta.
+>
 > ## GRUPPO FB: i 30,00 della 4340 recuperati nella 5828, e la 3657 rata 3 chiusa senza prove (04/12/2026)
 >
 > `NZ_ONLY_20261204_536`. L'effetto del 30/09 «ACC FATT N 4340 MENO NC 4336 E 4307» valeva 522,95
