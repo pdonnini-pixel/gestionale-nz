@@ -163,7 +163,11 @@ Deno.serve(async (req: Request) => {
       },
     };
     const t = testi[evento];
-    const righe = [g.prova ? "Questa è una prova: nei turni veri non è cambiato niente e la mail arriva solo a te." : "", ...t.righe].filter(Boolean);
+    // in una prova tutte le mail arrivano a chi l'ha mandata: si dice per chi sarebbe stata e dove aprirla
+    const perChi = daAzienda
+      ? "Nel giro vero questa mail va al negozio: il link si apre sul computer del negozio, con l'account di cassa di prova."
+      : "Nel giro vero questa mail va all'HR: il link si apre con il tuo account.";
+    const righe = [g.prova ? `Questa è una prova: nei turni veri non è cambiato niente e la mail arriva solo a te. ${perChi}` : "", ...t.righe].filter(Boolean);
     const text = [...righe, "", link ? `Apri: ${link}` : ""].filter((x) => x !== "").join("\n");
     const html = `<!doctype html><html lang="it"><body style="margin:0;padding:16px;font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;font-size:14px;color:#0f172a">
 ${righe.map((r) => `<p style="margin:0 0 8px">${esc(r)}</p>`).join("\n")}
@@ -173,7 +177,7 @@ ${link ? `<p style="margin:0"><a href="${esc(link)}">Apri il gestionale</a></p>`
     const resp = await fetch("https://api.resend.com/emails", {
       method: "POST",
       headers: { "Authorization": `Bearer ${resendKey}`, "Content-Type": "application/json" },
-      body: JSON.stringify({ from, to: recipients, subject: (g.prova ? "[PROVA] " : "") + t.subject, html, text, ...(replyTo ? { reply_to: replyTo } : {}) }),
+      body: JSON.stringify({ from, to: recipients, subject: (g.prova ? `[PROVA] ${daAzienda ? "per la referente" : "per l'azienda"}: ` : "") + t.subject, html, text, ...(replyTo ? { reply_to: replyTo } : {}) }),
     });
     if (!resp.ok) {
       console.error(`[turni-giro-mail] Resend ${resp.status}:`, (await resp.text()).slice(0, 500));
