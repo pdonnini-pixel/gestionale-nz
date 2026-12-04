@@ -2621,3 +2621,22 @@ che è stata aggiornata. Mai più «Scadenza creata» quando non è nato niente.
 
 **Dati.** La 505 (`f1d0ba2d…`) è tornata da pagare (scaduta al 30/11, 2.623,00) con nota datata;
 solo UPDATE di stato e note, nessun pagamento dal 30/09 in banca. Nessun caso simile su Zago.
+
+## MP22 «Trattenuta su somme già riscosse» = pagata con la carta (04/12/2026, migration 541)
+
+Caso: Quattro Stelle S.r.l. - Fashion Hotel, F 2427/H 2026 del 22/10/2026, 130,50 € (pernottamento a
+Valmontone). MP22 vuol dire che il fornitore ha già incassato la somma al banco: la fattura documenta una
+spesa pagata, l'IBAN stampato in fondo non è una richiesta di bonifico. Patrizio: «carta aziendale».
+
+Prima della 541 MP22 diventava `compensazione` (per noi è la compensazione con una nota di credito) e
+contava come canale dichiarato: la scadenza nasceva da pagare a 30 giorni fine mese e risultava scaduta,
+anche con la categoria Viaggi e trasferte a carta.
+
+Ora:
+- `fn_sdi_mp_to_payment_method`: MP22 → famiglia carta (`carta_credito`, o la carta di debito del fornitore);
+- `fn_payable_auto_debit`: MP22 vale come MP08 → `is_auto_debit`, `carta_credito`, scadenza al 20 del mese
+  dopo la fattura; il codice `MP22` resta sulla scadenza come traccia;
+- `MODALITA_TO_DB_ENUM` in `src/lib/parsers/xmlInvoiceParser.ts` (caricamento manuale degli XML): MP22 → `carta_credito`.
+
+Si chiude come le altre spese con carta, con l'estratto della carta. Al 04/12/2026: NZ 1 scadenza MP22
+(riscritta dalla 541), Zago 0.

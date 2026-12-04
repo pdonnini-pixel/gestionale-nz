@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { splitWithholding, transformInvoiceToRecords, type FatturaInvoice } from './xmlInvoiceParser'
+import { splitWithholding, transformInvoiceToRecords, MODALITA_TO_DB_ENUM, type FatturaInvoice } from './xmlInvoiceParser'
 
 // Caso reale NZ (settembre 2026): fattura 191 SIGNORINI ASSOCIATI del 09/03/2026,
 // totale documento 8.098,75 €, ritenuta d'acconto 20% = 1.276,60 €,
@@ -87,5 +87,12 @@ describe('transformInvoiceToRecords con ritenuta d\'acconto', () => {
     expect(payableRecords[0].gross_amount).toBe(-6822.15)
     expect(payableRecords[0].withholding_amount).toBe(-1276.6)
     expect(payableRecords[0].status).toBe('nota_credito')
+  })
+})
+
+describe('MP22 trattenuta su somme già riscosse (migration 541)', () => {
+  it('va alla carta come MP08, non alla compensazione', () => {
+    expect(MODALITA_TO_DB_ENUM.MP22).toBe('carta_credito')
+    expect(MODALITA_TO_DB_ENUM.MP08).toBe('carta_credito')
   })
 })

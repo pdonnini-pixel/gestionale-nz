@@ -357,7 +357,7 @@ export const MODALITA_TO_DB_ENUM: Record<string, string> = {
   'MP19': 'sdd_core',          // SEPA Direct Debit
   'MP20': 'sdd_core',          // SEPA DD CORE
   'MP21': 'sdd_b2b',           // SEPA DD B2B
-  'MP22': 'compensazione',
+  'MP22': 'carta_credito',     // somma già riscossa dal fornitore: pagata al banco con la carta (migration 541)
   'MP23': 'altro',             // PagoPA
 };
 
