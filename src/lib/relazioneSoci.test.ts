@@ -39,34 +39,36 @@ describe('stimaRisultato', () => {
     const aff = s.voci.find(v => v.nome === 'Affitti')!
     expect(aff.certo).toBe(590); expect(aff.resto).toBe(160)
   })
-  it('corregge la merce MODA con lo scarto misurato sul bilancio dell\'anno prima', () => {
-    // bilancio: (900 - 100) / 2000 = 40%; MODA anno prima 50% → correzione 0,8; MODA anno 40% → 32%
-    expect(s.correzione).toBeCloseTo(0.8)
-    expect(s.mercePrudente).toBeCloseTo(4000)
-    expect(s.merce).toBeCloseTo(3200)
+  it('merce al costo MODA dell\'anno, senza correzioni dal bilancio', () => {
+    expect(s.mercePct).toBeCloseTo(0.4)
+    expect(s.merce).toBeCloseTo(4000)
   })
-  it('allestimenti negli ammortamenti in cinque anni, interessi e imposte come l\'anno prima', () => {
+  it('allestimenti negli ammortamenti in cinque anni, imposte come l\'anno prima, niente interessi doppi', () => {
     expect(s.quotaAllestimenti).toBe(100)
     expect(s.ammortamenti).toBe(160)
-    expect(s.interessi).toBe(20)
     expect(s.imposte).toBe(20)
-    // 10000 - 3200 - (1200 + 750) - 160 - 20 - 20
-    expect(s.risultato).toBeCloseTo(4650)
-    expect(s.risultatoPrudente).toBeCloseTo(3850)
+    // 10000 - 4000 - (1200 + 750) - 160 - 20
+    expect(s.risultato).toBeCloseTo(3870)
+  })
+  it('anno prima dai numeri: il bilancio con la merce al costo MODA invece di acquisti e rimanenze', () => {
+    // bilancio -50; merce del bilancio 900 - 100 = 800; MODA 50% di 2000 = 1000 → -50 + 800 - 1000
+    expect(s.prima!.risultato).toBeCloseTo(-250)
+    expect(s.prima!.merceBilancio).toBe(800)
+    expect(s.prima!.bilancio).toBe(-50)
   })
   it('senza paghe o senza MODA non stima', () => {
     expect(stimaRisultato({ ricavi: 1, costi: [{ m: 1, g: 'locazione', v: 1 }], modaAnno: { vendite: 1, costo: 1 }, modaPrima: null, bilancioPrima: null })).toBeNull()
     expect(stimaRisultato({ ricavi: 1, costi: [{ m: 1, g: 'personale', v: 1 }], modaAnno: null, modaPrima: null, bilancioPrima: null })).toBeNull()
   })
   it('punto di pareggio sui costi fissi e sul margine della merce', () => {
-    // fissi 1950 + 160 + 20 = 2130; margine 1 - 0,32 = 0,68
-    expect(puntoPareggio(s)).toBeCloseTo(2130 / 0.68)
+    // fissi 1950 + 160 = 2110; margine 1 - 0,4 = 0,6
+    expect(puntoPareggio(s)).toBeCloseTo(2110 / 0.6)
   })
 })
 
 describe('risultatoStessaResa', () => {
   it('perdita dell\'anno prima in percentuale sui ricavi di quest\'anno', () => {
-    const r = risultatoStessaResa({ ricavi_vendite: 1000, utile_netto: -100 }, 2000)!
+    const r = risultatoStessaResa({ ricavi: 1000, risultato: -100 }, 2000)!
     expect(r.pct).toBeCloseTo(-10); expect(r.atteso).toBeCloseTo(-200)
     expect(risultatoStessaResa(null, 1)).toBeNull()
   })
@@ -174,5 +176,17 @@ describe('indici MODA con un mese senza ricavi', () => {
     const r = costruisciRelazione(costruisciCruscotto(cruscotto()), raw)
     expect(r.regioni.some(x => x.regione === 'Regione non indicata')).toBe(true)
     expect(r.regioniNote.map(x => x.regione)).toEqual(['Toscana'])
+  })
+})
+
+describe('affitti di competenza nella stima', () => {
+  it('il trimestre pagato in anticipo copre i mesi dopo e non si stima di nuovo', () => {
+    const costi = Array.from({ length: 10 }, (_, i) => ({ m: i + 1, g: 'personale', v: 100 }))
+    // fatture trimestrali a gennaio, aprile, luglio, ottobre: 300 ciascuna; per competenza 100 al mese, dicembre compreso
+    const fatture = [1, 4, 7, 10].map(m => ({ m, g: 'locazione', v: 300 }))
+    const s = stimaRisultato({ ricavi: 1000, costi: [...costi, ...fatture], modaAnno: { vendite: 1, costo: 0.4 }, modaPrima: null, bilancioPrima: null, affittiCompetenza: Array(12).fill(100) })!
+    expect(s.voci.find(v => v.nome === 'Affitti')!.totale).toBe(1200)
+    const senza = stimaRisultato({ ricavi: 1000, costi: [...costi, ...fatture], modaAnno: { vendite: 1, costo: 0.4 }, modaPrima: null, bilancioPrima: null })!
+    expect(senza.voci.find(v => v.nome === 'Affitti')!.totale).toBe(1400) // con la media delle fatture: due mesi in più
   })
 })

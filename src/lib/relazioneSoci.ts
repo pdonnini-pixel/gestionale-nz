@@ -11,7 +11,25 @@
 // - la stima del risultato segue lo schema del bilancio dell'anno prima, voce per voce, ed è sempre
 //   dichiarata come stima (vedi stimaRisultato).
 
-import { confrontoMese, fino, mesePieno, paritaInsieme, parita, somma, stimaChiusura, type Cruscotto, type Negozio } from './cruscotto'
+import { confrontoMese, contoNegozio, fino, mesePieno, paritaInsieme, parita, somma, stimaChiusura, type Cruscotto, type Negozio } from './cruscotto'
+
+/**
+ * Chiusura stimata per la relazione. Come stimaChiusura della Dashboard, salvo il mese in corso:
+ * nei primi giorni la proiezione sui giorni sbaglia molto (il 4/12/2026 i 3 giorni di dicembre
+ * davano 174 mila euro per tutto il mese, contro 327 mila del dicembre 2025 con due negozi in meno).
+ * Per i giorni che restano vale lo stesso mese dell'anno prima, con la crescita a parità del negozio,
+ * in proporzione ai giorni; i negozi senza l'anno prima restano sulla proiezione dei giorni.
+ */
+export function chiusuraStimata(n: Negozio, c: Cruscotto): number {
+  const base = stimaChiusura(n, c)
+  if (n.chiuso || !c.meseParziale || !(c.giornoUltimo > 0)) return base
+  const i = c.meseUltimo - 1
+  if (!(n.y0[i] > 0)) return base
+  const p = parita(n, mesePieno(c)), g = p ? 1 + p.pct / 100 : 1
+  const proiezione = n.y1[i] / c.giornoUltimo * c.giorniMese
+  const daAnnoPrima = n.y1[i] + n.y0[i] * g * (c.giorniMese - c.giornoUltimo) / c.giorniMese
+  return base - proiezione + daAnnoPrima
+}
 
 /** Chi vede la relazione: Super Advisor e CEO (il profilo dell'amministratore). Lo stesso elenco è nella funzione SQL (533). */
 export const RUOLI_RELAZIONE_SOCI = ['super_advisor', 'ceo']
@@ -83,13 +101,35 @@ export interface RegioneRelazione {
 }
 
 export interface VoceConto { voce: string; prima: number | null; ora: number | null; nota?: string }
+/**
+ * L'anno prima rifatto «dai numeri»: il bilancio con la merce al costo dei report MODA al posto di
+ * acquisti più variazione delle rimanenze. Patrizio (04/12/2026): «non devi guardare il bilancio ma i
+ * numeri, non quello che è stato poi sistemato». La sistemazione di fine anno è soprattutto la
+ * valutazione del magazzino: qui resta fuori, così i due anni si confrontano con lo stesso metro.
+ */
+export interface AnnoPrimaNumeri {
+  ricavi: number
+  merce: number; mercePct: number
+  risultato: number
+  bilancio: number // utile o perdita del bilancio depositato
+  merceBilancio: number // acquisti più variazione delle rimanenze
+}
 export interface StimaRisultato {
   ricavi: number
-  merce: number; mercePrudente: number; mercePct: number; correzione: number | null
+  merce: number; mercePct: number
   voci: { nome: string; certo: number; resto: number; totale: number }[]
-  ammortamenti: number; quotaAllestimenti: number; interessi: number; imposte: number
-  risultato: number; risultatoPrudente: number
+  ammortamenti: number; quotaAllestimenti: number; imposte: number
+  risultato: number
   meseConto: number
+  prima: AnnoPrimaNumeri | null
+}
+
+/** Il conto da inizio anno all'ultimo mese con le paghe, come il «conto a scalare» della Dashboard. */
+export interface ContoAdOggi {
+  mese: number
+  ricavi: number; merce: number; personale: number; affitto: number; spese: number
+  risultato: number // prima di allestimenti, ammortamenti e imposte
+  allestimenti: number
 }
 
 export interface Relazione {
@@ -114,6 +154,7 @@ export interface Relazione {
   bilancioPrima: Record<string, number> | null
   bilancioOra: Record<string, number> | null
   stima: StimaRisultato | null
+  adOggi: ContoAdOggi | null
 }
 
 const Z = () => Array(12).fill(0) as number[]
@@ -167,15 +208,26 @@ export const GRUPPI_STIMA: { g: string; nome: string }[] = [
 /** Anni in cui si ammortizzano gli allestimenti nella stima. */
 export const ANNI_AMMORTAMENTO_ALLESTIMENTI = 5
 
+/** L'anno prima dai numeri: bilancio con la merce al costo MODA. Null senza bilancio o senza MODA. */
+export function annoPrimaDaiNumeri(bilancioPrima: Record<string, number> | null, modaPrima: { vendite: number; costo: number } | null): AnnoPrimaNumeri | null {
+  if (!bilancioPrima || bilancioPrima.utile_netto == null || !((bilancioPrima.ricavi_vendite || 0) > 0)) return null
+  if (!modaPrima || !(modaPrima.vendite > 0) || !(modaPrima.costo > 0)) return null
+  const ricavi = bilancioPrima.ricavi_vendite
+  const mercePct = modaPrima.costo / modaPrima.vendite
+  const merce = ricavi * mercePct
+  const merceBilancio = (bilancioPrima.materie_prime || 0) + (bilancioPrima.variazione_rimanenze || 0)
+  return { ricavi, merce, mercePct, merceBilancio, bilancio: bilancioPrima.utile_netto, risultato: bilancioPrima.utile_netto + merceBilancio - merce }
+}
+
 /**
- * Stima del risultato dell'anno, sullo schema del bilancio dell'anno prima.
+ * Stima del risultato dell'anno dai numeri del gestionale, con lo stesso metro dell'anno prima.
  * - Ricavi: la chiusura stimata dei negozi (stessa regola della Dashboard).
- * - Merce: ricavi stimati per l'incidenza del costo MODA dell'anno, corretta con lo scarto fra costo
- *   della merce del bilancio dell'anno prima (acquisti più variazione delle rimanenze, sui ricavi) e
- *   incidenza MODA dello stesso anno. La versione prudente non corregge.
- * - Costi operativi: quelli registrati da gennaio all'ultimo mese con le paghe; i mesi che mancano
- *   valgono la media degli ultimi tre mesi registrati.
- * - Ammortamenti e interessi come nel bilancio dell'anno prima, più gli allestimenti dell'anno
+ * - Merce: ricavi stimati per il costo della merce sul venduto dei report MODA dell'anno, senza
+ *   correzioni prese dal bilancio.
+ * - Costi: quelli registrati (fatture, paghe, spese di cassa) da gennaio all'ultimo mese con le paghe;
+ *   i mesi che mancano valgono la media degli ultimi tre mesi registrati. Gli interessi sono già fra
+ *   le spese finanziarie delle fatture.
+ * - Ammortamenti dei beni già in uso come nel bilancio dell'anno prima, più gli allestimenti dell'anno
  *   divisi in ANNI_AMMORTAMENTO_ALLESTIMENTI anni. Imposte come l'anno prima.
  * Restituisce null se mancano le paghe o MODA dell'anno.
  */
@@ -185,19 +237,14 @@ export function stimaRisultato(args: {
   modaAnno: { vendite: number; costo: number } | null
   modaPrima: { vendite: number; costo: number } | null
   bilancioPrima: Record<string, number> | null
+  /** Affitti di competenza mese per mese (cruscotto: il trimestre anticipato è spalmato sui suoi mesi). */
+  affittiCompetenza?: number[]
 }): StimaRisultato | null {
-  const { ricavi, costi, modaAnno, modaPrima, bilancioPrima } = args
+  const { ricavi, costi, modaAnno, modaPrima, bilancioPrima, affittiCompetenza } = args
   const meseConto = costi.filter(c => c.g === 'personale' && Number(c.v) !== 0).reduce((m, c) => Math.max(m, c.m), 0)
   if (!meseConto || !modaAnno || !(modaAnno.vendite > 0)) return null
   const mercePct = modaAnno.costo / modaAnno.vendite
-  let correzione: number | null = null
-  if (bilancioPrima && modaPrima && modaPrima.vendite > 0 && modaPrima.costo > 0 && (bilancioPrima.ricavi_vendite || 0) > 0) {
-    const merceBil = (bilancioPrima.materie_prime || 0) + (bilancioPrima.variazione_rimanenze || 0)
-    const k = (merceBil / bilancioPrima.ricavi_vendite) / (modaPrima.costo / modaPrima.vendite)
-    if (k > 0) correzione = k
-  }
-  const mercePrudente = ricavi * mercePct
-  const merce = mercePrudente * (correzione ?? 1)
+  const merce = ricavi * mercePct
 
   const perGruppo = new Map<string, number[]>()
   for (const c of costi) {
@@ -206,6 +253,9 @@ export function stimaRisultato(args: {
     a[c.m - 1] += Number(c.v) || 0
     perGruppo.set(c.g, a)
   }
+  // affitti per competenza: la fattura del trimestre pagato in anticipo copre già i mesi dopo, che
+  // quindi non si stimano di nuovo (prima della correzione del 04/12/2026 si contavano due volte)
+  if (affittiCompetenza && affittiCompetenza.length === 12) perGruppo.set('locazione', affittiCompetenza.slice())
   const nomi = new Map<string, { certo: number; resto: number }>()
   for (const { g, nome } of GRUPPI_STIMA) {
     const a = perGruppo.get(g)
@@ -213,7 +263,9 @@ export function stimaRisultato(args: {
     const certo = fino(a, meseConto)
     const ultimi = a.slice(Math.max(0, meseConto - 3), meseConto)
     const media = ultimi.length ? somma(ultimi) / ultimi.length : 0
-    const resto = media * (12 - meseConto)
+    const resto = g === 'locazione' && affittiCompetenza
+      ? a.slice(meseConto).reduce((t, v) => t + (v > 0 ? v : media), 0)
+      : media * (12 - meseConto)
     const x = nomi.get(nome) || { certo: 0, resto: 0 }
     nomi.set(nome, { certo: x.certo + certo, resto: x.resto + resto })
   }
@@ -222,17 +274,38 @@ export function stimaRisultato(args: {
   const allestimenti = somma(perGruppo.get('allestimenti') || [])
   const quotaAllestimenti = allestimenti / ANNI_AMMORTAMENTO_ALLESTIMENTI
   const ammortamenti = (bilancioPrima?.totale_ammortamenti || 0) + quotaAllestimenti
-  const interessi = (bilancioPrima?.oneri_finanziari || 0) - (bilancioPrima?.proventi_finanziari || 0)
   const imposte = bilancioPrima?.imposte || 0
-  const operativi = somma(voci.map(v => v.totale))
-  const sotto = operativi + ammortamenti + interessi + imposte
+  const sotto = somma(voci.map(v => v.totale)) + ammortamenti + imposte
   return {
-    ricavi, merce, mercePrudente, mercePct, correzione, voci, ammortamenti, quotaAllestimenti, interessi, imposte,
-    risultato: ricavi - merce - sotto, risultatoPrudente: ricavi - mercePrudente - sotto, meseConto,
+    ricavi, merce, mercePct, voci, ammortamenti, quotaAllestimenti, imposte,
+    risultato: ricavi - merce - sotto, meseConto, prima: annoPrimaDaiNumeri(bilancioPrima, modaPrima),
   }
 }
 
 export const REGIONE_NON_INDICATA = 'Regione non indicata'
+
+/** Conto da inizio anno, stesso calcolo della Dashboard (negozi con MODA per ricavi e merce, più la sede). */
+export function contoAdOggi(c: Cruscotto): ContoAdOggi | null {
+  const M = c.meseConto
+  if (!M) return null
+  const T = { ricavi: 0, merce: 0, personale: 0, affitto: 0, spese: 0, allestimenti: 0 }
+  for (const n of c.negozi) {
+    const k = contoNegozio(n, c)
+    if (k.merce != null) { T.ricavi += k.ricavi; T.merce += k.merce }
+    T.personale += k.personale; T.affitto += k.affitto; T.spese += k.spese; T.allestimenti += k.allestimenti
+  }
+  if (c.sede) { T.personale += fino(c.sede.personale, M); T.affitto += fino(c.sede.affitto, M); T.spese += fino(c.sede.spese, M); T.allestimenti += fino(c.sede.allestimenti, M) }
+  if (!(T.ricavi > 0)) return null
+  return { mese: M, ...T, risultato: T.ricavi - T.merce - T.personale - T.affitto - T.spese }
+}
+
+/** Affitti di competenza di negozi e sede, mese per mese. */
+function affittiDiCompetenza(c: Cruscotto): number[] {
+  const a = Z()
+  for (const n of c.negozi) n.affitto.forEach((v, i) => (a[i] += v || 0))
+  if (c.sede) c.sede.affitto.forEach((v, i) => (a[i] += v || 0))
+  return a
+}
 
 /** Mettere insieme la relazione dai dati del cruscotto e di relazione_soci. */
 export function costruisciRelazione(c: Cruscotto, raw: DatiRelazioneRaw): Relazione {
@@ -262,7 +335,7 @@ export function costruisciRelazione(c: Cruscotto, raw: DatiRelazioneRaw): Relazi
     return {
       id: n.id, nome: n.nome, citta: g?.citta ?? null, regione: regioneDelNegozio(g?.regione, g?.provincia),
       nuovo: somma(n.y0) === 0, chiuso: n.chiuso,
-      ricavi: ricaviPeriodo(n, c, mancanti), ricaviAnno0: somma(n.y0), stima: stimaChiusura(n, c) + stimaMancanti,
+      ricavi: ricaviPeriodo(n, c, mancanti), ricaviAnno0: somma(n.y0), stima: chiusuraStimata(n, c) + stimaMancanti,
       pezzi: { ora: fino(p1, meseModa), prima: fino(p0, meseModa) }, ingressi: ing, scontrini: sco,
       persone: persone.get(n.id) ?? coppia(), crescitaParita: par ? par.pct : null, mesiSenzaRicavi: mancanti,
     }
@@ -330,7 +403,7 @@ export function costruisciRelazione(c: Cruscotto, raw: DatiRelazioneRaw): Relazi
   const modaAnno = (raw.moda_anno || []).find(m => m.y === anno) ?? null
   const modaPrima = (raw.moda_anno || []).find(m => m.y === anno0) ?? null
   const stima = bilancioOra ? null : stimaRisultato({
-    ricavi: stimaAnno, costi: raw.costi || [],
+    ricavi: stimaAnno, costi: raw.costi || [], affittiCompetenza: affittiDiCompetenza(c),
     modaAnno: modaAnno ? { vendite: Number(modaAnno.vendite) || 0, costo: Number(modaAnno.costo) || 0 } : null,
     modaPrima: modaPrima ? { vendite: Number(modaPrima.vendite) || 0, costo: Number(modaPrima.costo) || 0 } : null,
     bilancioPrima,
@@ -349,14 +422,14 @@ export function costruisciRelazione(c: Cruscotto, raw: DatiRelazioneRaw): Relazi
     pezziScontrino: rapporto(pezzi, scontrini),
     prezzoPezzo: rapporto(ricaviModa, pezziModa),
     negozi, mesiSenzaRicavi: negozi.filter(n => n.mesiSenzaRicavi.length).map(n => ({ nome: n.nome, mesi: n.mesiSenzaRicavi })),
-    mesi, bilancioPrima, bilancioOra, stima,
+    mesi, bilancioPrima, bilancioOra, stima, adOggi: contoAdOggi(c),
   }
 }
 
-/** Risultato «a parità di resa»: con la stessa percentuale di utile o perdita dell'anno prima sui ricavi di quest'anno. */
-export function risultatoStessaResa(bilancioPrima: Record<string, number> | null, ricaviOra: number): { pct: number; atteso: number } | null {
-  if (!bilancioPrima || !(bilancioPrima.ricavi_vendite > 0) || bilancioPrima.utile_netto == null) return null
-  const pct = bilancioPrima.utile_netto / bilancioPrima.ricavi_vendite
+/** Risultato «a parità di resa»: con la stessa percentuale di utile o perdita dell'anno prima (dai numeri) sui ricavi di quest'anno. */
+export function risultatoStessaResa(prima: { ricavi: number; risultato: number } | null, ricaviOra: number): { pct: number; atteso: number } | null {
+  if (!prima || !(prima.ricavi > 0)) return null
+  const pct = prima.risultato / prima.ricavi
   return { pct: pct * 100, atteso: ricaviOra * pct }
 }
 
@@ -365,7 +438,7 @@ export function puntoPareggio(s: StimaRisultato): number | null {
   if (!(s.ricavi > 0)) return null
   const margine = 1 - s.merce / s.ricavi
   if (margine <= 0) return null
-  const fissi = somma(s.voci.map(v => v.totale)) + s.ammortamenti + s.interessi
+  const fissi = somma(s.voci.map(v => v.totale)) + s.ammortamenti
   return fissi / margine
 }
 
@@ -404,11 +477,15 @@ export function frasiAssemblea(r: Relazione): string[] {
   if (r.conversione && r.conversione.ora > r.conversione.prima) out.push(`Su 100 persone che entrano, ${nf1.format(r.conversione.ora)} comprano: l'anno prima erano ${nf1.format(r.conversione.prima)}.`)
   const top = [...r.negozi].filter(n => n.pezzi.ora > 0).sort((a, b) => b.pezzi.ora - a.pezzi.ora)[0]
   if (top) out.push(`Il negozio che vende più capi è ${top.nome}, con ${nf0.format(top.pezzi.ora)} capi ${pf}.`)
-  const s = r.stima, bp = r.bilancioPrima
-  if (s && bp) {
-    const resa = risultatoStessaResa(bp, s.ricavi)
-    if (resa && resa.atteso < 0 && s.risultato > resa.atteso) out.push(`Con la stessa resa dell'anno prima, ricavi stimati per ${euro(s.ricavi)} avrebbero portato una perdita di ${euro(-resa.atteso)}; la stima è ${s.risultato >= 0 ? `un utile di ${euro(s.risultato)}` : `una perdita di ${euro(-s.risultato)}`}.`)
-    else if (s.risultato > (bp.utile_netto || 0)) out.push(`La stima del risultato ${r.anno} è ${s.risultato >= 0 ? `un utile di ${euro(s.risultato)}` : `una perdita di ${euro(-s.risultato)}`}, contro ${(bp.utile_netto || 0) >= 0 ? `un utile di ${euro(bp.utile_netto || 0)}` : `una perdita di ${euro(-(bp.utile_netto || 0))}`} del bilancio ${r.anno - 1}.`)
+  const s = r.stima, p = s?.prima
+  if (s && p) {
+    const ris = (v: number) => (v >= 0 ? `un utile di ${euro(v)}` : `una perdita di ${euro(-v)}`)
+    const pctOra = s.risultato / (s.ricavi || 1) * 100, pctPrima = p.risultato / p.ricavi * 100
+    const crescita = variazione({ ora: s.ricavi, prima: p.ricavi })
+    const resa = risultatoStessaResa(p, s.ricavi)
+    if (s.risultato < 0 && p.risultato < 0 && crescita != null && crescita >= 30 && pctOra > pctPrima)
+      out.push(`Con ricavi stimati per ${euro(s.ricavi)} contro ${euro(p.ricavi)} del ${r.anno - 1} (+${nf1.format(crescita)}%), la stima del risultato è ${ris(s.risultato)}, contro ${ris(p.risultato)} dell'anno prima: la perdita sui ricavi scende dal ${nf1.format(-pctPrima)}% al ${nf1.format(-pctOra)}%.${resa && resa.atteso < s.risultato ? ` Con la resa del ${r.anno - 1}, gli stessi ricavi avrebbero portato una perdita di ${euro(-resa.atteso)}.` : ''}`)
+    else if (s.risultato > p.risultato) out.push(`La stima del risultato ${r.anno} è ${ris(s.risultato)}, contro ${ris(p.risultato)} del ${r.anno - 1}, su ricavi per ${euro(s.ricavi)} contro ${euro(p.ricavi)}.`)
   }
   return out
 }

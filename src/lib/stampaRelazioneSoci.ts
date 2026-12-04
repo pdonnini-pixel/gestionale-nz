@@ -174,32 +174,45 @@ export async function creaPdfRelazione(r: Relazione, frasi: string[], o: Opzioni
   // ───── il risultato ─────
   const s = r.stima, bp = r.bilancioPrima, bo = r.bilancioOra
   doc.addPage(); testata()
-  y = titolo(bo ? `Il risultato: bilancio ${anno} e ${anno0}` : `Il risultato: bilancio ${anno0} e stima ${anno}`,
-    bo ? 'Tutti e due gli anni dal bilancio.' : `Il ${anno0} è il bilancio; il ${anno} è una stima costruita voce per voce, spiegata in fondo alla pagina.`, 30)
-  if (bo && bp) {
+  y = titolo(bo ? `Il risultato: bilancio ${anno} e ${anno0}` : `Il risultato dai numeri: ${anno0} e stima ${anno}`,
+    bo ? 'Tutti e due gli anni dal bilancio.' : `Tutti e due gli anni con lo stesso metro: la merce al costo dei report MODA, senza la sistemazione di magazzino del bilancio. Il ${anno} è una stima, spiegata in fondo alla pagina.`, 30)
+  if (bo) {
     at(doc, {
-      ...stileTabella, startY: y, head: [['', String(anno), String(anno0)]],
-      body: [['Ricavi', euroPdf(bo.ricavi_vendite || 0), euroPdf(bp.ricavi_vendite || 0)], ['Utile o perdita', euroPdf(bo.utile_netto || 0), euroPdf(bp.utile_netto || 0)]],
-      columnStyles: { 1: { halign: 'right', fontStyle: 'bold' }, 2: { halign: 'right', textColor: GRIGIO } },
+      ...stileTabella, startY: y, head: [bp ? ['', String(anno), String(anno0)] : ['', String(anno)]],
+      body: [['Ricavi', euroPdf(bo.ricavi_vendite || 0), ...(bp ? [euroPdf(bp.ricavi_vendite || 0)] : [])], ['Utile o perdita', euroPdf(bo.utile_netto || 0), ...(bp ? [euroPdf(bp.utile_netto || 0)] : [])]],
+      columnStyles: { 1: { fontStyle: 'bold' }, 2: { textColor: GRIGIO } },
+      didParseCell: celle([1, 2]),
     })
-  } else if (bo) {
-    at(doc, {
-      ...stileTabella, startY: y, head: [['', String(anno)]],
-      body: [['Ricavi', euroPdf(bo.ricavi_vendite || 0)], ['Utile o perdita', euroPdf(bo.utile_netto || 0)]],
-      columnStyles: { 1: { halign: 'right', fontStyle: 'bold' } },
-    })
-  } else if (!bp) {
-    font(9.5); colore(GRIGIO); doc.text(`Manca il bilancio del ${anno0}: senza, il confronto del risultato non si fa.`, M, y + 2)
   } else if (!s) {
     font(9.5); colore(GRIGIO); doc.text(`Per la stima del ${anno} servono le paghe e il report MODA con gli importi dell'anno.`, M, y + 2)
-  } else {
-    const resa = risultatoStessaResa(bp, s.ricavi)
+  }
+  if (!bo && r.adOggi) {
+    const o2 = r.adOggi
+    font(10, true); colore(SCURO); doc.text(`Ad oggi: gennaio-${MESI[o2.mese - 1]} ${anno}`, M, y + 1)
+    at(doc, {
+      ...stileTabella, startY: y + 3,
+      styles: { ...stileTabella.styles, fontSize: 8, cellPadding: { top: 1, bottom: 1, left: 1.5, right: 1.5 } },
+      body: [
+        ['Ricavi dei negozi con i dati MODA', euroPdf(o2.ricavi)],
+        ['Merce venduta al costo MODA', euroPdf(-o2.merce)],
+        ['Personale (dipendenti e amministratori)', euroPdf(-o2.personale)],
+        ['Affitti, di competenza', euroPdf(-o2.affitto)],
+        ['Spese', euroPdf(-o2.spese)],
+        [{ content: 'Risultato prima di allestimenti, ammortamenti e imposte', styles: { fontStyle: 'bold' } }, { content: euroPdf(o2.risultato), styles: { fontStyle: 'bold' } }],
+        ['Allestimenti e lavori dei negozi, una tantum', euroPdf(-o2.allestimenti)],
+        [{ content: "Risultato con gli allestimenti pagati tutti quest'anno", styles: { fontStyle: 'bold' } }, { content: euroPdf(o2.risultato - o2.allestimenti), styles: { fontStyle: 'bold' } }],
+      ],
+      didParseCell: celle([1]),
+    })
+    y = fineY() + 6
+  }
+  if (!bo && s) {
+    const pn = s.prima
+    const resa = risultatoStessaResa(pn, s.ricavi)
     const pareggio = puntoPareggio(s)
-    const utile0 = bp.utile_netto || 0
-    const tre: { t: string; v: string; n: string; blu?: boolean }[] = [
-      { t: `Bilancio ${anno0}`, v: euroPdf(utile0), n: pulito(`su ${euroPdf(bp.ricavi_vendite || 0)} di ricavi (${nf1.format(utile0 / (bp.ricavi_vendite || 1) * 100)}%)`) },
-      { t: `Stima ${anno}`, v: euroPdf(s.risultato), n: pulito(`su ${euroPdf(s.ricavi)} di ricavi stimati (${nf1.format(s.risultato / (s.ricavi || 1) * 100)}%)`), blu: true },
-    ]
+    const tre: { t: string; v: string; n: string; blu?: boolean }[] = []
+    if (pn) tre.push({ t: `${anno0} dai numeri`, v: euroPdf(pn.risultato), n: pulito(`su ${euroPdf(pn.ricavi)} di ricavi (${nf1.format(pn.risultato / pn.ricavi * 100)}%)`) })
+    tre.push({ t: `Stima ${anno}`, v: euroPdf(s.risultato), n: pulito(`su ${euroPdf(s.ricavi)} di ricavi stimati (${nf1.format(s.risultato / (s.ricavi || 1) * 100)}%)`), blu: true })
     if (resa) tre.push({ t: `Con la resa del ${anno0}`, v: euroPdf(resa.atteso), n: pulito(`ricavi stimati con il ${nf1.format(resa.pct)}% dell'anno prima`) })
     const w3 = (L - 2 * M - 2 * 5) / 3
     tre.forEach((b, i) => {
@@ -210,38 +223,34 @@ export async function creaPdfRelazione(r: Relazione, frasi: string[], o: Opzioni
       font(15, true); colore(SCURO); doc.text(b.v, x + 4, y + 14)
       font(6.8); colore(GRIGIO); doc.text(doc.splitTextToSize(b.n, w3 - 8).slice(0, 2), x + 4, y + 19)
     })
-    y += 32
-    if (resa && resa.atteso < 0 && s.risultato > resa.atteso) {
-      font(9.5); colore(SCURO)
-      const t = doc.splitTextToSize(pulito(`Con la stessa resa del ${anno0}, ricavi per ${euroPdf(s.ricavi)} avrebbero portato una perdita di ${euroPdf(-resa.atteso)}. La stima è ${s.risultato >= 0 ? `un utile di ${euroPdf(s.risultato)}` : `una perdita di ${euroPdf(-s.risultato)}`}: ${euroPdf(s.risultato - resa.atteso)} meglio.`), L - 2 * M)
-      doc.text(t, M, y); y += t.length * 4.5 + 3
-    }
+    y += 30
+    const frase = frasi.find(f => f.startsWith('Con ricavi stimati') || f.startsWith('La stima del risultato'))
+    if (frase) { font(9.5); colore(SCURO); const t = doc.splitTextToSize(pulito(frase), L - 2 * M); doc.text(t, M, y); y += t.length * 4.5 + 3 }
     const meseC = MESI[s.meseConto - 1]
     at(doc, {
       ...stileTabella, startY: y,
+      styles: { ...stileTabella.styles, fontSize: 8, cellPadding: { top: 1.1, bottom: 1.1, left: 1.5, right: 1.5 } },
       head: [['Voce', `Registrato gen-${meseC.slice(0, 3)}`, 'Mesi che mancano', `Stima ${anno}`]],
       body: [
         ['Ricavi (chiusura stimata)', '', '', euroPdf(s.ricavi)],
-        [pulito(`Merce venduta (${nf1.format(s.merce / (s.ricavi || 1) * 100)}% dei ricavi)`), '', '', euroPdf(-s.merce)],
+        [pulito(`Merce venduta al costo MODA (${nf1.format(s.mercePct * 100)}% dei ricavi)`), '', '', euroPdf(-s.merce)],
         ...s.voci.map(v => [v.nome, euroPdf(v.certo), euroPdf(v.resto), euroPdf(-v.totale)]),
         ['Ammortamenti', '', '', euroPdf(-s.ammortamenti)],
-        ['Interessi', '', '', euroPdf(-s.interessi)],
         ['Imposte', '', '', euroPdf(-s.imposte)],
         [{ content: 'Risultato stimato', styles: { fontStyle: 'bold' } }, '', '', { content: euroPdf(s.risultato), styles: { fontStyle: 'bold' } }],
-        [{ content: 'Versione prudente (merce al costo MODA, senza correzione)', styles: { textColor: GRIGIO } }, '', '', { content: euroPdf(s.risultatoPrudente), styles: { textColor: GRIGIO } }],
         ...(pareggio != null ? [[{ content: 'Punto di pareggio (ricavi che coprono tutti i costi)', styles: { textColor: GRIGIO } }, '', '', { content: euroPdf(pareggio), styles: { textColor: GRIGIO } }]] : []),
       ],
       columnStyles: { 1: { textColor: GRIGIO }, 2: { textColor: GRIGIO } },
       didParseCell: celle([1, 2, 3]),
     })
     const metodo = [
-      `Come si costruisce la stima. Ricavi: incassato, più il mese in corso in proiezione, più i mesi che mancano a budget (senza budget, l'anno prima con la crescita a parità). Merce: ricavi stimati per il costo della merce di MODA (${nf1.format(s.mercePct * 100)}%)${s.correzione != null ? `, corretto con lo scarto fra bilancio e MODA misurato sul ${anno0} (x ${nf2.format(s.correzione)})` : ''}.`,
-      `Costi: quelli registrati fino a ${meseC}, l'ultimo mese con le paghe; i mesi che mancano valgono la media degli ultimi tre mesi registrati. Gli allestimenti dell'anno entrano negli ammortamenti divisi in ${ANNI_AMMORTAMENTO_ALLESTIMENTI} anni (${euroPdf(s.quotaAllestimenti)}). Ammortamenti, interessi e imposte del bilancio ${anno0} restano uguali.`,
-      'È una stima: il risultato vero lo dà il bilancio. La versione prudente è il caso peggiore, con la merce al costo dei report di negozio senza correzione.',
+      `Come si costruisce la stima. Ricavi: incassato, più il mese in corso in proiezione, più i mesi che mancano a budget (senza budget, l'anno prima con la crescita a parità). Merce: ricavi stimati per il costo della merce sul venduto dei report MODA (${nf1.format(s.mercePct * 100)}%), senza correzioni prese dal bilancio.`,
+      `Costi: quelli registrati fino a ${meseC}, l'ultimo mese con le paghe; i mesi che mancano valgono la media degli ultimi tre mesi registrati. Gli interessi sono fra le spese bancarie e finanziarie delle fatture. Gli allestimenti dell'anno entrano negli ammortamenti divisi in ${ANNI_AMMORTAMENTO_ALLESTIMENTI} anni (${euroPdf(s.quotaAllestimenti)}), sopra gli ammortamenti del ${anno0}; imposte come il ${anno0}.`,
+      ...(pn ? [`Il ${anno0} dai numeri è il bilancio con la merce al costo MODA (${nf1.format(pn.mercePct * 100)}% dei ricavi, ${euroPdf(pn.merce)}) al posto di acquisti e variazione delle rimanenze (${euroPdf(pn.merceBilancio)}); il bilancio depositato chiude con ${euroPdf(pn.bilancio)}, la differenza è la valutazione del magazzino di fine anno.`] : []),
     ]
     y = fineY() + 6
     font(7.8); colore(GRIGIO)
-    for (const p of metodo) { const t = doc.splitTextToSize(pulito(p), L - 2 * M); y = spazio(y, t.length * 3.5); doc.text(t, M, y); y += t.length * 3.5 + 1.5 }
+    for (const p of metodo) { font(7.8); const t = doc.splitTextToSize(pulito(p), L - 2 * M); y = spazio(y, t.length * 3.5); font(7.8); colore(GRIGIO); doc.text(t, M, y); y += t.length * 3.5 + 1.5 }
   }
 
   // ───── i negozi ─────

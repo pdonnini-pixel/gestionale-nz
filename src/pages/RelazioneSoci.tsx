@@ -128,9 +128,9 @@ export default function RelazioneSoci() {
     aperti.filter(filtro).map(n => ({ nome: n.nome, v: f(n) })).filter((x): x is { nome: string; v: number } => x.v != null && Number.isFinite(x.v) && x.v !== 0).sort((a, b) => b.v - a.v).slice(0, 5)
   const totRegioni = somma(r.regioni.map(x => x.ricavi.ora))
   const s = r.stima, bp = r.bilancioPrima, bo = r.bilancioOra
-  const resa = s ? risultatoStessaResa(bp, s.ricavi) : null
+  const pn = s?.prima ?? null
+  const resa = s ? risultatoStessaResa(pn, s.ricavi) : null
   const pareggio = s ? puntoPareggio(s) : null
-  const utilePrima = bp?.utile_netto
   const mesiRecord = r.mesi.ricavi.map((v, i) => ({ v, i })).filter(x => x.v > 0 && x.v > Math.max(...r.mesi.ricavi0)).map(x => MESI_LUNGHI[x.i])
 
   return (
@@ -212,21 +212,36 @@ export default function RelazioneSoci() {
       </Scheda>
 
       {/* Risultato */}
-      <Scheda titolo={bo ? `Il risultato: bilancio ${r.anno} e ${r.anno - 1}` : `Il risultato: bilancio ${r.anno - 1} e stima ${r.anno}`}
-        sotto={bo ? 'Tutti e due gli anni dal bilancio caricato in Conto Economico.' : `Il ${r.anno - 1} è il bilancio; il ${r.anno} è una STIMA costruita voce per voce, spiegata sotto la tabella.`}>
-        {!bp && !bo && <div className="text-sm text-slate-500">Manca il bilancio del {r.anno - 1}: senza, il confronto del risultato non si fa.</div>}
+      <Scheda titolo={bo ? `Il risultato: bilancio ${r.anno} e ${r.anno - 1}` : `Il risultato dai numeri: ${r.anno - 1} e stima ${r.anno}`}
+        sotto={bo ? 'Tutti e due gli anni dal bilancio caricato in Conto Economico.' : `Tutti e due gli anni con lo stesso metro: la merce al costo dei report MODA, senza la sistemazione di magazzino del bilancio. Il ${r.anno} è una STIMA, spiegata sotto la tabella.`}>
         {bo && bp && (
           <table className="w-full text-sm"><tbody className="divide-y divide-slate-100">
             <tr><td className="py-2">Ricavi</td><td className="text-right">{euro(bo.ricavi_vendite || 0)}</td><td className="text-right text-slate-500">{euro(bp.ricavi_vendite || 0)}</td></tr>
             <tr><td className="py-2 font-semibold">Utile o perdita</td><td className="text-right font-semibold">{euroSegno(bo.utile_netto || 0)}</td><td className="text-right text-slate-500">{euroSegno(bp.utile_netto || 0)}</td></tr>
           </tbody></table>
         )}
-        {!bo && bp && !s && <div className="text-sm text-slate-500">Per la stima del {r.anno} servono le paghe e il report MODA con gli importi dell'anno.</div>}
-        {!bo && bp && s && (
+        {!bo && !s && <div className="text-sm text-slate-500">Per la stima del {r.anno} servono le paghe e il report MODA con gli importi dell'anno.</div>}
+        {!bo && r.adOggi && (
+          <div className="mb-4 rounded-xl border border-slate-200 p-4 text-sm">
+            <div className="mb-2 text-xs font-medium uppercase text-slate-500">Ad oggi: gennaio-{MESI_LUNGHI[r.adOggi.mese - 1]} {r.anno}, come in Dashboard</div>
+            <table className="w-full"><tbody className="divide-y divide-slate-100">
+              <tr><td className="py-1">Ricavi dei negozi con i dati MODA</td><td className="text-right">{euro(r.adOggi.ricavi)}</td></tr>
+              <tr><td className="py-1">Merce venduta al costo MODA</td><td className="text-right">{euroSegno(-r.adOggi.merce)}</td></tr>
+              <tr><td className="py-1">Personale (dipendenti e amministratori)</td><td className="text-right">{euroSegno(-r.adOggi.personale)}</td></tr>
+              <tr><td className="py-1">Affitti, di competenza</td><td className="text-right">{euroSegno(-r.adOggi.affitto)}</td></tr>
+              <tr><td className="py-1">Spese</td><td className="text-right">{euroSegno(-r.adOggi.spese)}</td></tr>
+              <tr className="font-semibold"><td className="py-1">Risultato prima di allestimenti, ammortamenti e imposte</td><td className="text-right">{euroSegno(r.adOggi.risultato)}</td></tr>
+              <tr><td className="py-1">Allestimenti e lavori dei negozi, una tantum</td><td className="text-right">{euroSegno(-r.adOggi.allestimenti)}</td></tr>
+              <tr className="font-semibold"><td className="py-1">Risultato con gli allestimenti pagati tutti quest'anno</td><td className="text-right">{euroSegno(r.adOggi.risultato - r.adOggi.allestimenti)}</td></tr>
+            </tbody></table>
+          </div>
+        )}
+        {!bo && s && (
           <>
             <div className="mb-4 grid gap-3 md:grid-cols-3">
-              <div className="rounded-xl border border-slate-200 p-4"><div className="text-xs uppercase text-slate-500">Bilancio {r.anno - 1}</div><div className="mt-1 text-xl font-bold">{euroSegno(utilePrima || 0)}</div><div className="text-xs text-slate-500">su {euro(bp.ricavi_vendite || 0)} di ricavi ({nf1.format((utilePrima || 0) / (bp.ricavi_vendite || 1) * 100)}%)</div></div>
-              <div className="rounded-xl border border-blue-200 bg-blue-50 p-4"><div className="text-xs uppercase text-blue-700">Stima {r.anno}</div><div className="mt-1 text-xl font-bold text-slate-900">{euroSegno(s.risultato)}</div><div className="text-xs text-slate-600">su {euro(s.ricavi)} di ricavi stimati ({nf1.format(s.risultato / s.ricavi * 100)}%)</div></div>
+              {pn ? <div className="rounded-xl border border-slate-200 p-4"><div className="text-xs uppercase text-slate-500">{r.anno - 1} dai numeri</div><div className="mt-1 text-xl font-bold">{euroSegno(pn.risultato)}</div><div className="text-xs text-slate-500">su {euro(pn.ricavi)} di ricavi ({nf1.format(pn.risultato / pn.ricavi * 100)}%)</div></div>
+                : <div className="rounded-xl border border-slate-200 p-4 text-xs text-slate-500">Per il {r.anno - 1} servono il bilancio e il report MODA con gli importi.</div>}
+              <div className="rounded-xl border border-blue-200 bg-blue-50 p-4"><div className="text-xs uppercase text-blue-700">Stima {r.anno}</div><div className="mt-1 text-xl font-bold text-slate-900">{euroSegno(s.risultato)}</div><div className="text-xs text-slate-600">su {euro(s.ricavi)} di ricavi stimati ({nf1.format(s.risultato / (s.ricavi || 1) * 100)}%)</div></div>
               {resa && <div className="rounded-xl border border-slate-200 p-4"><div className="text-xs uppercase text-slate-500">Con la resa del {r.anno - 1}</div><div className="mt-1 text-xl font-bold">{euroSegno(resa.atteso)}</div><div className="text-xs text-slate-500">i ricavi stimati con il {nf1.format(resa.pct)}% dell'anno prima; differenza della stima {euroSegno(s.risultato - resa.atteso)}</div></div>}
             </div>
             <div className="overflow-x-auto">
@@ -234,20 +249,19 @@ export default function RelazioneSoci() {
                 <thead><tr className="border-b border-slate-200 text-left text-xs text-slate-500"><th className="py-2">Voce</th><th className="text-right">Registrato gen-{MESI_LUNGHI[s.meseConto - 1].slice(0, 3)}</th><th className="text-right">Mesi che mancano</th><th className="text-right">Stima {r.anno}</th></tr></thead>
                 <tbody className="divide-y divide-slate-100">
                   <tr><td className="py-2">Ricavi (chiusura stimata come in Dashboard)</td><td /><td /><td className="text-right font-medium">{euro(s.ricavi)}</td></tr>
-                  <tr><td className="py-2">Merce venduta ({nf1.format(s.merce / s.ricavi * 100)}% dei ricavi)</td><td /><td /><td className="text-right">{euroSegno(-s.merce)}</td></tr>
+                  <tr><td className="py-2">Merce venduta al costo MODA ({nf1.format(s.mercePct * 100)}% dei ricavi)</td><td /><td /><td className="text-right">{euroSegno(-s.merce)}</td></tr>
                   {s.voci.map(v => <tr key={v.nome}><td className="py-2">{v.nome}</td><td className="text-right text-slate-600">{euro(v.certo)}</td><td className="text-right text-slate-600">{euro(v.resto)}</td><td className="text-right">{euroSegno(-v.totale)}</td></tr>)}
                   <tr><td className="py-2">Ammortamenti</td><td /><td /><td className="text-right">{euroSegno(-s.ammortamenti)}</td></tr>
-                  <tr><td className="py-2">Interessi</td><td /><td /><td className="text-right">{euroSegno(-s.interessi)}</td></tr>
                   <tr><td className="py-2">Imposte</td><td /><td /><td className="text-right">{euroSegno(-s.imposte)}</td></tr>
                   <tr className="border-t-2 border-slate-300"><td className="py-2 font-semibold">Risultato stimato</td><td /><td /><td className="text-right font-semibold">{euroSegno(s.risultato)}</td></tr>
-                  <tr><td className="py-2 text-slate-500">Versione prudente (merce al costo MODA, senza correzione)</td><td /><td /><td className="text-right text-slate-500">{euroSegno(s.risultatoPrudente)}</td></tr>
                   {pareggio != null && <tr><td className="py-2 text-slate-500">Punto di pareggio (ricavi che coprono tutti i costi)</td><td /><td /><td className="text-right text-slate-500">{euro(pareggio)}</td></tr>}
                 </tbody>
               </table>
             </div>
             <div className="mt-3 space-y-1 text-xs text-slate-500">
-              <p>Come si costruisce la stima. Ricavi: incassato più il mese in corso in proiezione più i mesi che mancano a budget (senza budget, l'anno prima con la crescita a parità). Merce: ricavi stimati per il costo della merce di MODA ({nf1.format(s.mercePct * 100)}%){s.correzione != null ? `, corretto con lo scarto fra bilancio e MODA misurato sul ${r.anno - 1} (× ${nf2.format(s.correzione)})` : ''}.</p>
-              <p>Costi: quelli registrati fino a {MESI_LUNGHI[s.meseConto - 1]} (l'ultimo mese con le paghe); i mesi che mancano valgono la media degli ultimi tre mesi registrati. Gli allestimenti dell'anno sono un investimento: entrano negli ammortamenti divisi in {ANNI_AMMORTAMENTO_ALLESTIMENTI} anni ({euro(s.quotaAllestimenti)}). Ammortamenti, interessi e imposte del bilancio {r.anno - 1} restano uguali.</p>
+              <p>Come si costruisce la stima. Ricavi: incassato più il mese in corso in proiezione più i mesi che mancano a budget (senza budget, l'anno prima con la crescita a parità). Merce: ricavi stimati per il costo della merce sul venduto dei report MODA ({nf1.format(s.mercePct * 100)}%), senza correzioni prese dal bilancio.</p>
+              <p>Costi: quelli registrati fino a {MESI_LUNGHI[s.meseConto - 1]} (l'ultimo mese con le paghe); i mesi che mancano valgono la media degli ultimi tre mesi registrati. Gli interessi sono fra le spese bancarie e finanziarie delle fatture. Gli allestimenti dell'anno entrano negli ammortamenti divisi in {ANNI_AMMORTAMENTO_ALLESTIMENTI} anni ({euro(s.quotaAllestimenti)}), sopra gli ammortamenti del {r.anno - 1}; imposte come il {r.anno - 1}.</p>
+              {pn && <p>Il {r.anno - 1} dai numeri è il bilancio con la merce al costo MODA ({nf1.format(pn.mercePct * 100)}% dei ricavi, {euro(pn.merce)}) al posto di acquisti e variazione delle rimanenze ({euro(pn.merceBilancio)}). Il bilancio depositato chiude con {euroSegno(pn.bilancio)}: la differenza è la valutazione del magazzino di fine anno.</p>}
             </div>
           </>
         )}
