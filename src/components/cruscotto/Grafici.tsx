@@ -46,8 +46,10 @@ function Tooltip({ tip }: { tip: Tip | null }) {
 }
 
 /** Colonne affiancate mese per mese: anno in corso, anno prima e trattino del budget. */
-export function ColonneMensili({ ora, prima, budget, meseParziale, ultimoMese, etichettaParziale }: {
+export function ColonneMensili({ ora, prima, budget, meseParziale, ultimoMese, etichettaParziale, daCaricare = [] }: {
   ora: number[]; prima: number[]; budget: (number | null)[]; meseParziale: number | null; ultimoMese: number; etichettaParziale: string
+  /** mesi (0-11) con incassi non ancora caricati: si scrive «da caricare» invece di uno zero o di un mese a metà */
+  daCaricare?: number[]
 }) {
   const [ref, W] = useLarghezza<HTMLDivElement>()
   const [tip, setTip] = useState<Tip | null>(null)
@@ -75,7 +77,7 @@ export function ColonneMensili({ ora, prima, budget, meseParziale, ultimoMese, e
         {MESI.map((nome, i) => {
           const cx = m.l + bw * i + bw / 2
           const righe: RigaTooltip[] = [
-            { etichetta: 'Quest\'anno' + (meseParziale === i ? ` (${etichettaParziale})` : ''), valore: ora[i] ? euro(ora[i]) : (i >= ultimoMese ? 'non ancora' : 'non aperto'), colore: COLORI.anno },
+            { etichetta: 'Quest\'anno' + (meseParziale === i ? ` (${etichettaParziale})` : ''), valore: daCaricare.includes(i) ? (ora[i] ? `${euro(ora[i])}, incompleto: da caricare` : 'da caricare') : ora[i] ? euro(ora[i]) : (i >= ultimoMese ? 'non ancora' : 'non aperto'), colore: COLORI.anno },
             { etichetta: 'Anno prima', valore: prima[i] ? euro(prima[i]) : 'non aperto', colore: COLORI.prima },
           ]
           if (budget[i]) righe.push({ etichetta: 'Budget', valore: euro(budget[i] as number), colore: COLORI.budget })
@@ -83,7 +85,8 @@ export function ColonneMensili({ ora, prima, budget, meseParziale, ultimoMese, e
             <g key={nome}>
               <text x={cx} y={H - 8} textAnchor="middle" fontSize={11} fill={COLORI.testo2}>{nome}</text>
               {col(prima[i], cx - bar - 1, COLORI.prima)}
-              {col(ora[i], cx + 1, COLORI.anno, meseParziale === i ? 0.55 : 1)}
+              {col(ora[i], cx + 1, COLORI.anno, meseParziale === i || daCaricare.includes(i) ? 0.55 : 1)}
+              {daCaricare.includes(i) && <text x={cx + 4} y={y(0) - 6} transform={`rotate(-90 ${cx + 4} ${y(0) - 6})`} fontSize={10} fontWeight={600} fill="#b45309">da caricare</text>}
               {budget[i] ? <line x1={cx - bar - 4} x2={cx + bar + 4} y1={y(budget[i] as number)} y2={y(budget[i] as number)} stroke={COLORI.budget} strokeWidth={2} strokeLinecap="round" /> : null}
               <rect x={m.l + bw * i} y={m.t} width={bw} height={H - m.t - m.b} fill="transparent" tabIndex={0}
                 onPointerMove={e => setTip({ x: e.clientX, y: e.clientY, titolo: nome.toUpperCase(), righe })}

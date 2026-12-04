@@ -285,7 +285,7 @@ export async function creaPdfRelazione(r: Relazione, frasi: string[], o: Opzioni
     styles: { ...stileTabella.styles, fontSize: 7, cellPadding: { top: 1.4, bottom: 1.4, left: 0.8, right: 0.8 } },
     head: [['', ...MESI.map(m => m.slice(0, 3))]],
     body: [
-      [`Ricavi ${anno} (€)`, ...r.mesi.ricavi.map(corto)],
+      [`Ricavi ${anno} (€)`, ...r.mesi.ricavi.map((v, i) => (r.mesiDaCaricare.includes(i + 1) ? 'da caricare' : corto(v)))],
       [`Ricavi ${anno0} (€)`, ...r.mesi.ricavi0.map(corto)],
       [`Capi ${anno}`, ...r.mesi.pezzi.map(v => (v ? num(v) : '-'))],
       [`Capi ${anno0}`, ...r.mesi.pezzi0.map(v => (v ? num(v) : '-'))],
@@ -294,6 +294,7 @@ export async function creaPdfRelazione(r: Relazione, frasi: string[], o: Opzioni
     didParseCell: (d: { section: string; row: { index: number }; column: { index: number }; cell: { styles: { textColor: unknown; halign: string } } }) => {
       if (d.column.index > 0) d.cell.styles.halign = 'right'
       if (d.section === 'body' && d.row.index % 2 === 1) d.cell.styles.textColor = GRIGIO
+      if (d.section === 'body' && d.row.index === 0 && r.mesiDaCaricare.includes(d.column.index)) d.cell.styles.textColor = [180, 83, 9]
     },
   })
   y = spazio(fineY() + 4, 6); font(7); colore(GRIGIO); doc.text('k = migliaia di euro.', M, y)

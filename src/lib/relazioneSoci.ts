@@ -132,6 +132,8 @@ export interface Relazione {
   negozi: NegozioRelazione[]
   /** Negozi aperti con mesi chiusi senza ricavi caricati: quei mesi escono dal confronto da tutti e due i lati. */
   mesiSenzaRicavi: { nome: string; mesi: number[] }[]
+  /** mesi (1-12) in cui almeno un negozio non ha ancora gli incassi: nel mese per mese si scrive «da caricare» */
+  mesiDaCaricare: number[]
   mesi: { ricavi: number[]; ricavi0: number[]; pezzi: number[]; pezzi0: number[] }
   bilancioPrima: Record<string, number> | null
   bilancioOra: Record<string, number> | null
@@ -403,6 +405,7 @@ export function costruisciRelazione(c: Cruscotto, raw: DatiRelazioneRaw): Relazi
     pezziScontrino: rapporto(pezzi, scontrini),
     prezzoPezzo: rapporto(ricaviModa, pezziModa),
     negozi, mesiSenzaRicavi: negozi.filter(n => n.mesiSenzaRicavi.length).map(n => ({ nome: n.nome, mesi: n.mesiSenzaRicavi })),
+    mesiDaCaricare: [...new Set(negozi.flatMap(n => n.mesiSenzaRicavi))].sort((a, b) => a - b),
     mesi, bilancioPrima, bilancioOra, stima, adOggi: contoAdOggi(c),
   }
 }
