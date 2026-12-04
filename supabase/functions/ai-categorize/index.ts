@@ -1,20 +1,19 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "jsr:@supabase/supabase-js@2";
 import { RUOLI_AMMINISTRATIVI, tokenDaRichiesta, verificaProfilo } from "../_shared/verificaProfilo.ts";
+import {
+  categorizzaMovimento,
+  type CategoriaDaFattura,
+  type CategoriaRegole,
+  type MovimentoDaCategorizzare,
+  type RegolaAppresa,
+} from "./regole.ts";
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
   'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
 };
-
-interface CategoryMatch {
-  categoryId: string;
-  categoryName: string;
-  confidence: number;
-  method: string;
-  matchedOn: string;
-}
 
 Deno.serve(async (req: Request) => {
   if (req.method === 'OPTIONS') {
@@ -98,129 +97,120 @@ Deno.serve(async (req: Request) => {
       .eq('is_active', true)
       .order('times_confirmed', { ascending: false });
 
-    function categorizeMovement(description: string, counterpart: string, amount: number, type: string): CategoryMatch | null {
-      // Sign-aware (#2/#3): un incasso (entrata) non e' mai un costo.
-      if (type === 'entrata') return null;
+    // Regole in regole.ts (04/12/2026): prima la fattura collegata, poi le
+    // regole apprese, poi le parole chiave a parola intera sul testo ripulito.
+    const categorie = (categories || []) as CategoriaRegole[];
+    const regole = (rules || []) as RegolaAppresa[];
+    const categorizeMovement = (mov: MovimentoDaCategorizzare) => categorizzaMovimento(mov, categorie, regole);
 
-      const descLower = (description || '').toLowerCase();
-      const counterLower = (counterpart || '').toLowerCase();
-      const matches: CategoryMatch[] = [];
-
-      for (const rule of (rules || [])) {
-        let ruleMatches = false;
-        if (rule.rule_type === 'counterpart' && rule.counterpart_pattern) {
-          ruleMatches = counterLower.includes(rule.counterpart_pattern.toLowerCase());
-        } else if (rule.rule_type === 'description_pattern' && rule.description_pattern) {
-          ruleMatches = descLower.includes(rule.description_pattern.toLowerCase());
-        } else if (rule.rule_type === 'amount_range') {
-          ruleMatches = amount >= (rule.amount_min || -Infinity) && amount <= (rule.amount_max || Infinity);
-        } else if (rule.rule_type === 'combined') {
-          const descMatch = !rule.description_pattern || descLower.includes(rule.description_pattern.toLowerCase());
-          const counterMatch = !rule.counterpart_pattern || counterLower.includes(rule.counterpart_pattern.toLowerCase());
-          ruleMatches = descMatch && counterMatch;
-        }
-        if (ruleMatches) {
-          const cat = categories?.find(c => c.id === rule.category_id);
-          if (cat) {
-            matches.push({
-              categoryId: rule.category_id,
-              categoryName: cat.name,
-              confidence: Math.min(0.95, Number(rule.confidence) + (rule.times_confirmed > 5 ? 0.05 : 0)),
-              // 'learned' (non 'learned_rule'): il CHECK su cash_movements.ai_method
-              // ammette solo keyword|pattern|learned|manual. Con 'learned_rule' l'UPDATE
-              // in batch falliva in silenzio e la categorizzazione da regola non veniva salvata.
-              method: 'learned',
-              matchedOn: `rule: ${rule.rule_type} (confirmed ${rule.times_confirmed}x)`,
-            });
-          }
-        }
+    // Categorie delle fatture pagate da ogni movimento: fattura collegata dalla
+    // riconciliazione (reconciled_with / payable_id) oppure payables.cash_movement_id.
+    // Categoria della fattura, altrimenti quella predefinita del fornitore.
+    async function fattureDeiMovimenti(movs: Array<{ id: string; payable_id?: string | null; reconciled_with?: string | null }>) {
+      const perMov = new Map<string, CategoriaDaFattura[]>();
+      const idPayable = new Set<string>();
+      for (const m of movs) {
+        if (m.reconciled_with) idPayable.add(m.reconciled_with);
+        if (m.payable_id) idPayable.add(m.payable_id);
       }
-
-      for (const cat of (categories || [])) {
-        const keywords = cat.matching_keywords || [];
-        for (const kw of keywords) {
-          const kwLower = kw.toLowerCase();
-          if (descLower.includes(kwLower) || counterLower.includes(kwLower)) {
-            const specificity = kwLower.length > 5 ? 0.85 : 0.75;
-            const alreadyMatched = matches.find(m => m.categoryId === cat.id);
-            if (!alreadyMatched) {
-              matches.push({
-                categoryId: cat.id,
-                categoryName: cat.name,
-                confidence: specificity,
-                method: 'keyword',
-                matchedOn: `keyword: "${kw}"`,
-              });
-            }
-          }
-        }
+      type Riga = { id: string; cost_category_id: string | null; supplier_id: string | null; gross_amount: number | null; cash_movement_id: string | null };
+      const righe: Riga[] = [];
+      const campi = 'id, cost_category_id, supplier_id, gross_amount, cash_movement_id';
+      const ids = [...idPayable];
+      for (let i = 0; i < ids.length; i += 200) {
+        const { data, error } = await admin.from('payables').select(campi).eq('company_id', companyId).in('id', ids.slice(i, i + 200));
+        if (error) throw error;
+        righe.push(...((data || []) as Riga[]));
       }
-
-      if (matches.length === 0) {
-        if (counterLower.includes('pos') || counterLower.includes('incasso') || descLower.includes('accredito pos')) {
-          const cat = categories?.find(c => c.name.toLowerCase().includes('commissioni'));
-          if (cat && amount < 0) {
-            matches.push({ categoryId: cat.id, categoryName: cat.name, confidence: 0.70, method: 'pattern', matchedOn: 'pattern: POS commission' });
-          }
-        }
-        if (counterLower.includes('sdd') || descLower.includes('addebito sdd')) {
-          const sddMatch = descLower.match(/a favore\s+([a-z\s]+?)\s+(codice|importo)/i);
-          if (sddMatch) {
-            const beneficiary = sddMatch[1].trim();
-            for (const cat of (categories || [])) {
-              for (const kw of (cat.matching_keywords || [])) {
-                if (beneficiary.includes(kw.toLowerCase())) {
-                  matches.push({ categoryId: cat.id, categoryName: cat.name, confidence: 0.75, method: 'pattern', matchedOn: `pattern: SDD to "${beneficiary}"` });
-                }
-              }
-            }
-          }
-        }
+      const idMov = movs.map(m => m.id);
+      for (let i = 0; i < idMov.length; i += 200) {
+        const { data, error } = await admin.from('payables').select(campi).eq('company_id', companyId).in('cash_movement_id', idMov.slice(i, i + 200));
+        if (error) throw error;
+        righe.push(...((data || []) as Riga[]));
       }
-
-      if (matches.length === 0) return null;
-      matches.sort((a, b) => b.confidence - a.confidence);
-      return matches[0];
+      const fornitori = [...new Set(righe.filter(r => !r.cost_category_id && r.supplier_id).map(r => r.supplier_id as string))];
+      const catFornitore = new Map<string, string>();
+      for (let i = 0; i < fornitori.length; i += 200) {
+        const { data, error } = await admin.from('suppliers').select('id, default_cost_category_id').in('id', fornitori.slice(i, i + 200));
+        if (error) throw error;
+        for (const s of (data || [])) if (s.default_cost_category_id) catFornitore.set(s.id, s.default_cost_category_id);
+      }
+      const perId = new Map(righe.map(r => [r.id, r]));
+      for (const m of movs) {
+        const viste = new Set<string>();
+        const lista: CategoriaDaFattura[] = [];
+        const collegate = [m.reconciled_with, m.payable_id].map(id => (id ? perId.get(id) : undefined));
+        const perCassa = righe.filter(r => r.cash_movement_id === m.id);
+        for (const r of [...collegate, ...perCassa]) {
+          if (!r || viste.has(r.id)) continue;
+          viste.add(r.id);
+          const cat = r.cost_category_id || (r.supplier_id ? catFornitore.get(r.supplier_id) : undefined);
+          if (cat) lista.push({ categoryId: cat, importo: Number(r.gross_amount) || 0 });
+        }
+        if (lista.length) perMov.set(m.id, lista);
+      }
+      return perMov;
     }
 
     if (mode === 'batch') {
-      // Sign-aware: solo le uscite (costi). Gli incassi (entrate) sono ricavi.
-      const { data: uncategorized } = await admin
-        .from('cash_movements')
-        .select('id, description, counterpart, amount, type')
-        .eq('company_id', companyId)
-        .eq('type', 'uscita')
-        .is('cost_category_id', null)
-        .is('ai_category_id', null)
-        .order('date', { ascending: false })
-        .limit(1000);
-
-      let categorized = 0;
-      let skipped = 0;
-      const now = new Date().toISOString();
-
-      for (const mov of (uncategorized || [])) {
-        const match = categorizeMovement(mov.description, mov.counterpart, Number(mov.amount), mov.type);
-        if (match && match.confidence >= 0.65) {
-          const { error } = await admin
-            .from('cash_movements')
-            .update({
-              ai_category_id: match.categoryId,
-              ai_confidence: match.confidence,
-              ai_categorized_at: now,
-              ai_method: match.method,
-            })
-            .eq('id', mov.id);
-          if (!error) categorized++;
-        } else {
-          skipped++;
-        }
+      // Ricalcola TUTTE le uscite senza categoria confermata: anche i
+      // suggerimenti già scritti, che con le regole vecchie erano in gran
+      // parte sbagliati. Un suggerimento che le regole nuove non confermano
+      // si toglie. La categoria confermata (cost_category_id) non si tocca mai.
+      type Mov = { id: string; description: string | null; counterpart: string | null; amount: number; type: string; ai_category_id: string | null; ai_confidence: number | null; ai_method: string | null; payable_id: string | null; reconciled_with: string | null };
+      const movs: Mov[] = [];
+      for (let from = 0; ; from += 1000) {
+        const { data, error } = await admin
+          .from('cash_movements')
+          .select('id, description, counterpart, amount, type, ai_category_id, ai_confidence, ai_method, payable_id, reconciled_with')
+          .eq('company_id', companyId)
+          .eq('type', 'uscita')
+          .is('cost_category_id', null)
+          .order('id')
+          .range(from, from + 999);
+        if (error) throw error;
+        movs.push(...((data || []) as Mov[]));
+        if (!data || data.length < 1000) break;
       }
 
-      console.log(`[ai-categorize] Batch: ${categorized} categorized, ${skipped} skipped out of ${uncategorized?.length || 0}`);
+      const fatture = await fattureDeiMovimenti(movs);
+      const now = new Date().toISOString();
+      let categorized = 0, daFattura = 0, tolti = 0, invariati = 0, senza = 0, errori = 0;
+      const scritture: Array<() => Promise<void>> = [];
+
+      for (const mov of movs) {
+        const p = categorizeMovement({ ...mov, amount: Number(mov.amount), fatture: fatture.get(mov.id) });
+        if (p) {
+          categorized++;
+          if (p.method === 'fattura') daFattura++;
+          const uguale = mov.ai_category_id === p.categoryId && Number(mov.ai_confidence) === p.confidence && mov.ai_method === p.method;
+          if (uguale) { invariati++; continue; }
+          scritture.push(async () => {
+            const { error } = await admin.from('cash_movements').update({
+              ai_category_id: p.categoryId, ai_confidence: p.confidence, ai_categorized_at: now, ai_method: p.method,
+            }).eq('id', mov.id);
+            if (error) { errori++; console.error('[ai-categorize] update', mov.id, error.message); }
+          });
+        } else if (mov.ai_category_id) {
+          tolti++;
+          scritture.push(async () => {
+            const { error } = await admin.from('cash_movements').update({
+              ai_category_id: null, ai_confidence: null, ai_categorized_at: null, ai_method: null,
+            }).eq('id', mov.id);
+            if (error) { errori++; console.error('[ai-categorize] clear', mov.id, error.message); }
+          });
+        } else {
+          senza++;
+        }
+      }
+      for (let i = 0; i < scritture.length; i += 25) {
+        await Promise.all(scritture.slice(i, i + 25).map(f => f()));
+      }
+
+      console.log(`[ai-categorize] Batch: ${movs.length} uscite, ${categorized} con proposta (${daFattura} da fattura), ${tolti} tolte, ${senza} senza, ${errori} errori`);
 
       return new Response(JSON.stringify({
-        categorized, skipped, total: uncategorized?.length || 0,
+        total: movs.length, categorized, daFattura, tolti, invariati, senza, errori,
       }), {
         status: 200,
         headers: { ...corsHeaders, 'Content-Type': 'application/json' },
@@ -231,14 +221,15 @@ Deno.serve(async (req: Request) => {
       const { movementId } = body;
       const { data: mov } = await admin
         .from('cash_movements')
-        .select('id, description, counterpart, amount, type')
+        .select('id, description, counterpart, amount, type, payable_id, reconciled_with')
         .eq('id', movementId)
         .eq('company_id', companyId)
         .single();
       if (!mov) {
         return new Response(JSON.stringify({ error: 'Movimento non trovato' }), { status: 404, headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
       }
-      const match = categorizeMovement(mov.description, mov.counterpart, Number(mov.amount), mov.type);
+      const fatture = await fattureDeiMovimenti([mov]);
+      const match = categorizeMovement({ ...mov, amount: Number(mov.amount), fatture: fatture.get(mov.id) });
       return new Response(JSON.stringify({ data: { movement: mov, suggestion: match } }), {
         status: 200,
         headers: { ...corsHeaders, 'Content-Type': 'application/json' },
@@ -249,6 +240,17 @@ Deno.serve(async (req: Request) => {
       const { movementId, categoryId } = body;
       if (!movementId || !categoryId) {
         return new Response(JSON.stringify({ error: 'movementId e categoryId richiesti' }), { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
+      }
+
+      // La categoria deve essere dell'azienda del chiamante.
+      const { data: cat } = await admin
+        .from('cost_categories')
+        .select('id')
+        .eq('id', categoryId)
+        .eq('company_id', companyId)
+        .maybeSingle();
+      if (!cat) {
+        return new Response(JSON.stringify({ error: 'Categoria non trovata' }), { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
       }
 
       const { data: mov } = await admin
@@ -262,7 +264,7 @@ Deno.serve(async (req: Request) => {
         return new Response(JSON.stringify({ error: 'Movimento non trovato' }), { status: 404, headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
       }
 
-      await admin
+      const { error: errConferma } = await admin
         .from('cash_movements')
         .update({
           cost_category_id: categoryId,
@@ -271,6 +273,9 @@ Deno.serve(async (req: Request) => {
           ai_categorized_at: new Date().toISOString(),
         })
         .eq('id', movementId);
+      // Prima l'errore veniva ignorato e la pagina mostrava «confermato» anche
+      // quando la scrittura non era riuscita.
+      if (errConferma) throw errConferma;
 
       const counterpart = (mov.counterpart || '').trim();
       if (counterpart) {

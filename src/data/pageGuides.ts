@@ -859,27 +859,27 @@ export const PAGE_GUIDES: PageGuide[] = [
     "path": "/ai-categorie",
     "icon": "Sparkles",
     "title": "Categorie movimenti (AI)",
-    "description": "Questa pagina usa l'intelligenza artificiale per proporre automaticamente una categoria di spesa a ogni movimento bancario, così non devi assegnarle tutte a mano. Tu resti sempre al comando: puoi confermare, correggere o assegnare manualmente ogni suggerimento.",
+    "description": "Questa pagina propone una categoria di spesa per ogni uscita bancaria, così non devi assegnarle tutte a mano. La proposta arriva prima dalla fattura collegata al pagamento, poi dalle regole imparate dalle tue conferme, infine dalle parole chiave delle categorie. Tu resti sempre al comando: puoi confermare, correggere o assegnare a mano ogni proposta, e solo una categoria confermata entra nei report.",
     "sections": [
       {
         "heading": "Cosa vedi in alto: i numeri della categorizzazione",
-        "body": "In cima alla pagina trovi cinque numeri: quanti movimenti sono stati caricati in totale, quanti hanno già una categoria confermata, quanti hanno un suggerimento dell'IA ancora da verificare, quanti non hanno nessun suggerimento e quante anomalie sono state rilevate. Sono gli stessi movimenti bancari che vedi nella pagina Banche: qui non devi caricare nulla, lavori direttamente su quelli già presenti.",
+        "body": "In cima alla pagina trovi cinque numeri: quante uscite ci sono in totale, quante hanno già una categoria confermata, quante hanno una proposta ancora da verificare, quante non hanno nessuna proposta e quante anomalie sono state rilevate. Si contano solo le uscite: gli incassi non hanno una categoria di costo e non compaiono qui. Sono gli stessi movimenti bancari che vedi nella pagina Banche: qui non devi caricare nulla, lavori direttamente su quelli già presenti.",
         "steps": [
-          "Guarda il numero \"Da verificare\": indica quanti suggerimenti dell'IA aspettano una tua conferma.",
-          "Guarda \"Non categorizzati\": sono i movimenti per cui l'IA non ha trovato nessun suggerimento e vanno assegnati a mano."
+          "Guarda il numero \"Da verificare\": indica quante proposte aspettano una tua conferma.",
+          "Guarda \"Non categorizzati\": sono le uscite senza nessuna proposta, da assegnare a mano. Fra queste ci sono di proposito i saldi della carta di credito, le ricariche delle prepagate e i giroconti: non sono costi, il costo vero sta nelle spese fatte con la carta."
         ]
       },
       {
-        "heading": "Avviare la categorizzazione automatica",
-        "body": "Il pulsante \"Avvia categorizzazione AI\" analizza i movimenti senza categoria e propone per ciascuno la categoria di spesa più probabile, basandosi su regole imparate in precedenza, parole chiave nella descrizione e pattern ricorrenti. Al termine compare un messaggio con quanti movimenti sono stati categorizzati e quanti erano già a posto.",
+        "heading": "Ricalcolare le proposte",
+        "body": "Il pulsante \"Ricalcola le proposte\" rilegge tutte le uscite che non hanno ancora una categoria confermata e rifà la proposta per ciascuna, in quest'ordine: 1) la fattura collegata al pagamento (la categoria della fattura o, se manca, quella predefinita del fornitore): è la fonte più sicura e vale il 95%, l'80% se il pagamento salda più fatture di categorie diverse; 2) le regole imparate dalle tue conferme: una regola confermata una volta vale l'80%, ogni conferma in più aggiunge 5 punti; 3) le parole chiave delle categorie, cercate a parola intera e senza il testo fisso della banca (\"commissioni 0,00\", \"data contabile\" e simili), con il 65-70%. Le parole troppo generiche (pos, carta, carte, canone, f24) non bastano da sole. Una proposta vecchia che con queste regole non regge più viene tolta. Le categorie già confermate non vengono mai toccate. Al termine compare un messaggio con quante uscite sono state rilette, quante hanno una proposta (e quante dalla fattura), quante proposte vecchie sono state tolte e quante sono rimaste senza.",
         "steps": [
-          "Clicca \"Avvia categorizzazione AI\" e attendi il messaggio di completamento.",
-          "Passa alla scheda \"Da verificare\" per controllare i suggerimenti appena generati."
+          "Clicca \"Ricalcola le proposte\" e attendi il messaggio di fine.",
+          "Passa alla scheda \"Da verificare\" per controllare le proposte."
         ]
       },
       {
         "heading": "Verificare e correggere i suggerimenti",
-        "body": "I movimenti sono organizzati in quattro schede: \"Da verificare\" (l'IA ha proposto una categoria ma tu non l'hai ancora confermata), \"Non categorizzati\" (nessun suggerimento disponibile), \"Confermati\" (categoria approvata da un'operatrice) e \"Tutti\". Per ogni suggerimento vedi una percentuale di confidenza (verde se alta, arancione se media, rossa se bassa) e il metodo usato dall'IA (regola appresa, parola chiave, pattern o assegnazione manuale). Passando il mouse (o toccando, da telefono) sulla descrizione di un movimento compare un riquadro di spiegazione: mostra la descrizione completa, la controparte, lo stato (confermato, suggerito da verificare o non categorizzato), la categoria, il significato della confidenza e del metodo, e soprattutto l'impatto — cioè in quali report entra quel movimento e perché. Il punto chiave è che solo una categoria confermata viene conteggiata nei report (Conto Economico vista cassa, Margini per Categoria, Costi Ricorrenti): finché un suggerimento dell'IA resta \"da verificare\" non muove nessun numero. Puoi accettare il suggerimento con \"Conferma\", oppure cliccare \"Correggi\" (o \"Assegna\" se manca) per scegliere tu la categoria giusta da un menu a tendina.",
+        "body": "I movimenti sono organizzati in quattro schede: \"Da verificare\" (l'IA ha proposto una categoria ma tu non l'hai ancora confermata), \"Non categorizzati\" (nessun suggerimento disponibile), \"Confermati\" (categoria approvata da un'operatrice) e \"Tutti\". Per ogni suggerimento vedi una percentuale di confidenza (verde se alta, arancione se media, rossa se bassa) e da dove arriva la proposta (da fattura, regola appresa, parola chiave, pattern o assegnazione manuale). Una proposta da parola chiave va sempre controllata: resta sotto l'85% e non entra mai nella conferma in blocco. Passando il mouse (o toccando, da telefono) sulla descrizione di un movimento compare un riquadro di spiegazione: mostra la descrizione completa, la controparte, lo stato (confermato, suggerito da verificare o non categorizzato), la categoria, il significato della confidenza e del metodo, e soprattutto l'impatto — cioè in quali report entra quel movimento e perché. Il punto chiave è che solo una categoria confermata viene conteggiata nei report (Conto Economico vista cassa, Margini per Categoria, Costi Ricorrenti): finché un suggerimento dell'IA resta \"da verificare\" non muove nessun numero. Puoi accettare il suggerimento con \"Conferma\", oppure cliccare \"Correggi\" (o \"Assegna\" se manca) per scegliere tu la categoria giusta da un menu a tendina.",
         "steps": [
           "Apri la scheda \"Da verificare\" per vedere i movimenti con un suggerimento IA in attesa.",
           "Per ogni riga, clicca \"Conferma\" se la categoria proposta è corretta.",
@@ -890,7 +890,7 @@ export const PAGE_GUIDES: PageGuide[] = [
       },
       {
         "heading": "Confermare più movimenti insieme",
-        "body": "Quando ci sono molti suggerimenti con confidenza alta, non serve confermarli uno per uno: il pulsante \"Conferma tutti ≥85%\" accetta in blocco tutti i movimenti con almeno l'85% di confidenza, dopo una richiesta di conferma con il numero di movimenti coinvolti. La conferma in blocco fa esattamente quello che faresti riga per riga, quindi anche da qui l'IA impara: ogni categoria confermata rafforza le regole che rendono più precisi i suggerimenti successivi. Se qualche movimento non riesce, gli altri restano confermati lo stesso e compare un avviso con quanti sono rimasti indietro.",
+        "body": "Quando ci sono molti suggerimenti con confidenza alta, non serve confermarli uno per uno: il pulsante \"Conferma tutti ≥85%\" accetta in blocco tutti i movimenti con almeno l'85% di confidenza, cioè quelli che arrivano da una fattura collegata o da una regola confermata almeno due volte (una parola chiave da sola non ci arriva mai), dopo una richiesta di conferma con il numero di movimenti coinvolti. La conferma in blocco fa esattamente quello che faresti riga per riga, quindi anche da qui l'IA impara: ogni categoria confermata rafforza le regole che rendono più precisi i suggerimenti successivi. Se qualche movimento non riesce, gli altri restano confermati lo stesso e compare un avviso con quanti sono rimasti indietro.",
         "steps": [
           "Clicca \"Conferma tutti ≥85%\" quando compare (è visibile solo se ci sono suggerimenti in attesa).",
           "Conferma nel messaggio che appare: i movimenti selezionati passano automaticamente tra i \"Confermati\".",
@@ -911,7 +911,7 @@ export const PAGE_GUIDES: PageGuide[] = [
     "faq": [
       {
         "q": "Cos'è la percentuale di \"confidenza\" accanto a un suggerimento?",
-        "a": "Indica quanto l'IA è sicura della categoria proposta: più è alta (verde), più il suggerimento è affidabile. Sotto una certa soglia il colore diventa arancione o rosso, segno che conviene controllare bene prima di confermare."
+        "a": "Indica quanto è sicura la proposta, e dipende da dove arriva: 95% da una fattura collegata (80% se le fatture pagate hanno categorie diverse), 80% da una regola confermata una volta e 5 punti in più per ogni conferma, 65-70% da una parola chiave. Dall'85% in su (verde) si può confermare in blocco; sotto conviene controllare bene prima di confermare."
       },
       {
         "q": "L'IA ha sbagliato categoria, come la correggo?",
@@ -935,7 +935,11 @@ export const PAGE_GUIDES: PageGuide[] = [
       },
       {
         "q": "I contatori in alto (confermati, da verificare, non categorizzati) considerano tutti i movimenti?",
-        "a": "Sì: i contatori e i totali si basano sull'intero elenco dei movimenti dell'azienda, non solo su una parte. Prima venivano calcolati solo sui movimenti più recenti (fino a 500) e potevano risultare incompleti; ora rispecchiano tutti i movimenti presenti."
+        "a": "Considerano tutte le uscite dell'azienda, non solo le più recenti. Gli incassi non sono contati: non hanno una categoria di costo, e prima gonfiavano il numero dei \"Non categorizzati\"."
+      },
+      {
+        "q": "Perché il saldo della carta di credito o una ricarica non ricevono una proposta?",
+        "a": "Perché non sono un costo: spostano soldi dal conto alla carta. Il costo vero sono le singole spese fatte con la carta. Se vuoi comunque dare una categoria a uno di questi movimenti, usa \"Assegna\"."
       }
     ]
   },
