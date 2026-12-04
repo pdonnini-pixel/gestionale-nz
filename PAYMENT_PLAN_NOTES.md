@@ -14,6 +14,58 @@
 > Con lei si chiude la nota in coppia, 3797 rata 3 (`NZ_ONLY_20261204_545` (applicata col nome 537)): chiusa a mano e collegata
 > alla 3657 rata 3, cosi' non compare piu' fra le note da scalare.
 
+> ## La nota di credito tiene le rate del suo documento (04/12/2026)
+>
+> Patrizio, con l'anteprima della nota TANESINI 5/326 sotto gli occhi: quel documento dichiara
+> **due rate da 21,96** al 30/11 e al 31/12. Sono esattamente quelle che il 02/12 avevamo
+> ricostruito dallo scadenzario del fornitore con la `NZ_ONLY_20261201_515`. **Il documento lo
+> diceva gia', e il gestionale lo buttava via.** Non andava chiesto niente a nessuno: e' la
+> regola granitica «niente liste da compilare a mano», applicata alle note di credito.
+>
+> **Dov'era.** In `sync_acube_sdi_passive_to_payable`, il trigger che crea le scadenze dalle
+> fatture dello SDI. Le rate le legge gia' lui poche righe sopra (`fn_parse_invoice_payments`,
+> in `v_dues`, `v_amts`, `v_mets`), ma il ramo TD04/TD08 le ignorava e scriveva sempre: una riga
+> sola con il totale, la sola prima scadenza, e `payment_method` fisso a `'bonifico_ordinario'`
+> anche con **MP12** (ricevuta bancaria), che pure finiva giusto in `payment_method_code`.
+> Quell'ultimo punto e' la causa del blocco del 02/12: `fn_payable_is_riba` legge
+> `payment_method` della riga, quindi le note non passavano il controllo e l'effetto non si
+> poteva comporre (la 519 ha tolto il controllo dalle note, questa toglie la causa).
+>
+> **Misura del 04/12 su NZ**, note di credito degli ultimi 12 mesi: 113 in tutto, **5 con piu' di
+> una rata nel documento** (tutte TANESINI, che il piano lo scrive sempre) e **26 con il codice
+> MP12** pur risultando bonifico.
+>
+> **Quello che si e' fatto**, tre migration su **NZ e Zago**. Attenzione ai numeri: i file si
+> chiamano **537, 538 e 539**, ma sui tenant risultano registrate come **527, 528 e 529**, i
+> numeri liberi quando le ho applicate; nel frattempo altre PR hanno preso quei numeri e i file
+> sono stati rinumerati (rilievo del revisore del database). Il testo scritto dentro la funzione
+> e dentro le note delle scadenze dice «migration 527/528/529» e resta cosi': e' quello che e'
+> stato scritto davvero sui dati.
+> * **537** (applicata come 527), la correzione: il ramo delle note diventa come quello delle fatture. Con due o piu'
+>   rate che sommano al totale (tolleranza di un millesimo, minimo 5 centesimi) nasce una
+>   scadenza per rata, l'ultima assorbe i centesimi; il metodo e' sempre quello dichiarato
+>   (`fn_sdi_mp_to_payment_method`, con il metodo del fornitore come ripiego). Innesto sul testo
+>   vivo, sostituendo **solo** il ramo `if v_is_nc then ... end if;` con una regexp non greedy, e
+>   verificando dopo che il resto del corpo sia intatto (tre ancore). Impronta uguale sui due
+>   tenant: `5ca33c2c911df590ec647131aeb66ac7`.
+> * **538** (applicata come 528), il recupero delle note gia' importate: divide quelle a rata unica il cui documento
+>   dice altro, **solo se libere** (nessun movimento, nessuna chiusura a mano, niente gia'
+>   consumato, fuori da distinte e compensazioni). Su NZ ne tocca **una sola**, TANESINI 5/471,
+>   divisa in due da 37,82 al 31/01 e al 28/02. Le tre note vecchie 5/34, 5/7 e 5/73 restano come
+>   sono: sono chiuse e gia' consumate a meta', riscriverle sarebbe riscrivere una storia finita.
+> * **539** (applicata come 529), il metodo: dove il codice SDI dice una cosa e il metodo diceva «bonifico ordinario»,
+>   vince il documento. **26 note corrette su NZ, zero rimaste.** Si possono toccare anche le note
+>   gia' chiuse perche' il metodo dice **come** si regola la partita, non se e' regolata.
+>
+> **Quello che resta vero del 02/12**: per MIAN 171, S.B.A. 142NC e SHINE 151/26 il documento
+> **non dichiara rate** (`rate_doc = 0`). Li' lo scadenzario del fornitore era davvero l'unica
+> fonte e le divisioni fatte a mano restano valide. Il rimprovero vale per TANESINI, non per gli
+> altri tre.
+>
+> **La regola che ne esce, e che viene prima di chiedere al fornitore**: quando una scadenza non
+> torna, si guarda **cosa dice il documento** (anteprima della fattura, blocco `DatiPagamento`)
+> prima di scrivere a chiunque. Il prospetto del fornitore serve solo dove il documento tace.
+
 > ## Una nota di credito non si paga, si scala: il controllo RiBa non vale per lei (02/12/2026)
 >
 > Migration `20261202_519` su **NZ e Zago**, impronta di `rpc_confirm_riba_distinta_line`
@@ -2547,3 +2599,60 @@ Scadenze aperte senza numero: 0 su 359.
 > somma: nessun aggancio e nessuna proposta scritta. Gli altri motori (per nome fornitore o
 > importo) non escludono le fatture in rimborso. Su Made la funzione non c'è: il salvataggio
 > risponde «non ancora disponibile».
+
+## Proforma a mano e fattura SDI con il fornitore scritto diverso (04/12/2026, migration 535)
+
+**Il caso (NZ).** Il 23/10/2026 è stata registrata a mano la proforma Texcart 603 (3.580,70 €), pagata lo stesso giorno con un bonifico istantaneo. Registrandola è nata una scheda fornitore «Texcart srl» senza P.IVA. Il 07/11 lo SDI ha portato la fattura vera 2388/V del 26/10 di «TEXCART S.R.L. UNIPERSONALE», con P.IVA. L'aggancio proforma → fattura confronta il fornitore per P.IVA, per scheda o per nome identico: nessuno combaciava, e lo scadenzario mostrava la fattura «scaduta» accanto alla proforma pagata. Il riquadro dei doppioni non la vedeva.
+
+**Sistemato il 04/12/2026 (Patrizio)** con `rpc_merge_manual_notula`: la riga pagata ha preso numero, data e fattura elettronica della 2388/V ed è passata alla scheda con P.IVA; la riga doppia è annullata (non cancellata); la scheda «Texcart srl» è nascosta (`is_deleted`, come il pulsante Elimina), con la sua regola di riparto spenta.
+
+**La regola nuova (535).** Una riga messa a mano **senza P.IVA** e una fattura SDI sono dello stesso fornitore anche quando il nome cambia solo nella forma societaria o nella punteggiatura: `fn_normalize_supplier_name` toglie SRL, S.R.L., SPA, SNC, Unipersonale e simili, e i due nomi puliti devono essere uguali e lunghi almeno 4 caratteri. Se la riga a mano ha una P.IVA vale solo la P.IVA. Restano tutte le altre condizioni (importo, date o numero, aggancio da solo solo con una candidata). Vale nel trigger `fn_prevent_duplicate_payable` (tre punti) e nel riquadro `rpc_detect_notula_duplicates`. Quando la riga a mano assorbe la fattura, se non aveva P.IVA prende scheda, nome e P.IVA del fornitore della fattura, e una proforma, notula o parcella diventa «fattura». La scheda a mano rimasta vuota non si tocca: si nasconde da Fornitori.
+
+**Misura del 04/12/2026.** Coppie nuove fra le righe aperte: 0 su NZ, 0 su Zago (Texcart già sistemata). Nomi di fornitori con P.IVA diverse che diventano uguali dopo la pulizia: solo nomi di una o due lettere (A.B.N./S.B.A., L&M/M & C.), esclusi dal minimo di 4.
+
+---
+
+## 🧾 PROFORMA E FATTURA SDI: LO STESSO IMPORTO NON BASTA (04/12/2026, migration 540)
+
+**Caso.** SP CONTABILE (studio, P.IVA 04135490482) fattura ogni trimestre la stessa cifra,
+2.623,00. La proforma **505** del 30/09/2026 (3° trimestre, non pagata) è stata unita l'11/11
+dal riquadro «Notule da verificare» di Fatturazione alla fattura SDI **452/E** del 27/08/2026,
+pagata il 25/08 con causale «SALDO PROFORMA 280» (2° trimestre), e annullata come doppione.
+La regola della 098 accettava una proforma per importo uguale e data fino a **45 giorni dopo**
+la fattura. Il 04/12 l'operatrice ha ricreato la 505: `fn_prevent_duplicate_payable` ha trovato
+la vecchia annullata con lo stesso numero, ha scartato la riga (`RETURN NULL`, nessun errore) e
+lo Scadenzario ha detto «Scadenza creata».
+
+**Regola (Patrizio, 04/12/2026: «non è che siccome è allo stesso importo deve essere scartata»).**
+Senza numero uguale, una proforma si aggancia a una fattura SDI solo se è datata **non dopo**
+la fattura (finestra fattura −200 giorni … giorno della fattura) e se è l'unica candidata. Nel
+riquadro la coppia è «ambigua» anche quando la stessa fattura combacia con più proforma.
+Il match per numero uguale resta com'è. Funzioni: `fn_prevent_duplicate_payable` (rami rata
+unica e 352) e `rpc_detect_notula_duplicates`; rollback nel file `_ROLLBACK`.
+
+**Pagina.** `handleCreateInvoice` (ScadenzarioSmart) ora conta le righe salvate
+(`insert(...).select('id')`). Se il database ne ha scartata una: con la vecchia annullata chiede
+se ripristinarla (motivo letto da `motivoAnnullamento`, nota datata), con la vecchia attiva dice
+che è stata aggiornata. Mai più «Scadenza creata» quando non è nato niente.
+
+**Dati.** La 505 (`f1d0ba2d…`) è tornata da pagare (scaduta al 30/11, 2.623,00) con nota datata;
+solo UPDATE di stato e note, nessun pagamento dal 30/09 in banca. Nessun caso simile su Zago.
+
+## MP22 «Trattenuta su somme già riscosse» = pagata con la carta (04/12/2026, migration 541)
+
+Caso: Quattro Stelle S.r.l. - Fashion Hotel, F 2427/H 2026 del 22/10/2026, 130,50 € (pernottamento a
+Valmontone). MP22 vuol dire che il fornitore ha già incassato la somma al banco: la fattura documenta una
+spesa pagata, l'IBAN stampato in fondo non è una richiesta di bonifico. Patrizio: «carta aziendale».
+
+Prima della 541 MP22 diventava `compensazione` (per noi è la compensazione con una nota di credito) e
+contava come canale dichiarato: la scadenza nasceva da pagare a 30 giorni fine mese e risultava scaduta,
+anche con la categoria Viaggi e trasferte a carta.
+
+Ora:
+- `fn_sdi_mp_to_payment_method`: MP22 → famiglia carta (`carta_credito`, o la carta di debito del fornitore);
+- `fn_payable_auto_debit`: MP22 vale come MP08 → `is_auto_debit`, `carta_credito`, scadenza al 20 del mese
+  dopo la fattura; il codice `MP22` resta sulla scadenza come traccia;
+- `MODALITA_TO_DB_ENUM` in `src/lib/parsers/xmlInvoiceParser.ts` (caricamento manuale degli XML): MP22 → `carta_credito`.
+
+Si chiude come le altre spese con carta, con l'estratto della carta. Al 04/12/2026: NZ 1 scadenza MP22
+(riscritta dalla 541), Zago 0.

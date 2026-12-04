@@ -29,6 +29,8 @@ import type { ContestoGiro } from '../lib/giroTurni'
 import { livelloDi } from '../lib/giroTurni'
 import ListaAvvisiGiro, { contaPerLivello, LegendaAvvisi } from '../components/ListaAvvisiGiro'
 import SettimanaGiro from '../components/SettimanaGiro'
+import { Link } from 'react-router-dom'
+import { useAuth } from '../hooks/useAuth'
 
 const MESI = ['gennaio', 'febbraio', 'marzo', 'aprile', 'maggio', 'giugno', 'luglio', 'agosto', 'settembre', 'ottobre', 'novembre', 'dicembre']
 const meseInParole = (mese: string) => `${MESI[Number(mese.slice(5, 7)) - 1]} ${mese.slice(0, 4)}`
@@ -44,6 +46,10 @@ const STATO_TESTO: Record<string, string> = {
 
 export default function TurniNegozio() {
   const { toast } = useToast()
+  const { profile } = useAuth()
+  // Chi non e' l'account di cassa (l'azienda che apre il link della mail per la referente, anche
+  // in una prova) non riceve un errore: gli si dice dove sono i turni per lui (Patrizio, 04/12/2026).
+  const azienda = profile?.role != null && profile.role !== 'operatore_cassa'
   const [negozi, setNegozi] = useState<NegozioGiro[] | null>(null)
   const [nonDisponibile, setNonDisponibile] = useState(false)
   const [errore, setErrore] = useState<string | null>(null)
@@ -197,7 +203,14 @@ export default function TurniNegozio() {
     <div className="p-4 md:p-6 max-w-6xl mx-auto space-y-4">
       <PageHeader title="Turni del negozio" subtitle={giro ? `Piano di ${meseInParole(giro.mese)}` : 'Il piano del mese mandato dall\'azienda'} />
 
-      {errore && <div className="rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-800">{errore}</div>}
+      {azienda && errore && (
+        <div className="rounded-xl border border-blue-200 bg-blue-50 p-4 text-sm text-blue-900 space-y-2">
+          <p>Questa pagina la apre la referente sul <strong>computer del negozio</strong>, con l'accesso di cassa. Tu sei l'azienda: questo è il link della mail mandata al negozio.</p>
+          <p>Il giro con la referente (modifiche da approvare, decisioni, prova) lo trovi in Dipendenti, Turni, «Prepara il mese», riquadro «Giro con la referente».</p>
+          <Link to="/dipendenti/turni/mese" className="inline-flex rounded-lg bg-blue-600 px-3 py-1.5 text-white font-medium hover:bg-blue-700">Apri «Prepara il mese»</Link>
+        </div>
+      )}
+      {errore && !azienda && <div className="rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-800">{errore}</div>}
       {!negozi && !errore && <div className="flex items-center gap-2 text-sm text-slate-500"><Loader2 size={16} className="animate-spin" /> Carico i turni…</div>}
 
       {negozi && negozi.length > 1 && (

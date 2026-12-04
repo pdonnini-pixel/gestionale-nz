@@ -195,6 +195,16 @@ export function documentTypeLabel(dt: string | null | undefined, form: 'short' |
   return form === 'short' ? o.short : o.label;
 }
 
+// Motivo dell'annullamento scritto nelle note: l'ultima «[Annullata: …]»
+// (rpc_merge_manual_notula e le correzioni dati lo scrivono così). Serve quando
+// si ricrea a mano una scadenza che esiste già annullata: il database scarta la
+// riga nuova e la pagina deve dire perché la vecchia era stata annullata.
+export function motivoAnnullamento(notes: string | null | undefined): string | null {
+  const trovati = [...String(notes ?? '').matchAll(/\[Annullata:\s*([^\]]+)\]/gi)];
+  const ultimo = trovati[trovati.length - 1];
+  return ultimo ? ultimo[1].trim() : null;
+}
+
 export const RIBA_DAYS = { riba_30: 30, riba_60: 60, riba_90: 90, riba_120: 120 };
 
 // ── SCADENZE-STIMA da ricorrenza (on-the-fly) ─────────────────────────────
