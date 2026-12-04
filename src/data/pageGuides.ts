@@ -105,6 +105,52 @@ export const PAGE_GUIDES: PageGuide[] = [
     ]
   },
   {
+    "path": "/relazione-soci",
+    "icon": "BarChart3",
+    "title": "Relazione ai soci",
+    "description": "I numeri della crescita da portare in assemblea dei soci: l'anno scelto contro l'anno prima, da inizio anno, con la presenza nelle regioni, le persone (chi lavora con noi, chi entra nei negozi, chi compra), i capi venduti, le classifiche dei negozi e il risultato dell'anno. La vedono solo il Super Advisor e l'amministratore (profilo CEO). L'anno è quello del selettore generale. La pagina legge soltanto: non cambia nessun dato.",
+    "sections": [
+      {
+        "heading": "I sei numeri in alto",
+        "body": "Ricavi netti (senza IVA) dal 1 gennaio all'ultimo giorno caricato, contro lo stesso periodo dell'anno prima (per il mese in corso gli stessi giorni). Negozi con ricavi nel periodo. Regioni in cui siamo presenti. Capi venduti, persone entrate e clienti che hanno comprato secondo il report MODA, sui mesi chiusi in tutti e due gli anni. Persone che lavorano con noi: i dipendenti in forza oggi (o il 31 dicembre, se l'anno è finito) contro la fine dell'anno prima, dall'anagrafica dipendenti, amministratori esclusi."
+      },
+      {
+        "heading": "Frasi per l'assemblea",
+        "body": "Il sistema scrive delle frasi pronte partendo dai numeri della pagina, per esempio quanti capi in più abbiamo venduto o in quante regioni siamo. Racconta solo i confronti in cui l'azienda migliora e i fatti senza confronto (dove siamo, quale negozio vende più capi); i numeri che peggiorano restano visibili nelle tabelle. Il pulsante «Copia le frasi» le copia per incollarle in una presentazione o in una mail."
+      },
+      {
+        "heading": "Come cresciamo",
+        "body": "Crescita a parità di negozi e di mesi (come in Dashboard: contano solo i mesi pieni aperti in tutti e due gli anni), ricavi portati dai negozi nuovi, quante persone comprano su 100 che entrano, scontrino medio, capi per scontrino, prezzo medio al capo e ricavi per persona che lavora con noi. Gli indici MODA usano gli stessi mesi nei due anni."
+      },
+      {
+        "heading": "Dove siamo",
+        "body": "Per ogni regione: i negozi, le persone che ci lavorano (la sede conta nella sua regione), i ricavi, i capi venduti, le persone entrate e quelle che hanno comprato, con la variazione sull'anno prima. La barra mostra quanta parte dei ricavi arriva da ogni regione. La regione è quella scritta nella scheda del negozio; se manca, il sistema la ricava dalla provincia, senza bisogno di compilarla."
+      },
+      {
+        "heading": "Il risultato",
+        "body": "Per l'anno chiuso si usa il bilancio caricato in Conto Economico. Per l'anno in corso, finché il bilancio non c'è, la pagina mostra una STIMA costruita voce per voce: ricavi come la chiusura stimata della Dashboard; merce venduta con il costo della merce di MODA, corretto con lo scarto fra bilancio e MODA misurato sull'anno prima; costi registrati fino all'ultimo mese con le paghe, e per i mesi che mancano la media degli ultimi tre mesi; gli allestimenti dell'anno come investimento, negli ammortamenti divisi in cinque anni; ammortamenti, interessi e imposte dell'anno prima. Accanto: il risultato che avremmo avuto con la stessa percentuale di utile o perdita dell'anno prima, la versione prudente (merce al costo MODA senza correzione) e il punto di pareggio, cioè i ricavi che coprono tutti i costi."
+      },
+      {
+        "heading": "Classifiche e mese per mese",
+        "body": "Le classifiche mettono in fila i primi cinque negozi per capi venduti, ricavi, crescita a parità di mesi, persone che comprano su 100 entrate, ricavi per persona che lavora nel negozio e chiusura stimata. Il grafico mese per mese confronta i ricavi di ogni mese con lo stesso mese dell'anno prima e segnala i mesi sopra il miglior mese dell'anno prima; sotto, i capi venduti mese per mese nei due anni."
+      }
+    ],
+    "faq": [
+      {
+        "q": "Perché non vedo la pagina nel menu?",
+        "a": "È riservata al Super Advisor e all'amministratore, che deve avere il profilo CEO. Il profilo lo assegna il Super Advisor in Impostazioni."
+      },
+      {
+        "q": "La stima del risultato è affidabile?",
+        "a": "È una stima e la pagina lo scrive. Dipende soprattutto dal costo della merce: per questo accanto c'è la versione prudente, con il costo MODA senza correzione. Quando arriva il bilancio dell'anno, la pagina usa quello."
+      },
+      {
+        "q": "Perché i capi venduti si fermano a un mese prima dei ricavi?",
+        "a": "I dati MODA arrivano con il report del mese chiuso, i ricavi ogni giorno. Per confrontare cose uguali, capi, ingressi e scontrini usano solo i mesi MODA chiusi, negli stessi mesi dell'anno prima."
+      }
+    ]
+  },
+  {
     "path": "/outlet/operativi",
     "icon": "Store",
     "title": "Punti vendita operativi (Outlet)",
