@@ -236,7 +236,7 @@ export default function GiroReferente(props: {
             )
             const cambiati = new Set(mods.map((m) => chiaveGiorno(m.employee_id, m.data)))
             return (
-              <section key={sett.lunedi} className="rounded-xl border border-red-200 bg-red-50/30 p-2 space-y-2">
+              <section key={sett.lunedi} className="rounded-xl border-2 border-red-500 bg-red-50/50 p-2 space-y-2">
                 <h5 className="font-semibold text-slate-800 px-1">Settimana dal {dal}: {mods.length} {mods.length === 1 ? 'modifica' : 'modifiche'} della referente</h5>
                 <SettimanaGiro ctx={giro.contesto} lunedi={sett.lunedi} turni={giro.turni_azienda ?? []} avvisi={avvisiAzienda}
                   titolo={<span className="font-medium text-slate-700">Come l'ha mandata l'azienda</span>} />
