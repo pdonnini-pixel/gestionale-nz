@@ -121,9 +121,10 @@ function ConfidenceBadge({ confidence }: { confidence?: number | null }) {
 
 /* ───── method badge ───── */
 type MethodConfig = { label: string; color: string; icon: typeof Brain }
-// NB: lo schema di cash_movements.ai_method ammette solo keyword|pattern|learned|manual
-// (CHECK constraint). 'learned_rule' è tenuto come alias storico per compatibilità.
+// 'fattura' (04/12/2026): categoria presa dalla fattura collegata al pagamento.
+// 'learned_rule' è tenuto come alias storico per compatibilità.
 const METHOD_CONFIG: Record<string, MethodConfig> = {
+  fattura: { label: 'Da fattura', color: 'bg-emerald-50 text-emerald-700', icon: CheckCircle2 },
   learned: { label: 'Regola appresa', color: 'bg-blue-50 text-blue-600', icon: Brain },
   learned_rule: { label: 'Regola appresa', color: 'bg-blue-50 text-blue-600', icon: Brain },
   keyword: { label: 'Keyword', color: 'bg-purple-50 text-purple-600', icon: Tag },
@@ -146,14 +147,15 @@ function MethodBadge({ method }: { method?: string }) {
    CONFERMATA (cost_category_id) entra nei report; il suggerimento IA (ai_category_id)
    resta "in attesa" e non muove nessun numero finché non lo confermi. */
 const METHOD_MEANING: Record<string, string> = {
+  fattura: 'categoria della fattura collegata a questo pagamento (o, se la fattura non ce l\'ha, quella del fornitore)',
   learned: 'regola appresa dalle conferme precedenti su movimenti simili',
   learned_rule: 'regola appresa dalle conferme precedenti su movimenti simili',
-  keyword: 'parola chiave riconosciuta nella descrizione del movimento',
+  keyword: 'parola chiave della categoria trovata nella descrizione: da controllare sempre',
   pattern: 'pattern ricorrente (stessa controparte o importo tipico)',
   manual: 'categoria assegnata o confermata a mano da un operatore',
 }
 function confidenceMeaning(pct: number): string {
-  if (pct >= 85) return 'alta, confermabile anche in blocco'
+  if (pct >= 85) return 'alta (fattura collegata o regola confermata più volte), confermabile anche in blocco'
   if (pct >= 65) return 'media, conviene controllare prima di confermare'
   return 'bassa, verifica con attenzione'
 }
@@ -230,12 +232,15 @@ export default function AICategorization({ companyId }: AICategorizationProps) {
       // cash_movements paginato: prima `.limit(500)` calcolava i KPI e i contatori
       // dei tab solo sui 500 movimenti piu' recenti (il resto restava fuori senza
       // avviso, e "Conferma tutti" agiva solo su quei 500). Ora l'intero dataset.
+      // Solo le uscite (04/12/2026): un incasso non riceve mai una categoria di
+      // costo, e contarli gonfiava «Non categorizzati» (9.616 incassi su NZ).
       const [movData, catRes, anomRes] = await Promise.all([
         fetchAllPaged<CashMovement>(
           (from, to) => supabase
             .from('cash_movements')
             .select('id, date, description, counterpart, amount, type, cost_category_id, ai_category_id, ai_confidence, ai_method, ai_categorized_at, verified, bank_account_id')
             .eq('company_id', companyId)
+            .eq('type', 'uscita')
             .order('date', { ascending: false })
             .order('id', { ascending: false })
             .range(from, to),
@@ -333,7 +338,7 @@ export default function AICategorization({ companyId }: AICategorizationProps) {
       // Update local state
       setMovements(prev => prev.map(m =>
         m.id === movementId
-          ? { ...m, cost_category_id: categoryId, ai_method: 'manual' }
+          ? { ...m, cost_category_id: categoryId, ai_method: 'manual', ai_confidence: 1 }
           : m
       ))
     } catch (e) {
@@ -356,7 +361,7 @@ export default function AICategorization({ companyId }: AICategorizationProps) {
       })
       setMovements(prev => prev.map(m =>
         m.id === movementId
-          ? { ...m, cost_category_id: newCategoryId, ai_category_id: newCategoryId, ai_method: 'manual' }
+          ? { ...m, cost_category_id: newCategoryId, ai_method: 'manual', ai_confidence: 1 }
           : m
       ))
       setEditingId(null)
@@ -465,10 +470,10 @@ export default function AICategorization({ companyId }: AICategorizationProps) {
         <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-sm">
           <div className="flex items-center gap-2 mb-2">
             <div className="p-1.5 rounded-lg bg-blue-50 text-blue-600"><BarChart3 size={16} /></div>
-            <span className="text-xs text-slate-400">Totale</span>
+            <span className="text-xs text-slate-400">Uscite</span>
           </div>
           <div className="text-xl font-bold text-slate-900">{stats?.total || 0}</div>
-          <div className="text-[10px] text-slate-400 mt-0.5">movimenti caricati</div>
+          <div className="text-[10px] text-slate-400 mt-0.5">pagamenti in banca (gli incassi non hanno categoria di costo)</div>
         </div>
 
         <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-sm">
@@ -488,7 +493,7 @@ export default function AICategorization({ companyId }: AICategorizationProps) {
             <span className="text-xs text-slate-400">Da verificare</span>
           </div>
           <div className="text-xl font-bold text-amber-600">{stats?.aiPending || 0}</div>
-          <div className="text-[10px] text-slate-400 mt-0.5">suggerimenti AI in attesa</div>
+          <div className="text-[10px] text-slate-400 mt-0.5">proposte in attesa di conferma</div>
         </div>
 
         <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-sm">
@@ -510,6 +515,13 @@ export default function AICategorization({ companyId }: AICategorizationProps) {
         </div>
       </div>
 
+      <p className="text-xs text-slate-500">
+        Le proposte vengono prima dalla fattura collegata al pagamento (o dal fornitore), poi dalle regole
+        imparate dalle tue conferme, poi dalle parole chiave delle categorie. Una parola chiave da sola resta
+        sotto l&apos;85%: va controllata riga per riga. Saldi della carta di credito, ricariche e giroconti non
+        ricevono proposte. Solo la categoria confermata entra nei report.
+      </p>
+
       {/* ─── Action Bar ─── */}
       <div className="flex items-center flex-wrap gap-3">
         <button
@@ -518,7 +530,7 @@ export default function AICategorization({ companyId }: AICategorizationProps) {
           className="inline-flex items-center gap-2 px-4 py-2 bg-blue-600 text-white text-sm font-medium rounded-lg hover:bg-blue-700 disabled:opacity-50 transition shadow-sm"
         >
           {batchRunning ? <RefreshCw size={15} className="animate-spin" /> : <Brain size={15} />}
-          {batchRunning ? 'Categorizzazione in corso...' : 'Avvia categorizzazione AI'}
+          {batchRunning ? 'Ricalcolo in corso...' : 'Ricalcola le proposte'}
         </button>
 
         {(stats?.aiPending ?? 0) > 0 && (
@@ -558,7 +570,7 @@ export default function AICategorization({ companyId }: AICategorizationProps) {
         <div className={`p-3 rounded-lg text-sm ${batchResult.error ? 'bg-red-50 text-red-700' : 'bg-emerald-50 text-emerald-700'}`}>
           {batchResult.error
             ? `Errore: ${batchResult.error}`
-            : `Categorizzati ${batchResult.categorized || 0} movimenti su ${batchResult.total || 0} analizzati (${batchResult.skipped || 0} già categorizzati)`
+            : `Finito: ${batchResult.total || 0} uscite senza categoria confermata, ${batchResult.categorized || 0} con una proposta (${batchResult.daFattura || 0} dalla fattura collegata), ${batchResult.tolti || 0} proposte vecchie tolte perché non reggevano, ${batchResult.senza || 0} senza proposta.${Number(batchResult.errori) > 0 ? ` ${batchResult.errori} scritture non riuscite: riprova.` : ''}`
           }
         </div>
       )}
@@ -651,9 +663,9 @@ export default function AICategorization({ companyId }: AICategorizationProps) {
         {filtered.length === 0 ? (
           <div className="p-12 text-center text-slate-400 text-sm">
             {filter === 'da_verificare'
-              ? 'Nessun suggerimento AI in attesa di verifica. Avvia la categorizzazione per analizzare i movimenti.'
+              ? 'Nessuna proposta in attesa di conferma. «Ricalcola le proposte» rilegge le uscite senza categoria.'
               : filter === 'non_categorizzati'
-                ? 'Tutti i movimenti hanno una categoria assegnata o suggerita.'
+                ? 'Tutte le uscite hanno una categoria confermata o proposta.'
                 : 'Nessun movimento trovato.'}
           </div>
         ) : (
