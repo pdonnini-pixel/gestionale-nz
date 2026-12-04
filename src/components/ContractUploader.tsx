@@ -1,4 +1,5 @@
 import { useState, useRef } from 'react'
+import ZonaTrascina from './ui/ZonaTrascina'
 import { parseContract, extractTextFromDoc, extractTextFromDocx, extractTextFromPdf } from '../lib/contractParser'
 import { Modal } from './ui/Modal'
 import { useCompanyLabels } from '../hooks/useCompanyLabels'
@@ -162,8 +163,8 @@ function AllegatiChecklist({ allegati, uploadedFiles, onFileUpload }: { allegati
         {allegati.map(a => {
           const file = uploaded[a.code]
           return (
+            <ZonaTrascina key={a.code} accept=".pdf,.doc,.docx,.jpg,.jpeg,.png,.xls,.xlsx" onFiles={(fs) => { if (onFileUpload) onFileUpload(a.code, fs[0]) }}>
             <label
-              key={a.code}
               className={`flex items-center gap-2.5 text-sm p-2 rounded-lg cursor-pointer transition ${
                 file ? 'bg-emerald-50 border border-emerald-200' : 'hover:bg-amber-100/60 border border-transparent'
               }`}
@@ -196,6 +197,7 @@ function AllegatiChecklist({ allegati, uploadedFiles, onFileUpload }: { allegati
                 <Upload size={14} className="text-amber-400 shrink-0" />
               )}
             </label>
+            </ZonaTrascina>
           )
         })}
       </div>

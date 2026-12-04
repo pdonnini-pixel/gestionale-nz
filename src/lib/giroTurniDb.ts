@@ -1,5 +1,5 @@
-// Letture e scritture del giro del piano turni (migration 531). L'azienda passa da
-// turni_giro_invia / _ritira / _decidi; il telefono del negozio (account di cassa) passa solo da
+// Letture e scritture del giro del piano turni (migration 531, giro di prova dalla 533). L'azienda passa da
+// turni_giro_invia / _ritira / _decidi; il computer del negozio (account di cassa) passa solo da
 // turni_giro_negozio_*, che controllano negozio, referente o vice e PIN. Le tabelle si leggono
 // dall'API solo dall'azienda; nessuno ci scrive direttamente.
 // Dove la 531 non c'e' (Made, tenant senza migration) le letture restituiscono «non disponibile»
@@ -36,6 +36,8 @@ export interface Giro {
   pubblicato_il: string | null;
   pubblicato_da_nome: string | null;
   chiuso_il: string | null;
+  /** giro di prova (migration 533): niente si scrive nei turni, mail solo a chi lo manda */
+  prova?: boolean;
 }
 
 export type OrarioGiro = { inizio: string; fine: string; pausa_minuti: number };
@@ -84,7 +86,9 @@ export async function caricaGiroDelPiano(planId: string): Promise<{ giro: Giro; 
     .order('inviato_il', { ascending: false }).limit(5);
   if (error) { if (manca531(error)) return null; throw new ErroreGiro(messaggio(error, 'Non riesco a leggere il giro del piano.')); }
   const righe = (data ?? []) as Giro[];
-  const giro = righe.find((g) => g.stato === 'alla_referente' || g.stato === 'all_azienda' || g.stato === 'da_pubblicare') ?? righe[0];
+  const aperto = (g: Giro) => g.stato === 'alla_referente' || g.stato === 'all_azienda' || g.stato === 'da_pubblicare';
+  // prima il giro vero aperto, poi la prova aperta, poi l'ultimo
+  const giro = righe.find((g) => aperto(g) && !g.prova) ?? righe.find(aperto) ?? righe[0];
   if (!giro) return null;
   const m = await db.from('shift_giro_modifiche').select('*').eq('giro_id', giro.id).order('data').order('employee_id');
   if (m.error) throw new ErroreGiro(messaggio(m.error, 'Non riesco a leggere le modifiche del negozio.'));
@@ -95,6 +99,8 @@ export interface PinGuida {
   referente: { id: string; nome: string; pin: boolean } | null;
   vice: { id: string; nome: string; pin: boolean } | null;
   telefono: boolean;
+  /** gli account di cassa del negozio, per scegliere quello della prova (assente prima della 533) */
+  telefoni?: { id: string; email: string | null }[];
 }
 
 /** Chi fra referente e vice ha il PIN attivo, e se il negozio ha l'account di cassa. Null se la 531 manca. */
@@ -104,8 +110,10 @@ export async function pinDellaGuida(outletId: string): Promise<PinGuida | null> 
   return data as PinGuida;
 }
 
-export async function inviaGiro(planId: string, contesto: ContestoGiro, nota: string | null): Promise<string> {
-  const { data, error } = await db.rpc('turni_giro_invia', { p_plan_id: planId, p_contesto: contesto, p_nota: nota });
+export async function inviaGiro(planId: string, contesto: ContestoGiro, nota: string | null, prova: { cassa: string } | null = null): Promise<string> {
+  const args: Record<string, unknown> = { p_plan_id: planId, p_contesto: contesto, p_nota: nota };
+  if (prova) { args.p_prova = true; args.p_prova_cassa = prova.cassa; }
+  const { data, error } = await db.rpc('turni_giro_invia', args);
   if (error) throw new ErroreGiro(messaggio(error, 'Non riesco a mandare il piano al negozio.'));
   return data as string;
 }
@@ -121,7 +129,7 @@ export async function decidiGiro(giroId: string, decisioni: { id: string; decisi
   return data as { approvate: number; rifiutate: number };
 }
 
-// ── Telefono del negozio ────────────────────────────────────────────────
+// ── Computer del negozio ────────────────────────────────────────────────
 
 export async function datiNegozio(): Promise<NegozioGiro[] | null> {
   const { data, error } = await db.rpc('turni_giro_negozio_dati');
@@ -153,7 +161,7 @@ export const rinviaAllAzienda = (giro: string, employee: string, pin: string, mo
   }, 'Non riesco a rinviare il piano all\'azienda.');
 
 export const pubblicaDalNegozio = (giro: string, employee: string, pin: string, dal: string, al: string) =>
-  chiama<{ pubblicati: number; restano: number }>('turni_giro_negozio_pubblica', {
+  chiama<{ pubblicati: number; restano: number; prova?: boolean }>('turni_giro_negozio_pubblica', {
     p_giro: giro, p_employee: employee, p_pin: pin, p_dal: dal, p_al: al,
   }, 'Non riesco a pubblicare i turni.');
 

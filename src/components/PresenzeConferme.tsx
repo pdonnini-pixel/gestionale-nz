@@ -665,6 +665,8 @@ function ChiConfermaERegole() {
             {(utenti ?? []).map((u) => (
               <tr key={u.user_id}>
                 <td className="py-2 pr-3"><span className="font-medium text-slate-900">{u.nome ?? u.email}</span>
+                  {/* l'email con cui entra: distingue due accessi della stessa persona */}
+                  {u.nome && u.email && <div className="text-xs text-slate-600 break-all">{u.email}</div>}
                   <div className="text-xs text-slate-500">{u.amministratore ? 'conferma sempre tutto' : u.ruolo === 'viewer' ? 'sola lettura: non può confermare' : u.ruolo}</div>
                   {!u.amministratore && u.ruolo !== 'viewer' && 'dipendente_id' in u && (
                     <label className="block mt-1 text-xs text-slate-600">

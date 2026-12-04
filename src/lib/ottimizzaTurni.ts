@@ -1627,7 +1627,7 @@ export function derogheSettimana(args: {
       // il giorno del sistema si segnala solo se la preferenza non e' stata accolta in nessun giorno della settimana
       const prefMancata = !pref.length || !args.giorni.some((x) => !x.chiuso && pref.includes(giornoIso(x.data)) && !args.turni.some((t) => t.employeeId === p.id && t.data === x.data));
       if (suo.length && ((args.giornoLibero?.get(p.id) === iso && prefMancata) || pref.includes(iso))) {
-        out.push({ regola: 'giorno_libero', data: g.data, employeeId: p.id, testo: `${p.nome} lavora ${giornoTesto(g.data)}, il suo giorno di riposo` });
+        out.push({ regola: 'giorno_libero', data: g.data, employeeId: p.id, testo: `${p.nome} lavora ${giornoTesto(g.data)}, ${pref.includes(iso) ? 'il suo riposo preferito' : 'il suo giorno di riposo'}` });
       }
       if (!suo.length && !pieno && args.riposi?.mai?.get(p.id)?.includes(iso) && p.ore >= regole.turnoMinOre && !p.nonDisponibile.has(g.data)) {
         out.push({ regola: 'riposo_vietato', data: g.data, employeeId: p.id, testo: `${p.nome} riposa ${giornoTesto(g.data)}, un giorno in cui non riposa mai` });

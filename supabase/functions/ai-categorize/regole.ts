@@ -79,9 +79,12 @@ export interface Proposta {
 export const PAROLE_AMBIGUE = new Set(['pos', 'carte', 'carta', 'canone', 'canoni', 'f24']);
 
 /**
- * Giroconti, non costi: saldo della carta di credito aziendale, ricarica della
- * prepagata, giroconto fra conti. Il costo vero sta nelle spese fatte con la
- * carta, non nell'addebito che le salda.
+ * Saldo della carta di credito aziendale, ricarica della prepagata, giroconto
+ * fra conti: dal testo non si capisce che cosa è stato comprato, quindi nessuna
+ * proposta. Attenzione: non sono da escludere dai report. Le singole spese delle
+ * carte (card_transactions, vista Carte di Prima Nota) non hanno categoria e non
+ * entrano nel Conto Economico per cassa né in Margini per Categoria (04/12/2026),
+ * quindi lì il costo passa solo dal saldo e la categoria la sceglie una persona.
  */
 const GIROCONTO = [
   /ricarica\s+carta/,

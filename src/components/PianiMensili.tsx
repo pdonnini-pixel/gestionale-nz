@@ -213,7 +213,11 @@ export default function PianiMensili({ companyId, outletId, nomeNegozio, dati, p
   const { toast } = useToast();
   // conferme dentro il gestionale, non del browser (Patrizio, 26/11/2026)
   const { conferma } = useConferma();
-  const [mese, setMese] = useState(() => ultimoMeseScelto ?? meseSuccessivo(oggiRoma().slice(0, 7), 1));
+  // ?mese=AAAA-MM nell'indirizzo (il link della mail del giro, 04/12/2026) vince sull'ultimo mese visto
+  const [mese, setMese] = useState(() => {
+    const dalLink = new URLSearchParams(window.location.search).get('mese');
+    return dalLink && /^\d{4}-\d{2}$/.test(dalLink) ? dalLink : ultimoMeseScelto ?? meseSuccessivo(oggiRoma().slice(0, 7), 1);
+  });
   useEffect(() => { ultimoMeseScelto = mese; }, [mese]);
   const [piani, setPiani] = useState<Piano[]>([]);
   const [eHr, setEHr] = useState(false);
@@ -569,7 +573,7 @@ export default function PianiMensili({ companyId, outletId, nomeNegozio, dati, p
     };
   };
   // Il contesto del mese per gli avvisi della referente: si fotografa quando il piano parte per il negozio,
-  // perché il telefono del negozio non legge orari, traffico, ferie e regole (03/12/2026).
+  // perché il computer del negozio non legge orari, traffico, ferie e regole (03/12/2026).
   const contestoDelGiro = async (): Promise<ContestoGiro | null> => {
     const b = await caricaBase();
     if (!b) return null;
@@ -963,7 +967,7 @@ export default function PianiMensili({ companyId, outletId, nomeNegozio, dati, p
     try {
       // prima di cancellare qualsiasi cosa: un piano nel giro con la referente non si toglie (migration 531)
       const giro = await caricaGiroDelPiano(p.id);
-      if (giro && ['alla_referente', 'all_azienda', 'da_pubblicare'].includes(giro.giro.stato)) {
+      if (giro && !giro.giro.prova && ['alla_referente', 'all_azienda', 'da_pubblicare'].includes(giro.giro.stato)) {
         toast({ type: 'error', duration: 10000, message: `«${p.nome}» è nel giro con la referente: apri il piano e premi «Ritira il giro», poi toglilo.` });
         return;
       }
@@ -1076,8 +1080,10 @@ export default function PianiMensili({ companyId, outletId, nomeNegozio, dati, p
     });
     return () => { vivo = false; };
   }, [pianoAperto?.id, pianoAperto?.stato, pianoAperto?.simulazione, versione]); // eslint-disable-line react-hooks/exhaustive-deps
-  const giroGira = giroPiano === undefined || (!!giroPiano && ['alla_referente', 'all_azienda', 'da_pubblicare'].includes(giroPiano.giro.stato));
-  const giroFermo = giroPiano === undefined || (!!giroPiano && ['alla_referente', 'all_azienda'].includes(giroPiano.giro.stato));
+  // un giro di prova (migration 533) non blocca niente: i turni e il piano restano come sempre
+  const giroVero = !!giroPiano && !giroPiano.giro.prova;
+  const giroGira = giroPiano === undefined || (giroVero && ['alla_referente', 'all_azienda', 'da_pubblicare'].includes(giroPiano!.giro.stato));
+  const giroFermo = giroPiano === undefined || (giroVero && ['alla_referente', 'all_azienda'].includes(giroPiano!.giro.stato));
   // Mettere e togliere turni a mano dal calendario: la responsabile HR, a mese aperto, fuori dal giro con la referente.
   const puoModificare = eHr && puoScrivere && !chiuso && !giroFermo;
   // Ore da lavorare dal vivo: contratto del mese meno le ferie e i permessi di
@@ -2174,8 +2180,9 @@ export default function PianiMensili({ companyId, outletId, nomeNegozio, dati, p
               <div><b>Bozza.</b> È una delle varianti da confrontare: non vale finché la responsabile HR non la sceglie con «Scegli questo».</div>
             </div>
           )}
-          {puoScrivere && !pianoAperto.simulazione && (pianoAperto.stato === 'scelto' || (giroPiano && giroGira)) && (
-            <GiroReferente outletId={outletId} planId={pianoAperto.id} giro={giroPiano?.giro ?? null} modifiche={giroPiano?.modifiche ?? []} pianoScelto={pianoAperto.stato === 'scelto'}
+          {puoScrivere && !pianoAperto.simulazione && (pianoAperto.stato === 'scelto' || (giroPiano && ['alla_referente', 'all_azienda', 'da_pubblicare'].includes(giroPiano.giro.stato))) && (
+            <GiroReferente outletId={outletId} planId={pianoAperto.id} giro={giroPiano?.giro ?? null}
+              turniPiano={turniPiano.map((t) => ({ employee_id: t.employee_id, data: t.data, inizio: t.inizio, fine: t.fine, pausa_minuti: t.pausa_minuti, stato: t.stato }))} modifiche={giroPiano?.modifiche ?? []} pianoScelto={pianoAperto.stato === 'scelto'}
               puoAgire={eHr && puoScrivere && !chiuso} occupato={!!lavoro}
               contesto={async () => {
                 try { return await contestoDelGiro(); }

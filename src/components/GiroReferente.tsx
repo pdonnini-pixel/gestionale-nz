@@ -7,7 +7,9 @@
 import { useEffect, useMemo, useState } from 'react'
 import { AlertTriangle, Check, Loader2, Send, Undo2, X } from 'lucide-react'
 import { useToast } from './Toast'
-import { avvisiDelGiro, conModifiche, giornoInParole, type ContestoGiro } from '../lib/giroTurni'
+import { avvisiDelGiro, chiaveGiorno, conModifiche, giornoInParole, settimaneDelMese, type AvvisoGiro, type ContestoGiro, type TurnoGiro } from '../lib/giroTurni'
+import ListaAvvisiGiro, { LegendaAvvisi } from './ListaAvvisiGiro'
+import SettimanaGiro from './SettimanaGiro'
 import {
   avvisaPerMail, decidiGiro, inviaGiro, pinDellaGuida, ritiraGiro, type Giro, type ModificaGiro, type PinGuida,
 } from '../lib/giroTurniDb'
@@ -25,6 +27,8 @@ export default function GiroReferente(props: {
   /** chi e' nell'elenco HR, puo' scrivere i turni e il mese e' aperto */
   puoAgire: boolean
   occupato: boolean
+  /** i turni del piano (non annullati): prima di mandarlo si controllano le ore della settimana */
+  turniPiano: TurnoGiro[]
   /** il contesto del mese per gli avvisi della referente (null = non calcolato, l'errore lo mostra chi chiama) */
   contesto: () => Promise<ContestoGiro | null>
   /** dopo ogni passaggio: rileggere giro e turni */
@@ -35,8 +39,13 @@ export default function GiroReferente(props: {
   const { toast } = useToast()
   const [pin, setPin] = useState<PinGuida | null | undefined>(undefined)
   const [nota, setNota] = useState('')
+  // giro di prova (migration 533): l'account di cassa con cui si prova
+  const [prova, setProva] = useState(false)
+  const [cassaProva, setCassaProva] = useState('')
   const [lavoro, setLavoro] = useState(false)
   const [decisioni, setDecisioni] = useState<Record<string, 'approvata' | 'rifiutata'>>({})
+  // Prima di mandare, le settimane in cui le ore non tornano con il contratto (Patrizio, 04/12/2026)
+  const [controllo, setControllo] = useState<{ ctx: ContestoGiro; avvisi: AvvisoGiro[] } | null>(null)
   const { giro } = props
   const aperto = giro && ['alla_referente', 'all_azienda', 'da_pubblicare'].includes(giro.stato)
 
@@ -55,6 +64,13 @@ export default function GiroReferente(props: {
     return avvisiDelGiro(giro.contesto, conModifiche(giro.turni_azienda ?? [], approvate))
   }, [giro, props.modifiche, decisioni])
 
+  // Le settimane del mese con i turni dell'azienda e con quelli della referente, e i loro avvisi
+  const rinviato = giro?.stato === 'all_azienda'
+  const settimane = useMemo(() => (giro && rinviato ? settimaneDelMese(giro.contesto) : []), [giro, rinviato])
+  const copiaReferente = useMemo(() => (giro && rinviato ? conModifiche(giro.turni_azienda ?? [], props.modifiche) : []), [giro, rinviato, props.modifiche])
+  const avvisiAzienda = useMemo(() => (giro && rinviato ? avvisiDelGiro(giro.contesto, giro.turni_azienda ?? []) : []), [giro, rinviato])
+  const avvisiReferente = useMemo(() => (giro && rinviato ? avvisiDelGiro(giro.contesto, copiaReferente) : []), [giro, rinviato, copiaReferente])
+
   // La 531 non c'e' su questo gestionale: niente giro.
   if (pin === null && !giro) return null
   if (pin === undefined && !giro) return null
@@ -66,19 +82,28 @@ export default function GiroReferente(props: {
     } finally { setLavoro(false) }
   }
 
-  const invia = () => esegui(async () => {
-    const ctx = await props.contesto()
+  const invia = (giaControllato: ContestoGiro | null = null) => esegui(async () => {
+    if (prova && !cassaProva) { toast({ type: 'error', message: 'Per la prova scegli l\'account di cassa con cui la fai.' }); return }
+    const ctx = giaControllato ?? await props.contesto()
     if (!ctx) return
-    const id = await inviaGiro(props.planId, ctx, nota.trim() || null)
+    if (!giaControllato) {
+      const ore = avvisiDelGiro(ctx, props.turniPiano).filter((a) => a.regola === 'ore_contratto')
+      if (ore.length) { setControllo({ ctx, avvisi: ore }); return }
+    }
+    setControllo(null)
+    const id = await inviaGiro(props.planId, ctx, nota.trim() || null, prova ? { cassa: cassaProva } : null)
     const mail = await avvisaPerMail(id, 'inviato')
-    toast({ type: 'success', message: mail === 'inviata' ? 'Piano mandato al negozio: è partita la mail.' : 'Piano mandato al negozio. La mail non è partita: avvisa tu la referente.' })
+    toast({ type: 'success', message: prova
+      ? `Prova mandata: la vede solo l'account di cassa scelto${mail === 'inviata' ? ', la mail è arrivata solo a te' : ''}. I turni veri non cambiano.`
+      : mail === 'inviata' ? 'Piano mandato al negozio: è partita la mail.' : 'Piano mandato al negozio. La mail non è partita: avvisa tu la referente.' })
+    setProva(false); setCassaProva('')
     props.onCambiato()
   })
 
   const ritira = () => esegui(async () => {
     if (!giro) return
     await ritiraGiro(giro.id)
-    toast({ type: 'success', message: 'Giro ritirato: i turni del piano si cambiano di nuovo da qui.' })
+    toast({ type: 'success', message: giro.prova ? 'Prova ritirata.' : 'Giro ritirato: i turni del piano si cambiano di nuovo da qui.' })
     props.onCambiato()
   })
 
@@ -88,9 +113,11 @@ export default function GiroReferente(props: {
     if (lista.some((x) => !x.decisione)) { toast({ type: 'error', message: 'Decidi ogni modifica prima di rimandare il piano.' }); return }
     const r = await decidiGiro(giro.id, lista as { id: string; decisione: 'approvata' | 'rifiutata' }[], nota.trim() || null)
     const approvate = props.modifiche.filter((m) => decisioni[m.id] === 'approvata').map((m) => ({ employeeId: m.employee_id, data: m.data }))
-    if (approvate.length) await props.onApprovate(approvate)
+    if (approvate.length && !giro.prova) await props.onApprovate(approvate)
     const mail = await avvisaPerMail(giro.id, 'deciso')
-    toast({ type: 'success', message: `Decisioni salvate: ${r.approvate} approvate, ${r.rifiutate} rifiutate. Il piano torna alla referente per la pubblicazione${mail === 'inviata' ? ' (mail partita)' : ''}.` })
+    toast({ type: 'success', message: giro.prova
+      ? `Prova: ${r.approvate} approvate, ${r.rifiutate} rifiutate, nessun turno vero cambiato. Ora la «pubblicazione» con l'accesso di prova${mail === 'inviata' ? ' (mail arrivata solo a te)' : ''}.`
+      : `Decisioni salvate: ${r.approvate} approvate, ${r.rifiutate} rifiutate. Il piano torna alla referente per la pubblicazione${mail === 'inviata' ? ' (mail partita)' : ''}.` })
     props.onCambiato()
   })
 
@@ -103,48 +130,84 @@ export default function GiroReferente(props: {
   return (
     <div className="px-4 py-3 border-b border-slate-100 text-sm bg-slate-50/60 space-y-2">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h4 className="font-semibold text-slate-800">Giro con la referente</h4>
+        <h4 className="font-semibold text-slate-800">Giro con la referente{aperto && giro?.prova ? ' (prova)' : ''}</h4>
         {aperto && props.puoAgire && (
           <button type="button" onClick={() => void ritira()} disabled={fermo}
             className="inline-flex items-center gap-1.5 text-xs px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-slate-700 disabled:opacity-50"><Undo2 size={13} /> Ritira il giro</button>
         )}
       </div>
 
-      {aperto && !props.pianoScelto && (
+      {aperto && giro?.prova && (
+        <p className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-amber-900">
+          <strong>Giro di prova.</strong> Lo vede solo l'account di cassa scelto, le mail arrivano solo a chi l'ha mandato, approvare non cambia i turni veri e «Pubblica» non pubblica niente. I turni del piano restano modificabili come sempre.
+        </p>
+      )}
+
+      {aperto && !props.pianoScelto && !giro?.prova && (
         <p className="text-red-800">Questo piano non è più quello che vale per il mese, ma ha ancora un giro aperto con la referente: ritira il giro.</p>
       )}
 
       {!aperto && props.pianoScelto && (
         <>
           {giro?.stato === 'chiuso' && <p className="text-emerald-800">Ultimo giro chiuso: pubblicato da {giro.pubblicato_da_nome ?? 'la referente'} il {quando(giro.pubblicato_il)}.</p>}
-          <p className="text-slate-600">Manda il piano al negozio: la referente o la vice lo guarda dal telefono del negozio con il suo PIN, cambia quello che serve e lo rinvia. Finché il giro è aperto i turni qui non si cambiano.</p>
+          <p className="text-slate-600">Manda il piano al negozio: la referente o la vice lo guarda dal computer del negozio con il suo PIN, cambia quello che serve e lo rinvia. Finché il giro è aperto i turni qui non si cambiano.</p>
           {pin && (
             <ul className="text-xs text-slate-700 list-disc pl-5">
               {statoPin(pin.referente, 'Referente')}
               {statoPin(pin.vice, 'Vice')}
               {!pin.referente && !pin.vice && <li className="text-amber-800">Il negozio non ha né referente né vice: sceglile in «Persone».</li>}
-              {!pin.telefono && <li className="text-amber-800">Il negozio non ha l'account del telefono di cassa: nessuno potrà aprire il piano.</li>}
+              {!pin.telefono && <li className="text-amber-800">Il negozio non ha l'accesso di cassa per il computer del negozio: nessuno potrà aprire il piano.</li>}
             </ul>
+          )}
+          {props.puoAgire && pin?.telefoni && pin.telefoni.length > 0 && (
+            <div className="rounded-lg border border-amber-200 bg-amber-50/60 px-3 py-2 text-xs text-amber-900 space-y-1.5">
+              <label className="flex items-center gap-2 font-medium">
+                <input type="checkbox" checked={prova} onChange={(e) => { setProva(e.target.checked); if (!e.target.checked) setCassaProva('') }} />
+                È una prova: niente di vero cambia
+              </label>
+              {prova && (
+                <>
+                  <p>Lo vede solo l'account di cassa che scegli qui, le mail arrivano solo a te, approvare non cambia i turni e «Pubblica» non pubblica niente. Usa un accesso diverso da quello del computer del negozio, così la referente non la vede. Finché la prova è aperta non si manda il giro vero.</p>
+                  <select value={cassaProva} onChange={(e) => setCassaProva(e.target.value)} className="rounded border border-amber-300 bg-white px-2 py-1 text-sm">
+                    <option value="">Scegli l'account di cassa della prova…</option>
+                    {pin.telefoni.map((t) => <option key={t.id} value={t.id}>{t.email ?? t.id}</option>)}
+                  </select>
+                </>
+              )}
+            </div>
           )}
           {props.puoAgire && (
             <div className="flex flex-wrap items-end gap-2">
               <textarea value={nota} onChange={(e) => setNota(e.target.value.slice(0, 1000))} rows={1} placeholder="Nota per la referente (facoltativa)"
                 className="flex-1 min-w-[14rem] rounded-lg border border-slate-300 px-2 py-1.5 text-sm" />
-              <button type="button" onClick={() => void invia()} disabled={fermo || !!(pin && !pin.referente && !pin.vice)}
+              <button type="button" onClick={() => void invia()} disabled={fermo || !!controllo || !!(pin && !pin.referente && !pin.vice)}
                 className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-emerald-700 text-white font-semibold disabled:opacity-50">
-                {lavoro ? <Loader2 size={14} className="animate-spin" /> : <Send size={14} />} Manda al negozio
+                {lavoro ? <Loader2 size={14} className="animate-spin" /> : <Send size={14} />} {prova ? 'Manda la prova' : 'Manda al negozio'}
               </button>
             </div>
           )}
         </>
       )}
 
+      {controllo && !aperto && (
+        <div role="alert" className="rounded-lg border border-red-300 bg-red-50 px-3 py-2 text-red-900 space-y-2">
+          <p className="font-semibold flex items-center gap-1.5"><AlertTriangle size={14} /> Prima di mandare: {controllo.avvisi.length === 1 ? 'una settimana non torna' : `${controllo.avvisi.length} settimane non tornano`} con le ore di contratto</p>
+          <p className="text-xs">Un contratto da 40 ore non chiude a 39 e mezza: le ore che mancano vanno in un turno, oppure diventano un permesso che proponi alla dipendente.</p>
+          <ListaAvvisiGiro avvisi={controllo.avvisi} className="text-xs" />
+          <div className="flex flex-wrap justify-end gap-2">
+            <button type="button" onClick={() => setControllo(null)} className="px-3 py-1.5 rounded-lg border border-slate-300 bg-white text-slate-700">Torno a sistemare</button>
+            <button type="button" onClick={() => void invia(controllo.ctx)} disabled={fermo}
+              className="px-3 py-1.5 rounded-lg bg-red-700 text-white font-semibold disabled:opacity-50">{prova ? 'Manda la prova lo stesso' : 'Manda lo stesso'}</button>
+          </div>
+        </div>
+      )}
+
       {giro?.stato === 'alla_referente' && (
-        <p className="text-blue-900">Mandato da {giro.inviato_da_nome ?? 'HR'} il {quando(giro.inviato_il)}: è dalla referente. I turni del piano restano fermi finché non lo rinvia (o finché non ritiri il giro).</p>
+        <p className="text-blue-900">Mandato da {giro.inviato_da_nome ?? 'HR'} il {quando(giro.inviato_il)}: è dalla referente. {giro.prova ? 'È una prova: i turni del piano restano modificabili.' : 'I turni del piano restano fermi finché non lo rinvia (o finché non ritiri il giro).'}</p>
       )}
 
       {giro?.stato === 'da_pubblicare' && (
-        <p className="text-blue-900">Deciso da {giro.deciso_da_nome ?? 'HR'} il {quando(giro.deciso_il)}: tocca alla referente pubblicare dal telefono del negozio{giro.pubblicato_il ? ` (ha già pubblicato una parte il ${quando(giro.pubblicato_il)})` : ''}.</p>
+        <p className="text-blue-900">Deciso da {giro.deciso_da_nome ?? 'HR'} il {quando(giro.deciso_il)}: tocca alla referente pubblicare dal computer del negozio{giro.pubblicato_il ? ` (ha già pubblicato una parte il ${quando(giro.pubblicato_il)})` : ''}.</p>
       )}
 
       {giro?.stato === 'all_azienda' && (
@@ -154,15 +217,33 @@ export default function GiroReferente(props: {
             {giro.nota_referente && <> Nota: «{giro.nota_referente}»</>}
           </p>
           {props.modifiche.length > 0 && (
-            <>
-              <div className="flex justify-end gap-2 text-xs">
-                <button type="button" onClick={() => setDecisioni(Object.fromEntries(props.modifiche.map((m) => [m.id, 'approvata'])))} disabled={fermo}
-                  className="px-2 py-1 rounded border border-emerald-300 text-emerald-800 bg-white">Approva tutte</button>
-                <button type="button" onClick={() => setDecisioni(Object.fromEntries(props.modifiche.map((m) => [m.id, 'rifiutata'])))} disabled={fermo}
-                  className="px-2 py-1 rounded border border-red-300 text-red-800 bg-white">Rifiuta tutte</button>
-              </div>
-              <ul className="divide-y divide-slate-200 rounded-lg border border-slate-200 bg-white">
-                {props.modifiche.map((m) => (
+            <div className="flex justify-end gap-2 text-xs">
+              <button type="button" onClick={() => setDecisioni(Object.fromEntries(props.modifiche.map((m) => [m.id, 'approvata'])))} disabled={fermo}
+                className="px-2 py-1 rounded border border-emerald-300 text-emerald-800 bg-white">Approva tutte</button>
+              <button type="button" onClick={() => setDecisioni(Object.fromEntries(props.modifiche.map((m) => [m.id, 'rifiutata'])))} disabled={fermo}
+                className="px-2 py-1 rounded border border-red-300 text-red-800 bg-white">Rifiuta tutte</button>
+            </div>
+          )}
+          {/* Settimana per settimana (Patrizio, 04/12/2026): sopra come l'ha mandata l'azienda, sotto con le
+              modifiche della referente riquadrate in rosso, e sotto ancora le modifiche da decidere. Le
+              settimane senza modifiche una volta sola, con il bordo verde. */}
+          {settimane.map((sett) => {
+            const mods = props.modifiche.filter((m) => sett.date.includes(m.data))
+            const dal = `${Number(sett.lunedi.slice(8))}/${Number(sett.lunedi.slice(5, 7))}`
+            if (!mods.length) return (
+              <SettimanaGiro key={sett.lunedi} ctx={giro.contesto} lunedi={sett.lunedi} turni={giro.turni_azienda ?? []} avvisi={avvisiAzienda} bordo="verde"
+                titolo={<span className="font-semibold text-slate-800">Settimana dal {dal}: <span className="text-emerald-700">nessuna modifica</span></span>} />
+            )
+            const cambiati = new Set(mods.map((m) => chiaveGiorno(m.employee_id, m.data)))
+            return (
+              <section key={sett.lunedi} className="rounded-xl border border-red-200 bg-red-50/30 p-2 space-y-2">
+                <h5 className="font-semibold text-slate-800 px-1">Settimana dal {dal}: {mods.length} {mods.length === 1 ? 'modifica' : 'modifiche'} della referente</h5>
+                <SettimanaGiro ctx={giro.contesto} lunedi={sett.lunedi} turni={giro.turni_azienda ?? []} avvisi={avvisiAzienda}
+                  titolo={<span className="font-medium text-slate-700">Come l'ha mandata l'azienda</span>} />
+                <SettimanaGiro ctx={giro.contesto} lunedi={sett.lunedi} turni={copiaReferente} avvisi={avvisiReferente} cambiati={cambiati} bordo="rosso"
+                  titolo={<span className="font-medium text-red-800">Con le modifiche della referente (riquadrate in rosso)</span>} />
+                <ul className="divide-y divide-slate-200 rounded-lg border border-slate-200 bg-white">
+                    {mods.map((m) => (
                   <li key={m.id} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2">
                     <div>
                       <p className="font-medium text-slate-800">{nomi.get(m.employee_id) ?? 'Persona'} {giornoInParole(m.data)}: {orario(m.prima)} → {orario(m.dopo)}</p>
@@ -176,19 +257,30 @@ export default function GiroReferente(props: {
                     </div>
                   </li>
                 ))}
-              </ul>
-            </>
-          )}
+                </ul>
+              </section>
+            )
+          })}
           {(giro.avvisi ?? []).length > 0 && (
             <details className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-amber-900">
               <summary className="cursor-pointer font-semibold inline-flex items-center gap-1.5"><AlertTriangle size={14} /> La referente ha inviato con {giro.avvisi.length} avvisi</summary>
-              <ul className="mt-1 list-disc pl-5 text-xs space-y-0.5">{giro.avvisi.map((a, i) => <li key={i}>{a.testo}</li>)}</ul>
+              <ListaAvvisiGiro avvisi={giro.avvisi} className="mt-1 text-xs" />
             </details>
           )}
           <details className="rounded-lg border border-slate-200 bg-white px-3 py-2" open={avvisiDopo.length > 0}>
             <summary className="cursor-pointer font-semibold text-slate-800">Come diventa il piano con le modifiche che approvi: {avvisiDopo.length ? `${avvisiDopo.length} avvisi` : 'nessun avviso'}</summary>
-            {avvisiDopo.length > 0 && <ul className="mt-1 list-disc pl-5 text-xs space-y-0.5 text-amber-900">{avvisiDopo.map((a, i) => <li key={i}>{a.testo}</li>)}</ul>}
+            {avvisiDopo.length > 0 && <><ListaAvvisiGiro avvisi={avvisiDopo} className="mt-1 text-xs" /><LegendaAvvisi /></>}
           </details>
+          {(() => {
+            const ore = avvisiDopo.filter((a) => a.regola === 'ore_contratto')
+            return ore.length > 0 && (
+              <div role="alert" className="rounded-lg border border-red-300 bg-red-50 px-3 py-2 text-red-900">
+                <p className="font-semibold flex items-center gap-1.5"><AlertTriangle size={14} /> Prima di rimandare: {ore.length === 1 ? 'una settimana non torna' : `${ore.length} settimane non tornano`} con le ore di contratto</p>
+                <p className="text-xs">Le ore che mancano vanno in un turno (rifiutando la modifica che le toglie), oppure diventano un permesso che proponi alla dipendente.</p>
+                <ListaAvvisiGiro avvisi={ore} className="mt-1 text-xs" />
+              </div>
+            )
+          })()}
           {props.puoAgire && (
             <div className="flex flex-wrap items-end gap-2">
               <textarea value={nota} onChange={(e) => setNota(e.target.value.slice(0, 1000))} rows={1} placeholder="Nota per la referente (facoltativa)"

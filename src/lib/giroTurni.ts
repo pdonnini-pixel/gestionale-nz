@@ -12,8 +12,8 @@
 // altro. Tutto qui dentro deve stare in JSON: niente Map e niente Set nel contesto.
 
 import {
-  copertura, giornoIso, giorniDellaSettimana, lunediDi, oreLavorate, oreEMinuti, pausaMinimaPerPresenza, minuti, hhmm,
-  oreSottoModa, REGOLE_DEFAULT, type GiornoPiano, type PersonaTurni, type RegoleTurni, type Turno,
+  copertura, coperturaLorda, giornoIso, giorniDellaSettimana, lunediDi, mancanza, oreLavorate, oreEMinuti, pausaMinimaPerPresenza, minuti, hhmm,
+  REGOLE_DEFAULT, type GiornoPiano, type PersonaTurni, type RegoleTurni, type Turno,
 } from './turni';
 import { applicaServizi } from './serviziNegozio';
 import { fabbisognoDaTraffico, tettoDelLunedi } from './pianoMensile';
@@ -64,14 +64,32 @@ export interface TurnoGiro {
   stato?: string;
 }
 
+/**
+ * Quanto pesa un avviso (Patrizio, 04/12/2026): «grave» va sistemato (negozio vuoto, ore della
+ * settimana diverse dal contratto, nessun riposo...), «avviso» e' una regola del negozio non
+ * rispettata, «facoltativo» e' una preferenza che l'azienda puo' non concedere (il riposo
+ * preferito quando la persona ha gia' un altro riposo nella settimana).
+ */
+export type LivelloAvviso = 'grave' | 'avviso' | 'facoltativo';
+
 /** Un avviso del giro: una regola non rispettata, con il giorno e la persona se ci sono. */
 export interface AvvisoGiro {
-  regola: Deroga['regola'] | 'sotto_moda' | 'straordinario' | 'scoperto' | 'ferie';
+  regola: Deroga['regola'] | 'sotto_moda' | 'straordinario' | 'scoperto' | 'ferie' | 'ore_contratto';
   data: string | null;
   employeeId: string | null;
   /** lunedi' della settimana dell'avviso */
   settimana: string;
   testo: string;
+  /** assente negli avvisi salvati prima del 04/12/2026: vale quello della regola (livelloDi) */
+  livello?: LivelloAvviso;
+}
+
+const GRAVI = new Set<AvvisoGiro['regola']>(['scoperto', 'vuoto', 'una_sola', 'troppi_giorni', 'ore_contratto', 'ferie']);
+export const livelloDi = (a: AvvisoGiro): LivelloAvviso => a.livello ?? (GRAVI.has(a.regola) ? 'grave' : 'avviso');
+const PESO: Record<LivelloAvviso, number> = { grave: 0, avviso: 1, facoltativo: 2 };
+/** Prima i gravi, poi gli avvisi, poi i facoltativi; dentro, per giorno. */
+export function inOrdine(avvisi: AvvisoGiro[]): AvvisoGiro[] {
+  return [...avvisi].sort((a, b) => PESO[livelloDi(a)] - PESO[livelloDi(b)] || (a.data ?? a.settimana).localeCompare(b.data ?? b.settimana));
 }
 
 const mappa = <T>(r: Record<string, T> | undefined): Map<string, T> => new Map(Object.entries(r ?? {}));
@@ -176,6 +194,52 @@ function buchi(g: GiornoPiano, turni: Turno[]): string[] {
   return out;
 }
 
+const oraCorta = (m: number) => `${Math.floor(m / 60)}${m % 60 ? `:${String(m % 60).padStart(2, '0')}` : ''}`;
+
+/**
+ * Le ore sotto MODA di un giorno come le scrive il piano del mese per l'HR (riga «In negozio»):
+ * le ore, quante persone mancano al massimo e in quali orari. Stesso conto di oreSottoModa.
+ */
+export function sottoModaDelGiorno(g: GiornoPiano, turni: Turno[]): { ore: number; quanto: string; fasce: string[] } {
+  const serve = g.esatto ?? g.fabbisogno;
+  const lorda = coperturaLorda(g, turni);
+  const manca = copertura(g, turni).map((c, i) => mancanza(serve[i] ?? 0, g.minimo?.[i], lorda[i], c));
+  const ore = manca.reduce((a, x) => a + x, 0) / 2;
+  const massimo = Math.max(0, ...manca);
+  const mancano = Math.round(massimo);
+  const quanto = massimo < 0.1 ? 'meno di 0,1 persone in più'
+    : massimo < 0.95 ? `${massimo.toLocaleString('it-IT', { maximumFractionDigits: 1, minimumFractionDigits: 1 })} persone in più`
+    : `fino a ${mancano === 1 ? '1 persona' : `${mancano} persone`} in più`;
+  const fasce: string[] = [];
+  for (let i = 0; i < manca.length; i++) {
+    if (manca[i] <= 0.01) continue;
+    let j = i;
+    while (j < manca.length && manca[j] > 0.01) j++;
+    fasce.push(`${oraCorta(g.apre + i * 30)}-${oraCorta(g.apre + j * 30)}`);
+    i = j;
+  }
+  return { ore, quanto, fasce };
+}
+
+/**
+ * Le ore della settimana di una persona rispetto al contratto (Patrizio, 04/12/2026): un 40 ore
+ * non chiude a 39 e mezza; la mezz'ora che manca va in un turno o diventa un permesso che
+ * l'azienda propone alla dipendente. Nei pezzi di settimana a cavallo di due mesi si giudica
+ * solo se l'altro mese ha gia' turni di quella persona: se no il resto e' dei giorni dell'altro mese.
+ */
+export function oreMancantiSettimana(p: PersonaGiro, turni: Turno[], lunedi: string, dateMese: string[]): number {
+  if (p.oreSett == null || p.oreSett <= 0) return 0;
+  const settimana = giorniDellaSettimana(lunedi);
+  const qui = settimana.filter((d) => dateMese.includes(d));
+  const fuori = settimana.filter((d) => !dateMese.includes(d));
+  if (fuori.length && !fuori.some((d) => Number(p.oreFuori[d] ?? 0) > 0)) return 0;
+  const fatte = turni.filter((t) => t.employeeId === p.id && qui.includes(t.data)).reduce((a, t) => a + oreLavorate(t), 0);
+  // chi non e' in servizio per tutta la settimana (non ancora assunta, cessata, altro negozio) non ha ore da fare qui
+  if (fatte <= 0 && qui.every((d) => p.nonDisponibile.includes(d) && !Number(p.ferieOre[d] ?? 0))) return 0;
+  const manca = oreDisponibiliSettimana(p, lunedi, dateMese) - fatte;
+  return manca > 0.01 ? manca : 0;
+}
+
 /**
  * Gli avvisi di una lista di turni sul contesto del mese: le regole del piano settimanale
  * (derogheSettimana), le mezz'ore senza nessuno, le ore sotto MODA giorno per giorno e lo
@@ -209,14 +273,22 @@ export function avvisiDelGiro(ctx: ContestoGiro, turniGiro: TurnoGiro[]): Avviso
       giorniGia,
       chiavi: ctx.chiavi ? { apre: new Set(ctx.chiavi.apre), chiude: new Set(ctx.chiavi.chiude) } : undefined,
     }) : [];
-    for (const d of deroghe) if (d.regola !== 'vuoto') out.push({ regola: d.regola, data: d.data, employeeId: d.employeeId, settimana: lunedi, testo: d.testo });
+    for (const d of deroghe) {
+      if (d.regola === 'vuoto') continue;
+      // Il riposo preferito e' una facolta' dell'azienda, non un obbligo (Patrizio, 04/12/2026):
+      // se la persona ha gia' un altro riposo nella settimana l'avviso e' solo facoltativo.
+      const preferito = d.regola === 'giorno_libero' && d.data != null && d.employeeId != null
+        && (preferiti.get(d.employeeId) ?? []).includes(giornoIso(d.data));
+      const riposa = preferito && date.some((x) => !delle.some((t) => t.employeeId === d.employeeId && t.data === x));
+      out.push({ regola: d.regola, data: d.data, employeeId: d.employeeId, settimana: lunedi, testo: d.testo, ...(riposa ? { livello: 'facoltativo' as const } : {}) });
+    }
     for (const g of giorni) {
       if (g.chiuso) continue;
       const delGiorno = delle.filter((t) => t.data === g.data);
       const b = buchi(g, delGiorno);
       if (b.length) out.push({ regola: 'scoperto', data: g.data, employeeId: null, settimana: lunedi, testo: `${giornoInParole(g.data)}: negozio senza nessuno ${b.join(', ')}` });
-      const sotto = oreSottoModa([g], delGiorno);
-      if (sotto > 0.25 + 1e-9) out.push({ regola: 'sotto_moda', data: g.data, employeeId: null, settimana: lunedi, testo: `${giornoInParole(g.data)}: ${oreEMinuti(sotto)} sotto MODA (in negozio meno persone di quante ne chiede il traffico)` });
+      const sm = sottoModaDelGiorno(g, delGiorno);
+      if (sm.ore > 0.25 + 1e-9) out.push({ regola: 'sotto_moda', data: g.data, employeeId: null, settimana: lunedi, testo: `${giornoInParole(g.data)}: sotto MODA ${oreEMinuti(sm.ore)} (${sm.quanto}) ${sm.fasce.join(', ')}` });
     }
     for (const p of ctx.persone) {
       if (p.oreSett == null) continue;
@@ -224,6 +296,10 @@ export function avvisiDelGiro(ctx: ContestoGiro, turniGiro: TurnoGiro[]): Avviso
       const oltre = fatte - oreDisponibiliSettimana(p, lunedi, dateMese);
       if (fatte > 0 && oltre > 0.25 + 1e-9) {
         out.push({ regola: 'straordinario', data: null, employeeId: p.id, settimana: lunedi, testo: `${p.nome}: settimana del ${Number(lunedi.slice(8))}/${Number(lunedi.slice(5, 7))}, ${oreEMinuti(oltre)} di straordinario` });
+      }
+      const manca = oreMancantiSettimana(p, delle, lunedi, dateMese);
+      if (manca > 0) {
+        out.push({ regola: 'ore_contratto', data: null, employeeId: p.id, settimana: lunedi, testo: `${p.nome}: settimana del ${Number(lunedi.slice(8))}/${Number(lunedi.slice(5, 7))}, ${oreEMinuti(fatte)} su ${oreEMinuti(oreDisponibiliSettimana(p, lunedi, dateMese))} di contratto: mancano ${oreEMinuti(manca)}, da mettere in un turno o da proporre come permesso` });
       }
     }
   }
