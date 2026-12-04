@@ -156,7 +156,7 @@ export default function Dashboard() {
             </div>) })()}
           <div className="flex justify-between text-xs text-slate-500"><span>Incassato <strong className="text-slate-900">{euro(ricaviAnno)}</strong></span><span>Tacca: anno prima <strong className="text-slate-900">{anno0 ? euro(anno0) : 'non aperto'}</strong></span></div>
           <div className="flex justify-between gap-2 text-xs text-slate-500">
-            <span>Stima: incassato{c.meseParziale ? ' + mese in corso in proiezione' : ''} + mesi che mancano {conBudget ? 'a budget' : 'come l\'anno prima, con la crescita a parità'}</span>
+            <span>Stima: incassato{c.meseParziale ? ' + resto del mese in corso come l\'anno prima' : ''} + mesi che mancano {conBudget ? 'a budget' : 'come l\'anno prima, con la crescita a parità'}</span>
             {anno0 > 0 && <Variazione v={(stima / anno0 - 1) * 100} />}
           </div>
         </div>
