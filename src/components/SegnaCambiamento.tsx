@@ -10,6 +10,7 @@
 // motivo (quelli messi a mano o pubblicati): non si cancella niente che
 // qualcuno abbia deciso.
 
+import ZonaTrascina from './ui/ZonaTrascina'
 import { useEffect, useMemo, useState } from 'react';
 import { AlertTriangle, CalendarClock, FileUp, Info } from 'lucide-react';
 import { Modal } from './ui/Modal';
@@ -426,13 +427,15 @@ export default function SegnaCambiamento({
             <textarea id="sc-nota" rows={2} className={`${inputCls} py-2`} value={nota} onChange={(e) => setNota(e.target.value)} />
           </div>
 
+          <ZonaTrascina accept=".pdf,image/*" onFiles={(fs) => setFile(fs[0])}>
           <div className="flex items-center justify-between gap-3 flex-wrap border border-dashed border-slate-300 rounded-lg p-3">
-            <span className="text-sm text-slate-600">{file ? file.name : 'Documento (facoltativo): lettera, PEC, certificato'}</span>
+            <span className="text-sm text-slate-600">{file ? file.name : 'Documento (facoltativo): lettera, PEC, certificato. Puoi trascinarlo qui'}</span>
             <label className="inline-flex items-center gap-1.5 text-sm font-medium px-3 py-2 rounded-lg border border-slate-300 hover:bg-slate-50 cursor-pointer">
               <FileUp size={15} /> {file ? 'Cambia file' : 'Allega un file'}
               <input type="file" accept=".pdf,image/*" className="sr-only" onChange={(e) => setFile(e.target.files?.[0] ?? null)} />
             </label>
           </div>
+          </ZonaTrascina>
         </div>
 
         <aside className="md:w-72 shrink-0 bg-slate-50 border border-slate-200 rounded-xl p-4 space-y-3 text-sm">

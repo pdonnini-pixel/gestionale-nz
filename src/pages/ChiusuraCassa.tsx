@@ -21,6 +21,7 @@
 // in bozza. I campi calcolati li rifà il DB (trigger); qui si calcolano per
 // il feedback immediato.
 
+import ZonaTrascina from '../components/ui/ZonaTrascina'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import {
@@ -744,7 +745,7 @@ export default function ChiusuraCassa() {
     fileRef.current?.click()
   }
 
-  const onFiles = async (files: FileList | null) => {
+  const onFiles = async (files: FileList | File[] | null) => {
     const t = pendingTarget.current
     if (!files || files.length === 0 || !companyId || !userId || !t) return
     setUploading(true)
@@ -933,6 +934,8 @@ export default function ChiusuraCassa() {
   const PhotoStrip = ({ t, required = false, hint = true }: { t: PhotoTarget; required?: boolean; hint?: boolean }) => {
     const list = photosFor(t.target, t.channelId ? lineIds[t.channelId] : t.expenseId ?? t.depositId)
     return (
+      <ZonaTrascina accept="image/*" disabled={!editable || form.isClosedDay || uploading} testo="Rilascia qui la foto"
+        onFiles={(fs) => { pendingTarget.current = t; void onFiles(fs) }}>
       <div className="flex items-center gap-2 flex-wrap mt-1.5">
         {editable && !form.isClosedDay && (
           <button type="button" onClick={() => takePhoto(t)} disabled={uploading}
@@ -963,6 +966,7 @@ export default function ChiusuraCassa() {
           </div>
         )}
       </div>
+      </ZonaTrascina>
     )
   }
 
