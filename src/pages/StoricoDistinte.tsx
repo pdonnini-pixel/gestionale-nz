@@ -1,6 +1,7 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { ClipboardList, ChevronDown, ChevronRight, Landmark, CheckCircle2, Clock, Loader2, Trash2, AlertTriangle } from 'lucide-react'
 import { supabase } from '../lib/supabase'
+import { righePagate } from '../lib/distintePagate'
 import { useAuth } from '../hooks/useAuth'
 import { useToast } from '../components/Toast'
 import { Modal } from './scadenzario/SharedUI'
@@ -46,23 +47,9 @@ interface Distinta {
 const fmt = (n: number) =>
   new Intl.NumberFormat('it-IT', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(n || 0)
 
-// Una riga di distinta è ESEGUITA quando l'importo che è stato disposto risulta
-// pagato, non quando l'intera fattura è saldata. Sono due cose diverse: un acconto
-// (es. WOLF GROUP 218, 39.445,90 disposti il 6/8 e usciti il 7/8 su una fattura da
-// 79.683,24) è una disposizione conclusa, mentre la fattura resta aperta per il
-// residuo. Guardando solo lo stato della fattura, la distinta restava aperta per
-// sempre per colpa di una riga che invece era finita.
-const isPaid = (r: DispRow) => {
-  const s = r.payables?.status
-  if (s === 'pagato') return true
-  const disposto = Number(r.amount ?? 0)
-  const pagato = Number(r.payables?.amount_paid ?? 0)
-  return disposto > 0 && pagato >= disposto - 0.005
-}
-
 // Disposizione eseguita su una fattura che resta aperta per il residuo: in tabella
 // si dice "Acconto" e non "Pagato", altrimenti sembra saldata l'intera fattura.
-const isAcconto = (r: DispRow) => isPaid(r) && r.payables?.status !== 'pagato'
+const isAcconto = (r: DispRow, paid: boolean) => paid && r.payables?.status !== 'pagato'
 
 // Una scadenza è cancellabile dalla distinta finché il pagamento non è (nemmeno in
 // parte) avvenuto: nessuna data pagamento e stato non pagato/parziale/annullato.
@@ -221,6 +208,12 @@ export default function StoricoDistinte() {
     return () => { active = false }
   }, [COMPANY_ID])
 
+  // Righe gia' pagate: una riga e' pagata quando il pagato della fattura copre anche
+  // le disposizioni precedenti della stessa fattura (acconto + saldo in due distinte).
+  // Vedi src/lib/distintePagate.ts.
+  const pagate = useMemo(() => righePagate(rows), [rows])
+  const isPaid = useCallback((r: DispRow) => pagate.has(r.id), [pagate])
+
   const distinte: Distinta[] = useMemo(() => {
     const byDay = new Map<string, DispRow[]>()
     for (const r of rows) {
@@ -247,7 +240,7 @@ export default function StoricoDistinte() {
       out.push({ giorno, righe, totale, totalePagato, banche: [...bankMap.values()].sort((a, b) => b.total - a.total) })
     }
     return out.sort((a, b) => (a.giorno < b.giorno ? 1 : -1))
-  }, [rows, bankNames])
+  }, [rows, bankNames, isPaid])
 
   const totali = useMemo(() => {
     const t = distinte.reduce((s, d) => s + d.totale, 0)
@@ -405,9 +398,9 @@ export default function StoricoDistinte() {
                                   <td className="py-2 px-4 text-right font-medium text-slate-800">€ {fmt(amt)}</td>
                                   <td className="py-2 px-4 text-center">
                                     {paid ? (
-                                      <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-medium ${isAcconto(r) ? 'bg-sky-100 text-sky-700' : 'bg-emerald-100 text-emerald-700'}`}
-                                        title={isAcconto(r) ? 'Acconto versato: la disposizione è conclusa, la fattura resta aperta per il residuo' : undefined}>
-                                        <CheckCircle2 size={11} /> {isAcconto(r) ? 'Acconto' : 'Pagato'}
+                                      <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-medium ${isAcconto(r, paid) ? 'bg-sky-100 text-sky-700' : 'bg-emerald-100 text-emerald-700'}`}
+                                        title={isAcconto(r, paid) ? 'Acconto versato: la disposizione è conclusa, la fattura resta aperta per il residuo' : undefined}>
+                                        <CheckCircle2 size={11} /> {isAcconto(r, paid) ? 'Acconto' : 'Pagato'}
                                       </span>
                                     ) : (
                                       <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-100 text-amber-700 text-[11px] font-medium">
