@@ -212,6 +212,8 @@ export function paritaInsieme(ns: Negozio[], finoMese: number): number | null {
 export function stimaMeseInCorso(n: Negozio, c: Cruscotto): number {
   const i = c.meseUltimo - 1, ora = n.y1[i] || 0
   if (!c.meseParziale || !(c.giornoUltimo > 0)) return ora
+  // nessun incasso nel mese (chiuso per lavori, chiuso in corso d'anno): non si stimano vendite che non ci sono
+  if (!(ora > 0)) return 0
   const meseIntero = n.y0[i] || 0
   // l'anno prima vale solo se il negozio era aperto tutto quel mese (aperto a metà mese, il resto del mese sarebbe troppo poco)
   if (!(meseIntero > 0) || !n.aperturaMese || c.meseUltimo < n.aperturaMese) return ora / c.giornoUltimo * c.giorniMese

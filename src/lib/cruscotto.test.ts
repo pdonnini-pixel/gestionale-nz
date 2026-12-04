@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { affittoCompetenza, primoMesePieno, costruisciCruscotto, parita, stimaChiusura, contoNegozio, avvisi, margineParita, confrontoMese, type DatiCruscottoRaw } from './cruscotto'
+import { affittoCompetenza, primoMesePieno, costruisciCruscotto, parita, stimaChiusura, contoNegozio, avvisi, margineParita, confrontoMese, stimaMeseInCorso, type DatiCruscottoRaw } from './cruscotto'
 
 const mesi = (vals: Record<number, number>) => { const a = Array(12).fill(0); for (const k in vals) a[Number(k) - 1] = vals[k]; return a }
 
@@ -74,6 +74,12 @@ describe('costruisciCruscotto', () => {
     expect(stimaChiusura(a, c)).toBeCloseTo(1100 + 50 + 50 * 1.1 + 130)
     // Beta non ha novembre dell'anno prima: proiezione sui giorni
     expect(confrontoMese(c.negozi.find(n => n.code === 'B')!, c, 11).stima).toBeCloseTo(100 / 15 * 30)
+  })
+  it('stima: un negozio che nel mese non incassa niente resta a zero', () => {
+    const a = c.negozi.find(n => n.code === 'A')!
+    const fermo = { ...a, y1: a.y1.map((v, i) => (i === 10 ? 0 : v)) }
+    expect(stimaMeseInCorso(fermo, c)).toBe(0)
+    expect(stimaMeseInCorso(a, c)).toBeCloseTo(50 + 50 * 1.1)
   })
   it('conto a scalare: merce da MODA, affitto e spese, costo_venduto escluso', () => {
     const k = contoNegozio(c.negozi.find(n => n.code === 'A')!, c)
