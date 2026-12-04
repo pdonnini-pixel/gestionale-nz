@@ -128,11 +128,15 @@ export const PAGE_GUIDES: PageGuide[] = [
       },
       {
         "heading": "Il risultato",
-        "body": "Per l'anno chiuso si usa il bilancio caricato in Conto Economico. Per l'anno in corso, finché il bilancio non c'è, la pagina mostra una STIMA costruita voce per voce: ricavi come la chiusura stimata della Dashboard; merce venduta con il costo della merce di MODA, corretto con lo scarto fra bilancio e MODA misurato sull'anno prima; costi registrati fino all'ultimo mese con le paghe, e per i mesi che mancano la media degli ultimi tre mesi; gli allestimenti dell'anno come investimento, negli ammortamenti divisi in cinque anni; ammortamenti, interessi e imposte dell'anno prima. Accanto: il risultato che avremmo avuto con la stessa percentuale di utile o perdita dell'anno prima, la versione prudente (merce al costo MODA senza correzione) e il punto di pareggio, cioè i ricavi che coprono tutti i costi."
+        "body": "Il risultato si legge dai numeri del gestionale, non dal bilancio sistemato a fine anno. In alto il conto da inizio anno all'ultimo mese con le paghe, uguale al conto a scalare della Dashboard: ricavi, merce al costo dei report MODA, personale, affitti di competenza, spese; poi gli allestimenti una tantum. Sotto, la stima dell'anno intero accanto all'anno prima rifatto con lo stesso metro: il bilancio dell'anno prima con la merce al costo MODA al posto di acquisti e variazione delle rimanenze (il bilancio depositato è scritto nella nota, con la differenza dovuta al magazzino). La stima: ricavi come la chiusura stimata, con il mese in corso che per i giorni che restano vale lo stesso mese dell'anno prima con la crescita a parità; merce al costo MODA dell'anno; costi registrati fino all'ultimo mese con le paghe e, per i mesi che mancano, la media degli ultimi tre mesi; affitti di competenza, senza contare due volte il trimestre pagato in anticipo; allestimenti e lavori dei negozi tutti nell'anno, quelli registrati; ammortamenti dei beni già in uso e imposte dell'anno prima. Accanto: il risultato con la stessa percentuale di utile o perdita dell'anno prima e il punto di pareggio. Per l'anno già chiuso con il bilancio caricato, la pagina mostra il bilancio."
       },
       {
         "heading": "Classifiche e mese per mese",
         "body": "Le classifiche mettono in fila i primi cinque negozi per capi venduti, ricavi, crescita a parità di mesi, persone che comprano su 100 entrate, ricavi per persona che lavora nel negozio e chiusura stimata. Il grafico mese per mese confronta i ricavi di ogni mese con lo stesso mese dell'anno prima e segnala i mesi sopra il miglior mese dell'anno prima; sotto, i capi venduti mese per mese nei due anni."
+      },
+      {
+        "heading": "PDF per l'assemblea",
+        "body": "Il pulsante «PDF per l'assemblea», in alto a destra, scarica la relazione in un file A4 da stampare o da mandare ai soci, con il logo dell'azienda. Contiene gli stessi numeri della pagina: in copertina i sei numeri e le frasi, poi come cresciamo, le regioni, il risultato con la spiegazione della stima, la tabella dei negozi e il mese per mese. Se mancano i ricavi di qualche mese, il PDF lo scrive in una nota. Il file si crea sul momento con i dati di quel giorno: per una versione aggiornata basta scaricarlo di nuovo."
       }
     ],
     "faq": [
@@ -142,7 +146,7 @@ export const PAGE_GUIDES: PageGuide[] = [
       },
       {
         "q": "La stima del risultato è affidabile?",
-        "a": "È una stima e la pagina lo scrive. Dipende soprattutto dal costo della merce: per questo accanto c'è la versione prudente, con il costo MODA senza correzione. Quando arriva il bilancio dell'anno, la pagina usa quello."
+        "a": "È una stima e la pagina lo scrive. Usa il costo della merce dei report MODA per tutti e due gli anni, senza la valutazione del magazzino che il bilancio fa a fine anno: così i due anni si confrontano con lo stesso metro. Il conto da inizio anno, sopra la stima, mostra i numeri già registrati."
       },
       {
         "q": "Perché i capi venduti si fermano a un mese prima dei ricavi?",
