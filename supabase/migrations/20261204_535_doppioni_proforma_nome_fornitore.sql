@@ -27,7 +27,8 @@
 --      e l'aggancio automatico solo con UNA candidata.
 --   C) Quando la riga manuale assorbe la fattura SDI (trigger e rpc_merge_manual_notula):
 --      se la riga manuale non aveva P.IVA prende scheda, nome e P.IVA del fornitore
---      della fattura, e una proforma/notula/parcella diventa «fattura» (porta ora
+--      della fattura (il nome scritto a mano resta nella nota della riga), e una
+--      proforma/notula/parcella diventa «fattura» (porta ora
 --      numero e data della fattura vera). La scheda manuale rimasta senza righe
 --      NON si tocca: si nasconde a mano da Fornitori.
 --
@@ -166,7 +167,8 @@ BEGIN
               document_type=CASE WHEN document_type IN ('proforma','notula','parcella') THEN 'fattura' ELSE document_type END,
               notes=COALESCE(NULLIF(notes,''),'')||CASE WHEN COALESCE(notes,'')<>'' THEN ' ' ELSE '' END
                     ||'[Registrata dal PDF, agganciata alla fattura SDI '||COALESCE(NEW.invoice_number,'')
-                    ||' come rata 1 di '||NEW.installment_total||']',
+                    ||' come rata 1 di '||NEW.installment_total||']'
+                    ||CASE WHEN COALESCE(supplier_vat,'')='' AND NEW.supplier_id IS NOT NULL AND supplier_name IS DISTINCT FROM NEW.supplier_name THEN ' (fornitore scritto a mano: '||COALESCE(supplier_name,'')||')' ELSE '' END,
               updated_at=NOW()
             WHERE id=v_cands[1];
             RETURN NULL;
@@ -225,7 +227,7 @@ BEGIN
       supplier_name=COALESCE(NEW.supplier_name,supplier_name),
       supplier_vat=COALESCE(NEW.supplier_vat,supplier_vat), cost_category_id=COALESCE(cost_category_id,NEW.cost_category_id),
       document_type=CASE WHEN document_type IN ('proforma','notula','parcella') THEN 'fattura' ELSE document_type END,
-      notes=COALESCE(NULLIF(notes,''),'')||CASE WHEN COALESCE(notes,'')<>'' THEN ' ' ELSE '' END||'[Notula agganciata alla fattura SDI '||COALESCE(NEW.invoice_number,'')||']',
+      notes=COALESCE(NULLIF(notes,''),'')||CASE WHEN COALESCE(notes,'')<>'' THEN ' ' ELSE '' END||'[Notula agganciata alla fattura SDI '||COALESCE(NEW.invoice_number,'')||']'||CASE WHEN COALESCE(supplier_vat,'')='' AND NEW.supplier_id IS NOT NULL AND supplier_name IS DISTINCT FROM NEW.supplier_name THEN ' (fornitore scritto a mano: '||COALESCE(supplier_name,'')||')' ELSE '' END,
       updated_at=NOW()
     WHERE id=existing_id;
     RETURN NULL;
@@ -319,7 +321,8 @@ BEGIN
     supplier_name=CASE WHEN COALESCE(m.supplier_vat,'')='' AND a.supplier_id IS NOT NULL THEN a.supplier_name ELSE m.supplier_name END,
     supplier_vat=COALESCE(NULLIF(m.supplier_vat,''),a.supplier_vat),
     document_type=CASE WHEN m.document_type IN ('proforma','notula','parcella') THEN 'fattura' ELSE m.document_type END,
-    notes=COALESCE(NULLIF(m.notes,''),'')||CASE WHEN COALESCE(m.notes,'')<>'' THEN ' ' ELSE '' END||'[Notula agganciata alla fattura SDI '||COALESCE(a.invoice_number,'')||']', updated_at=NOW()
+    notes=COALESCE(NULLIF(m.notes,''),'')||CASE WHEN COALESCE(m.notes,'')<>'' THEN ' ' ELSE '' END||'[Notula agganciata alla fattura SDI '||COALESCE(a.invoice_number,'')||']'
+          ||CASE WHEN COALESCE(m.supplier_vat,'')='' AND a.supplier_id IS NOT NULL AND m.supplier_name IS DISTINCT FROM a.supplier_name THEN ' (fornitore scritto a mano: '||COALESCE(m.supplier_name,'')||')' ELSE '' END, updated_at=NOW()
   WHERE id=m.id;
   RETURN jsonb_build_object('ok',true,'survivor',m.id,'annullato',a.id,'mode','notula_survives');
 END; $function$;
