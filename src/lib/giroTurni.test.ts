@@ -1,8 +1,8 @@
 import { describe, it, expect } from 'vitest';
 import { REGOLE_DEFAULT, type GiornoPiano } from './turni';
 import {
-  avvisiDelGiro, avvisiFerie, conModifiche, costruisciContesto, differenze, oreDisponibiliSettimana, pausaDelTurno,
-  type ContestoGiro, type TurnoGiro,
+  avvisiDelGiro, avvisiFerie, conModifiche, costruisciContesto, differenze, inOrdine, livelloDi, oreDisponibiliSettimana,
+  oreMancantiSettimana, pausaDelTurno, sottoModaDelGiorno, versoTurno, type ContestoGiro, type TurnoGiro,
 } from './giroTurni';
 
 // Il giro del piano turni (03/12/2026): il contesto fotografato all'invio deve bastare alla pagina
@@ -82,6 +82,46 @@ describe('gli avvisi del giro', () => {
     expect(a.map((x) => x.employeeId)).toEqual(['anna', 'bea']);
     expect(a[0].testo).toContain('tolto');
     expect(a[1].testo).toContain('in ferie ma ha un turno');
+  });
+});
+
+describe('ore, MODA e riposo preferito (Patrizio, 04/12/2026)', () => {
+  it('sotto MODA come lo scrive il piano dell\'HR: ore, persone e orari', () => {
+    const g = giorno('2026-12-01', { fabbisogno: [...new Array(4).fill(2), ...new Array(16).fill(1)] });
+    const sm = sottoModaDelGiorno(g, [versoTurno(t('anna', '2026-12-01', '10:00', '20:00'))]);
+    expect(sm.ore).toBe(2);
+    expect(sm.fasce).toEqual(['10-12']);
+    expect(sm.quanto).toBe('fino a 1 persona in più');
+  });
+
+  it('un 40 ore non chiude a 39 e mezza', () => {
+    const ctx = contesto();
+    const bea = ctx.persone[1];
+    // settimana 7-13/12: 3 turni da 8 ore = 24, poi uno da 7,5
+    const piena = ['08', '09', '11'].map((d) => versoTurno(t('bea', `2026-12-${d}`, '10:00', '18:30', 30)));
+    expect(oreMancantiSettimana(bea, piena, '2026-12-07', DICEMBRE)).toBe(0);
+    const corta = [...piena.slice(0, 2), versoTurno(t('bea', '2026-12-11', '10:00', '18:00', 30))];
+    expect(oreMancantiSettimana(bea, corta, '2026-12-07', DICEMBRE)).toBe(0.5);
+    const avvisi = avvisiDelGiro(ctx, corta.map((x) => ({ employee_id: x.employeeId, data: x.data, inizio: x.inizio, fine: x.fine, pausa_minuti: x.pausaMinuti })));
+    const ore = avvisi.find((a) => a.regola === 'ore_contratto' && a.employeeId === 'bea');
+    expect(ore?.testo).toContain("mancano 30'");
+    expect(livelloDi(ore!)).toBe('grave');
+    expect(inOrdine(avvisi)[0].regola).not.toBe('giorno_libero');
+  });
+
+  it('pezzo di settimana con l\'altro mese non ancora pianificato: niente avviso', () => {
+    const ctx = contesto();
+    // Bea non ha ore il lunedì 30/11 (altro mese): il resto della settimana resta a novembre
+    expect(oreMancantiSettimana(ctx.persone[1], [], '2026-11-30', DICEMBRE)).toBe(0);
+  });
+
+  it('riposo preferito: facoltativo se la persona ha già un altro riposo nella settimana', () => {
+    const ctx = contesto({ riposi: { preferiti: new Map([['bea', [2]]]), mai: new Map() } } as unknown as Partial<ContestoGiro>);
+    const turni = ['08', '09', '10', '11'].map((d) => t('bea', `2026-12-${d}`, '10:00', '18:30', 30))
+      .concat(['07', '08', '09', '10', '11'].map((d) => t('anna', `2026-12-${d}`, '10:00', '18:30', 30)));
+    const pref = avvisiDelGiro(ctx, turni).find((a) => a.regola === 'giorno_libero' && a.employeeId === 'bea');
+    expect(pref?.testo).toContain('riposo preferito');
+    expect(livelloDi(pref!)).toBe('facoltativo');
   });
 });
 

@@ -16,9 +16,9 @@ import { AlertTriangle, CalendarDays, Check, ChevronLeft, ChevronRight, Loader2,
 import PageHeader from '../components/PageHeader'
 import { Modal } from '../components/ui/Modal'
 import { useToast } from '../components/Toast'
-import { giorniDellaSettimana, oreEMinuti, NOMI_GIORNO_BREVI, giornoIso } from '../lib/turni'
+import { giorniDellaSettimana, oreEMinuti } from '../lib/turni'
 import {
-  avvisiDelGiro, avvisiFerie, chiaveGiorno, differenze, giornoInParole, orariDelGiorno, oreSettimanaPersona,
+  avvisiDelGiro, avvisiFerie, chiaveGiorno, differenze, giornoInParole, orariDelGiorno,
   pausaDelTurno, settimaneDelMese, type AvvisoGiro, type TurnoGiro,
 } from '../lib/giroTurni'
 import {
@@ -26,6 +26,9 @@ import {
   type FerieGiro, type NegozioGiro, type OrarioGiro,
 } from '../lib/giroTurniDb'
 import type { ContestoGiro } from '../lib/giroTurni'
+import { livelloDi } from '../lib/giroTurni'
+import ListaAvvisiGiro, { contaPerLivello, LegendaAvvisi } from '../components/ListaAvvisiGiro'
+import SettimanaGiro from '../components/SettimanaGiro'
 
 const MESI = ['gennaio', 'febbraio', 'marzo', 'aprile', 'maggio', 'giugno', 'luglio', 'agosto', 'settembre', 'ottobre', 'novembre', 'dicembre']
 const meseInParole = (mese: string) => `${MESI[Number(mese.slice(5, 7)) - 1]} ${mese.slice(0, 4)}`
@@ -55,6 +58,9 @@ export default function TurniNegozio() {
   const [lavoro, setLavoro] = useState(false)
   const [cella, setCella] = useState<{ persona: string; data: string } | null>(null)
   const [rinvio, setRinvio] = useState(false)
+  // I perché e la nota del rinvio restano finché il piano non parte (Patrizio, 04/12/2026: tornando a
+  // sistemare i turni non si devono perdere): nella pagina e nella sessione del browser, per giro.
+  const [bozzaRinvio, setBozzaRinvio] = useState<{ giro: string; motivi: Record<string, string>; nota: string } | null>(null)
   const [pubblica, setPubblica] = useState(false)
   const [finito, setFinito] = useState<string | null>(null)
   const avvisa = (type: 'success' | 'error', message: string) => { toast({ type, message }) }
@@ -101,6 +107,21 @@ export default function TurniNegozio() {
 
   const modifiche = useMemo(() => (giro ? differenze(giro.turni_azienda ?? [], giro.copia ?? []) : []), [giro])
   const cambiati = useMemo(() => new Set(modifiche.map((m) => chiaveGiorno(m.employee_id, m.data))), [modifiche])
+
+  const chiaveBozza = giro ? `turni-giro-rinvio-${giro.id}` : null
+  useEffect(() => {
+    if (!chiaveBozza || !giro) return
+    if (bozzaRinvio?.giro === giro.id) return
+    try {
+      const v = JSON.parse(sessionStorage.getItem(chiaveBozza) ?? 'null') as { motivi?: Record<string, string>; nota?: string } | null
+      setBozzaRinvio({ giro: giro.id, motivi: v?.motivi ?? {}, nota: v?.nota ?? '' })
+    } catch { setBozzaRinvio({ giro: giro.id, motivi: {}, nota: '' }) }
+  }, [chiaveBozza]) // eslint-disable-line react-hooks/exhaustive-deps
+  const cambiaBozza = (b: { motivi: Record<string, string>; nota: string }) => {
+    if (!giro || !chiaveBozza) return
+    setBozzaRinvio({ giro: giro.id, ...b })
+    try { sessionStorage.setItem(chiaveBozza, JSON.stringify(b)) } catch { /* senza sessione resta in pagina */ }
+  }
 
   const guide = [n?.referente, n?.vice].filter((x): x is { id: string; nome: string } => !!x)
   const puoCambiare = sbloccato && giro?.stato === 'alla_referente'
@@ -259,64 +280,13 @@ export default function TurniNegozio() {
           )}
 
           {sett && (
-            <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white">
-              <table className="min-w-full text-xs">
-                <thead className="bg-slate-50 text-slate-600">
-                  <tr>
-                    <th className="px-2 py-2 text-left font-medium sticky left-0 bg-slate-50">Persona</th>
-                    {giorniDellaSettimana(sett.lunedi).map((d) => {
-                      const g = ctx.giorni.find((x) => x.data === d)
-                      return (
-                        <th key={d} className={`px-2 py-2 font-medium text-center ${!g ? 'text-slate-300' : g.chiuso ? 'text-slate-400' : ''}`}>
-                          {NOMI_GIORNO_BREVI[giornoIso(d)]} {Number(d.slice(8))}{g?.chiuso ? ' chiuso' : ''}
-                        </th>
-                      )
-                    })}
-                    <th className="px-2 py-2 font-medium text-right">Ore</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {ctx.persone.map((p) => {
-                    const ore = oreSettimanaPersona(ctx, turni, sett.lunedi, p.id)
-                    const oltre = completo && p.oreSett != null && ore.fatte > ore.disponibili + 0.25
-                    return (
-                      <tr key={p.id} className="border-t border-slate-100">
-                        <td className="px-2 py-2 font-medium text-slate-800 whitespace-nowrap sticky left-0 bg-white">{p.nome}</td>
-                        {giorniDellaSettimana(sett.lunedi).map((d) => {
-                          const g = ctx.giorni.find((x) => x.data === d)
-                          if (!g) return <td key={d} className="px-2 py-2 text-center text-slate-300">·</td>
-                          const del = turni.filter((t) => t.employee_id === p.id && t.data === d)
-                          const ferie = ferieMese.find((f) => f.employee_id === p.id && f.data === d)
-                          const cambiato = cambiati.has(chiaveGiorno(p.id, d))
-                          const bozza = del.some((t) => t.stato === 'bozza') && (giro.stato === 'da_pubblicare' || giro.stato === 'chiuso')
-                          const contenuto = del.length
-                            ? del.map((t) => <div key={t.inizio}>{orario(t)}{t.pausa_minuti ? <span className="text-slate-400"> · {t.pausa_minuti}'</span> : null}</div>)
-                            : ferie?.tipo === 'giornata' ? <span className="text-emerald-700">ferie</span>
-                            : (p.nonDisponibile ?? []).includes(d) ? <span className="text-slate-400">non disp.</span>
-                            : <span className="text-slate-400">riposo</span>
-                          return (
-                            <td key={d} className="px-1 py-1 text-center">
-                              {puoCambiare && !g.chiuso ? (
-                                <button onClick={() => setCella({ persona: p.id, data: d })}
-                                  className={`w-full rounded-md px-1 py-1.5 border ${cambiato ? 'border-amber-400 bg-amber-50' : 'border-slate-200 hover:bg-slate-50'}`}>
-                                  {contenuto}
-                                </button>
-                              ) : (
-                                <div className={`rounded-md px-1 py-1.5 ${cambiato && giro.stato !== 'chiuso' ? 'bg-amber-50' : ''} ${bozza ? 'text-slate-500 italic' : ''}`}>{contenuto}</div>
-                              )}
-                            </td>
-                          )
-                        })}
-                        <td className={`px-2 py-2 text-right whitespace-nowrap ${oltre ? 'text-amber-700 font-semibold' : 'text-slate-600'}`}>
-                          {oreEMinuti(ore.fatte)}{completo && p.oreSett != null ? ` / ${oreEMinuti(ore.disponibili)}` : ''}
-                        </td>
-                      </tr>
-                    )
-                  })}
-                </tbody>
-              </table>
-              <p className="px-3 py-2 text-[11px] text-slate-500 border-t border-slate-100">
-                In giallo i giorni cambiati rispetto al piano dell'azienda. Ore: lavorate nella settimana / ore di contratto che restano (tolte ferie e giorni dell'altro mese).
+            <div>
+              <SettimanaGiro ctx={ctx} lunedi={sett.lunedi} turni={turni} avvisi={avvisi}
+                cambiati={giro.stato !== 'chiuso' ? cambiati : undefined} ferie={ferieMese}
+                bozzeInCorsivo={giro.stato === 'da_pubblicare' || giro.stato === 'chiuso'}
+                onCella={puoCambiare ? (persona, data) => setCella({ persona, data }) : undefined} />
+              <p className="px-1 pt-2 text-[11px] text-slate-500">
+                Riquadrati in rosso i giorni cambiati rispetto al piano dell'azienda. Le segnalazioni stanno nel giorno e sulla persona, nella colonna Ore (lavorate / contratto che resta, in rosso se mancano ore: vanno in un turno o diventano un permesso che l'azienda propone) e nella riga «In negozio». Rosso da sistemare, arancione regola del negozio, grigio facoltativo.
                 {(giro.stato === 'da_pubblicare' || giro.stato === 'chiuso') && ' In corsivo i turni non ancora pubblicati.'}
               </p>
             </div>
@@ -328,10 +298,11 @@ export default function TurniNegozio() {
             if (!completo) return giro.stato === 'alla_referente'
               ? <p className="text-xs text-slate-500">Le regole da guardare (straordinario, ore sotto MODA, riposi) compaiono dopo il PIN della referente o della vice.</p>
               : null
+            const gravi = qui.filter((a) => livelloDi(a) === 'grave').length
             return (
-              <section aria-label="Da guardare" className={`rounded-xl border p-3 text-sm ${qui.length ? 'border-amber-300 bg-amber-50 text-amber-900' : 'border-slate-200 bg-white text-slate-600'}`}>
-                <h3 className="font-semibold flex items-center gap-2">{qui.length > 0 && <AlertTriangle size={15} />} Da guardare{qui.length ? ` (${qui.length})` : ''}</h3>
-                {qui.length ? <ul className="mt-1 list-disc pl-5 space-y-0.5">{qui.map((a, i) => <li key={i}>{a.testo}</li>)}</ul>
+              <section aria-label="Da guardare" className={`rounded-xl border p-3 text-sm ${gravi ? 'border-red-300 bg-red-50/60 text-red-900' : qui.length ? 'border-amber-300 bg-amber-50 text-amber-900' : 'border-slate-200 bg-white text-slate-600'}`}>
+                <h3 className="font-semibold flex items-center gap-2">{qui.length > 0 && <AlertTriangle size={15} />} Da guardare{qui.length ? ` (${qui.length}${gravi ? `, ${gravi} da sistemare` : ''})` : ''}</h3>
+                {qui.length ? <><ListaAvvisiGiro avvisi={qui} className="mt-2" /><LegendaAvvisi /></>
                   : <p className="mt-1">Nessuna regola da segnalare in questa settimana.</p>}
                 {avvisi.length > qui.length && <p className="mt-2 text-xs">Nelle altre settimane del mese: {avvisi.length - qui.length}.</p>}
               </section>
@@ -400,6 +371,9 @@ export default function TurniNegozio() {
           nomi={new Map(ctx.persone.map((p) => [p.id, p.nome]))}
           avvisi={avvisi}
           lavoro={lavoro}
+          motivi={bozzaRinvio?.giro === giro.id ? bozzaRinvio.motivi : {}}
+          nota={bozzaRinvio?.giro === giro.id ? bozzaRinvio.nota : ''}
+          onBozza={cambiaBozza}
           onClose={() => setRinvio(false)}
           onInvia={async (motivi, nota) => {
             if (!pin || !sbloccato) { setRinvio(false); return }
@@ -409,6 +383,8 @@ export default function TurniNegozio() {
               if (r.errore !== null) { esitoPin(r.errore); return }
               setRinvio(false)
               blocca()
+              try { if (chiaveBozza) sessionStorage.removeItem(chiaveBozza) } catch { /* niente */ }
+              setBozzaRinvio(null)
               const mail = await avvisaPerMail(giro.id, 'rinviato')
               setFinito(`Finito: il piano è tornato all'azienda con ${r.modifiche} ${r.modifiche === 1 ? 'modifica' : 'modifiche'}${mail === 'inviata' ? ' ed è partita la mail' : ''}. Ti arriva una mail quando l'azienda ha deciso.`)
               await carica()
@@ -500,12 +476,15 @@ const toMin = (h: string) => Number(h.slice(0, 2)) * 60 + Number(h.slice(3, 5))
 
 function FinestraRinvio(props: {
   modifiche: ReturnType<typeof differenze>; nomi: Map<string, string>; avvisi: AvvisoGiro[]; lavoro: boolean
+  /** i perché e la nota scritti finora: li tiene la pagina, cosi' chiudendo la finestra non si perdono */
+  motivi: Record<string, string>; nota: string; onBozza: (b: { motivi: Record<string, string>; nota: string }) => void
   onClose: () => void; onInvia: (motivi: Record<string, string>, nota: string | null) => void
 }) {
   const [passo, setPasso] = useState<'motivi' | 'avvisi'>('motivi')
-  const [motivi, setMotivi] = useState<Record<string, string>>({})
-  const [nota, setNota] = useState('')
-  const invia = () => props.onInvia(motivi, nota.trim() || null)
+  const { motivi, nota } = props
+  // si mandano solo i perché delle modifiche che ci sono ancora
+  const chiavi = new Set(props.modifiche.map((m) => chiaveGiorno(m.employee_id, m.data)))
+  const invia = () => props.onInvia(Object.fromEntries(Object.entries(motivi).filter(([k]) => chiavi.has(k))), nota.trim() || null)
   return (
     <Modal open onClose={props.onClose} title="Rinvia all'azienda" maxWidthClass="max-w-2xl" closeOnBackdrop={false}>
       {passo === 'motivi' ? (
@@ -519,14 +498,14 @@ function FinestraRinvio(props: {
               return (
                 <li key={k} className="rounded-lg border border-slate-200 p-2">
                   <p className="font-medium text-slate-800">{props.nomi.get(m.employee_id)} {giornoInParole(m.data)}: {m.prima ? orario(m.prima) : 'riposo'} → {m.dopo ? orario(m.dopo) : 'riposo'}</p>
-                  <input value={motivi[k] ?? ''} onChange={(e) => setMotivi((v) => ({ ...v, [k]: e.target.value.slice(0, 300) }))}
+                  <input value={motivi[k] ?? ''} onChange={(e) => props.onBozza({ motivi: { ...motivi, [k]: e.target.value.slice(0, 300) }, nota })}
                     placeholder="Perché (facoltativo)" className="mt-1 w-full rounded-lg border border-slate-300 px-2 py-1.5" />
                 </li>
               )
             })}
           </ul>
           <label className="block">Nota per l'azienda (facoltativa)
-            <textarea value={nota} onChange={(e) => setNota(e.target.value.slice(0, 1000))} rows={2} className="mt-1 w-full rounded-lg border border-slate-300 px-2 py-1.5" />
+            <textarea value={nota} onChange={(e) => props.onBozza({ motivi, nota: e.target.value.slice(0, 1000) })} rows={2} className="mt-1 w-full rounded-lg border border-slate-300 px-2 py-1.5" />
           </label>
           <div className="flex justify-end gap-2">
             <button onClick={props.onClose} className="px-3 py-2 rounded-lg border border-slate-200 text-slate-700">Annulla</button>
@@ -536,13 +515,23 @@ function FinestraRinvio(props: {
         </div>
       ) : (
         <div className="space-y-3 text-sm">
-          <div className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-amber-900">
-            <p className="font-semibold flex items-center gap-2"><AlertTriangle size={15} /> Ci sono {props.avvisi.length} regole da guardare nel mese</p>
-            <ul className="mt-1 list-disc pl-5 space-y-0.5 max-h-72 overflow-y-auto">{props.avvisi.map((a, i) => <li key={i}>{a.testo}</li>)}</ul>
-          </div>
+          {(() => {
+            const c = contaPerLivello(props.avvisi)
+            const ore = props.avvisi.filter((a) => a.regola === 'ore_contratto').length
+            return (
+              <div className={`rounded-lg border p-3 ${c.grave ? 'border-red-300 bg-red-50/60 text-red-900' : 'border-amber-300 bg-amber-50 text-amber-900'}`}>
+                <p className="font-semibold flex items-center gap-2"><AlertTriangle size={15} /> Ci sono {props.avvisi.length} regole da guardare nel mese{c.grave ? `, ${c.grave} da sistemare` : ''}</p>
+                {ore > 0 && <p className="mt-1 font-semibold text-red-800">{ore === 1 ? 'Una settimana non torna' : `${ore} settimane non tornano`} con le ore di contratto: le ore che mancano vanno in un turno o diventano un permesso che l'azienda propone.</p>}
+                <div className="mt-2 max-h-72 overflow-y-auto"><ListaAvvisiGiro avvisi={props.avvisi} /></div>
+                <LegendaAvvisi />
+              </div>
+            )
+          })()}
           <p className="text-slate-600">Sono solo avvisi: puoi tornare a sistemare i turni oppure inviare lo stesso. L'azienda li vede con le tue modifiche.</p>
+          <p className="text-xs text-slate-500">I perché e la nota che hai scritto restano: li ritrovi quando premi di nuovo «Rinvia all'azienda».</p>
           <div className="flex flex-wrap justify-end gap-2">
-            <button onClick={props.onClose} className="px-3 py-2 rounded-lg border border-slate-200 text-slate-700">Torno a sistemare</button>
+            <button onClick={() => setPasso('motivi')} className="px-3 py-2 rounded-lg border border-slate-200 text-slate-700">Indietro</button>
+            <button onClick={props.onClose} className="px-3 py-2 rounded-lg border border-slate-200 text-slate-700">Torno a sistemare i turni</button>
             <button onClick={invia} disabled={props.lavoro} className="px-3 py-2 rounded-lg bg-emerald-700 text-white disabled:opacity-50">
               {props.lavoro ? 'Invio…' : 'Invia lo stesso'}
             </button>
