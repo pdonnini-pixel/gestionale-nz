@@ -1,7 +1,7 @@
 // Relazione ai soci (Patrizio, 04/12/2026): i numeri della crescita da portare in assemblea.
 // Solo Super Advisor e CEO (il profilo dell'amministratore): lo controllano il menu, questa pagina e la
-// funzione relazione_soci (migration 532), che rifiuta gli altri ruoli.
-// Dati: cruscotto_direzione (481/482) + relazione_soci (532); calcoli in src/lib/relazioneSoci.ts.
+// funzione relazione_soci (migration 533), che rifiuta gli altri ruoli.
+// Dati: cruscotto_direzione (481/482) + relazione_soci (533); calcoli in src/lib/relazioneSoci.ts.
 import { useEffect, useMemo, useState } from 'react'
 import { Loader2, Copy, Check } from 'lucide-react'
 import PageHeader from '../components/PageHeader'
@@ -135,7 +135,7 @@ export default function RelazioneSoci() {
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-3 xl:grid-cols-6">
         <Numero titolo="Ricavi" valore={euro(r.ricavi.ora)} prima={euro(r.ricavi.prima)} c={r.ricavi} nota={`${pR}, senza IVA`} />
         <Numero titolo="Negozi" valore={String(r.negoziAperti.ora)} prima={String(r.negoziAperti.prima)} c={r.negoziAperti} nota="con ricavi nel periodo" />
-        <Numero titolo="Regioni" valore={String(r.regioni.filter(x => x.ricavi.ora > 0).length)} prima={String(r.regioni.filter(x => x.ricavi.prima > 0).length)} c={{ ora: r.regioni.filter(x => x.ricavi.ora > 0).length, prima: r.regioni.filter(x => x.ricavi.prima > 0).length }} />
+        <Numero titolo="Regioni" valore={String(r.regioniNote.filter(x => x.ricavi.ora > 0).length)} prima={String(r.regioniNote.filter(x => x.ricavi.prima > 0).length)} c={{ ora: r.regioniNote.filter(x => x.ricavi.ora > 0).length, prima: r.regioniNote.filter(x => x.ricavi.prima > 0).length }} />
         <Numero titolo="Capi venduti" valore={nf0.format(r.pezzi.ora)} prima={nf0.format(r.pezzi.prima)} c={r.pezzi} nota={`${pM}, MODA`} />
         <Numero titolo="Persone entrate" valore={nf0.format(r.ingressi.ora)} prima={nf0.format(r.ingressi.prima)} c={r.ingressi} nota={`${nf0.format(r.scontrini.ora)} hanno comprato`} />
         <Numero titolo="Persone che lavorano con noi" valore={String(r.persone.ora)} prima={String(r.persone.prima)} c={r.persone} nota={`al ${dataIt(r.riferimento)}, contro fine ${r.anno - 1}`} />

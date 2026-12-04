@@ -1,4 +1,4 @@
--- 532 — Relazione ai soci: i numeri in più che la pagina chiede oltre al cruscotto direzione
+-- 533 — Relazione ai soci: i numeri in più che la pagina chiede oltre al cruscotto direzione
 --
 -- Patrizio, 04/12/2026: una pagina per l'amministratore da portare in assemblea dei soci (anno su anno,
 -- mese su mese, presenza geografica, persone). La pagina legge il cruscotto direzione (migration 481/482:
@@ -17,7 +17,7 @@
 --   bilancio   balance_sheet_data, conto economico annuale, voci calcolate, anno e anno prima
 --
 -- Applicata su NZ → Zago (Made fuori dal 03/11/2026). Niente di distruttivo.
--- Rollback: 20261204_532_relazione_soci_ROLLBACK.sql
+-- Rollback: 20261204_533_relazione_soci_ROLLBACK.sql
 
 CREATE OR REPLACE FUNCTION public.relazione_soci(p_anno integer)
 RETURNS jsonb
@@ -90,7 +90,7 @@ END;
 $$;
 
 COMMENT ON FUNCTION public.relazione_soci(integer) IS
-  'Relazione ai soci (Patrizio 04/12/2026): geografia dei negozi, pezzi venduti, importi MODA per anno, dipendenti in forza, costi dell''anno per gruppo e conto economico del bilancio, anno e anno prima. Solo super_advisor e ceo. SECURITY INVOKER. Migration 532.';
+  'Relazione ai soci (Patrizio 04/12/2026): geografia dei negozi, pezzi venduti, importi MODA per anno, dipendenti in forza, costi dell''anno per gruppo e conto economico del bilancio, anno e anno prima. Solo super_advisor e ceo. SECURITY INVOKER. Migration 533.';
 
 REVOKE ALL ON FUNCTION public.relazione_soci(integer) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.relazione_soci(integer) TO authenticated, service_role;

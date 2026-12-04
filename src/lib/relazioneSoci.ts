@@ -2,7 +2,7 @@
 // I numeri per l'assemblea dei soci: crescita anno su anno e mese su mese, presenza geografica, persone,
 // pezzi venduti, classifiche dei negozi e il risultato dell'anno (bilancio per l'anno chiuso, stima per
 // quello in corso). Calcoli puri sui dati di public.cruscotto_direzione (481/482, già trasformati da
-// costruisciCruscotto) e di public.relazione_soci (532).
+// costruisciCruscotto) e di public.relazione_soci (533).
 //
 // Regole:
 // - i confronti da inizio anno usano lo stesso periodo dell'anno prima (per il mese in corso gli stessi
@@ -13,7 +13,7 @@
 
 import { confrontoMese, fino, mesePieno, paritaInsieme, parita, somma, stimaChiusura, type Cruscotto, type Negozio } from './cruscotto'
 
-/** Chi vede la relazione: Super Advisor e CEO (il profilo dell'amministratore). Lo stesso elenco è nella funzione SQL (532). */
+/** Chi vede la relazione: Super Advisor e CEO (il profilo dell'amministratore). Lo stesso elenco è nella funzione SQL (533). */
 export const RUOLI_RELAZIONE_SOCI = ['super_advisor', 'ceo']
 
 export interface NegozioGeoRaw { id: string; citta: string | null; provincia: string | null; regione: string | null; mq: number | string | null }
@@ -98,6 +98,7 @@ export interface Relazione {
   ricavi: Coppia; ricaviAnno0: number; stimaAnno: number
   negoziAperti: Coppia // negozi con ricavi nel periodo
   regioni: RegioneRelazione[]
+  regioniNote: RegioneRelazione[]
   pezzi: Coppia; ingressi: Coppia; scontrini: Coppia
   persone: Coppia
   parita: number | null
@@ -231,6 +232,8 @@ export function stimaRisultato(args: {
   }
 }
 
+export const REGIONE_NON_INDICATA = 'Regione non indicata'
+
 /** Mettere insieme la relazione dai dati del cruscotto e di relazione_soci. */
 export function costruisciRelazione(c: Cruscotto, raw: DatiRelazioneRaw): Relazione {
   const anno = c.anno, anno0 = anno - 1
@@ -273,13 +276,13 @@ export function costruisciRelazione(c: Cruscotto, raw: DatiRelazioneRaw): Relazi
   // regioni
   const perRegione = new Map<string, RegioneRelazione>()
   const regioneDi = (r: string | null) => {
-    const k = r || 'Regione non indicata'
+    const k = r || REGIONE_NON_INDICATA
     let x = perRegione.get(k)
     if (!x) { x = { regione: k, negozi: [], negoziPrima: 0, ricavi: coppia(), pezzi: coppia(), ingressi: coppia(), scontrini: coppia(), persone: coppia() }; perRegione.set(k, x) }
     return x
   }
   for (const n of negozi) {
-    if (n.ricavi.ora <= 0 && n.ricavi.prima <= 0) continue
+    if (n.ricavi.ora <= 0 && n.ricavi.prima <= 0 && n.persone.ora <= 0 && n.persone.prima <= 0) continue
     const r = regioneDi(n.regione)
     if (n.ricavi.ora > 0) r.negozi.push(n.nome)
     if (n.ricavi.prima > 0) r.negoziPrima += 1
@@ -294,16 +297,26 @@ export function costruisciRelazione(c: Cruscotto, raw: DatiRelazioneRaw): Relazi
     r.persone = piu(r.persone, { ora: Number(p.ora) || 0, prima: Number(p.prima) || 0 })
   }
   const regioni = [...perRegione.values()].sort((a, b) => b.ricavi.ora - a.ricavi.ora)
+  // le regioni vere, senza la riga «Regione non indicata»: per i conteggi e le frasi
+  const regioniNote = regioni.filter(x => x.regione !== REGIONE_NON_INDICATA)
 
   const tot = (f: (n: NegozioRelazione) => Coppia) => negozi.reduce((s, n) => piu(s, f(n)), coppia())
   const ricavi = tot(n => n.ricavi), pezzi = tot(n => n.pezzi), ingressi = tot(n => n.ingressi), scontrini = tot(n => n.scontrini)
   const personeTot = piu(tot(n => n.persone), personeAltrove)
 
-  // ricavi nei mesi MODA (per scontrino medio e prezzo al pezzo, stessi mesi dei pezzi)
-  const ricaviModa: Coppia = {
-    ora: somma(c.negozi.map(n => fino(n.y1, meseModa))),
-    prima: somma(c.negozi.map(n => fino(n.y0, meseModa))),
-  }
+  // ricavi, pezzi e scontrini nei mesi MODA per scontrino medio e prezzo al pezzo: un mese senza ricavi
+  // caricati esce da tutti e tre e da tutti e due gli anni, altrimenti gli indici calano per finta
+  let ricaviModa = coppia(), pezziModa = coppia(), scontriniModa = coppia()
+  c.negozi.forEach((n, k) => {
+    const fuori = new Set(negozi[k].mesiSenzaRicavi)
+    const p1 = pezziDi(n.id, anno), p0 = pezziDi(n.id, anno0)
+    for (let i = 0; i < meseModa; i++) {
+      if (fuori.has(i + 1)) continue
+      ricaviModa = piu(ricaviModa, { ora: n.y1[i] || 0, prima: n.y0[i] || 0 })
+      pezziModa = piu(pezziModa, { ora: p1[i], prima: p0[i] })
+      scontriniModa = piu(scontriniModa, { ora: n.modaMesi1[i]?.scontrini || 0, prima: n.modaMesi0[i]?.scontrini || 0 })
+    }
+  })
 
   const nuovi = negozi.filter(n => n.nuovo && n.ricavi.ora > 0)
   const mesi = { ricavi: Z(), ricavi0: Z(), pezzi: Z(), pezzi0: Z() }
@@ -328,13 +341,13 @@ export function costruisciRelazione(c: Cruscotto, raw: DatiRelazioneRaw): Relazi
     meseUltimo: c.meseUltimo, giornoUltimo: c.giornoUltimo, meseModa, meseParziale: c.meseParziale,
     ricavi, ricaviAnno0: somma(negozi.map(n => n.ricaviAnno0)), stimaAnno,
     negoziAperti: { ora: negozi.filter(n => n.ricavi.ora > 0).length, prima: negozi.filter(n => n.ricavi.prima > 0).length },
-    regioni, pezzi, ingressi, scontrini, persone: personeTot,
+    regioni, regioniNote, pezzi, ingressi, scontrini, persone: personeTot,
     parita: paritaInsieme(c.negozi.filter(n => !n.chiuso), mp),
     ricaviNuovi: somma(nuovi.map(n => n.ricavi.ora)), negoziNuovi: nuovi.map(n => n.nome),
     conversione: rapporto(scontrini, ingressi, 100),
-    scontrinoMedio: rapporto(ricaviModa, scontrini),
+    scontrinoMedio: rapporto(ricaviModa, scontriniModa),
     pezziScontrino: rapporto(pezzi, scontrini),
-    prezzoPezzo: rapporto(ricaviModa, pezzi),
+    prezzoPezzo: rapporto(ricaviModa, pezziModa),
     negozi, mesiSenzaRicavi: negozi.filter(n => n.mesiSenzaRicavi.length).map(n => ({ nome: n.nome, mesi: n.mesiSenzaRicavi })),
     mesi, bilancioPrima, bilancioOra, stima,
   }
@@ -378,8 +391,8 @@ export function frasiAssemblea(r: Relazione): string[] {
   const v = (c: Coppia) => variazione(c)
   const vr = v(r.ricavi)
   if (vr != null && vr > 0) out.push(`${periodoRicavi(r).replace(/^d/, 'D')} abbiamo incassato ${euro(r.ricavi.ora)}, il ${nf1.format(vr)}% in più dello stesso periodo dell'anno prima (${euro(r.ricavi.prima)}).`)
-  if (r.negoziAperti.ora > r.negoziAperti.prima) out.push(`Siamo passati da ${r.negoziAperti.prima} a ${r.negoziAperti.ora} negozi${r.regioni.length > 1 ? `, in ${r.regioni.length} regioni: ${r.regioni.map(x => x.regione).join(', ')}` : ''}.`)
-  else if (r.regioni.length > 1) out.push(`Siamo presenti con ${r.negoziAperti.ora} negozi in ${r.regioni.length} regioni: ${r.regioni.map(x => x.regione).join(', ')}.`)
+  if (r.negoziAperti.ora > r.negoziAperti.prima) out.push(`Siamo passati da ${r.negoziAperti.prima} a ${r.negoziAperti.ora} negozi${r.regioniNote.length > 1 ? `, in ${r.regioniNote.length} regioni: ${r.regioniNote.map(x => x.regione).join(', ')}` : ''}.`)
+  else if (r.regioniNote.length > 1) out.push(`Siamo presenti con ${r.negoziAperti.ora} negozi in ${r.regioniNote.length} regioni: ${r.regioniNote.map(x => x.regione).join(', ')}.`)
   const vp = v(r.pezzi)
   const pf = periodoModaFrase(r)
   if (vp != null && vp > 0) out.push(`${pf.charAt(0).toUpperCase() + pf.slice(1)} abbiamo venduto ${nf0.format(r.pezzi.ora)} capi, contro ${nf0.format(r.pezzi.prima)} negli stessi mesi dell'anno prima (+${nf1.format(vp)}%).`)

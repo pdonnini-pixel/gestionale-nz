@@ -156,3 +156,23 @@ describe('mesi senza ricavi caricati', () => {
     expect(alfa.ricavi.prima).toBeCloseTo(800 + 100 * 28 / 31)
   })
 })
+
+describe('indici MODA con un mese senza ricavi', () => {
+  it('scontrino medio e prezzo al capo lasciano fuori quel mese da tutti e due gli anni', () => {
+    const raw = cruscotto()
+    raw.ricavi = raw.ricavi.filter(x => !(x.o === 'A' && x.y === 2026 && x.m === 9))
+    const r = costruisciRelazione(costruisciCruscotto(raw), relazione())
+    // Alfa e Beta hanno lo stesso scontrino medio ogni mese: togliere settembre di Alfa non deve farlo calare
+    const intero = costruisciRelazione(costruisciCruscotto(cruscotto()), relazione())
+    expect(r.scontrinoMedio!.ora).toBeCloseTo(intero.scontrinoMedio!.ora, 0)
+    expect(r.scontrinoMedio!.prima).toBeCloseTo(10)
+    expect(r.prezzoPezzo!.prima).toBeCloseTo(5)
+  })
+  it('una regione non indicata resta in tabella ma non conta fra le regioni', () => {
+    const raw = relazione()
+    raw.negozi = raw.negozi.map(g => g.id === 'B' ? { ...g, provincia: null } : g)
+    const r = costruisciRelazione(costruisciCruscotto(cruscotto()), raw)
+    expect(r.regioni.some(x => x.regione === 'Regione non indicata')).toBe(true)
+    expect(r.regioniNote.map(x => x.regione)).toEqual(['Toscana'])
+  })
+})
