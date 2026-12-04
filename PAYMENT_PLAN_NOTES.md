@@ -1,3 +1,50 @@
+> ## La nota di credito tiene le rate del suo documento (04/12/2026)
+>
+> Patrizio, con l'anteprima della nota TANESINI 5/326 sotto gli occhi: quel documento dichiara
+> **due rate da 21,96** al 30/11 e al 31/12. Sono esattamente quelle che il 02/12 avevamo
+> ricostruito dallo scadenzario del fornitore con la `NZ_ONLY_20261201_515`. **Il documento lo
+> diceva gia', e il gestionale lo buttava via.** Non andava chiesto niente a nessuno: e' la
+> regola granitica «niente liste da compilare a mano», applicata alle note di credito.
+>
+> **Dov'era.** In `sync_acube_sdi_passive_to_payable`, il trigger che crea le scadenze dalle
+> fatture dello SDI. Le rate le legge gia' lui poche righe sopra (`fn_parse_invoice_payments`,
+> in `v_dues`, `v_amts`, `v_mets`), ma il ramo TD04/TD08 le ignorava e scriveva sempre: una riga
+> sola con il totale, la sola prima scadenza, e `payment_method` fisso a `'bonifico_ordinario'`
+> anche con **MP12** (ricevuta bancaria), che pure finiva giusto in `payment_method_code`.
+> Quell'ultimo punto e' la causa del blocco del 02/12: `fn_payable_is_riba` legge
+> `payment_method` della riga, quindi le note non passavano il controllo e l'effetto non si
+> poteva comporre (la 519 ha tolto il controllo dalle note, questa toglie la causa).
+>
+> **Misura del 04/12 su NZ**, note di credito degli ultimi 12 mesi: 113 in tutto, **5 con piu' di
+> una rata nel documento** (tutte TANESINI, che il piano lo scrive sempre) e **26 con il codice
+> MP12** pur risultando bonifico.
+>
+> **Quello che si e' fatto**, tre migration su **NZ e Zago**:
+> * **527**, la correzione: il ramo delle note diventa come quello delle fatture. Con due o piu'
+>   rate che sommano al totale (tolleranza di un millesimo, minimo 5 centesimi) nasce una
+>   scadenza per rata, l'ultima assorbe i centesimi; il metodo e' sempre quello dichiarato
+>   (`fn_sdi_mp_to_payment_method`, con il metodo del fornitore come ripiego). Innesto sul testo
+>   vivo, sostituendo **solo** il ramo `if v_is_nc then ... end if;` con una regexp non greedy, e
+>   verificando dopo che il resto del corpo sia intatto (tre ancore). Impronta uguale sui due
+>   tenant: `5ca33c2c911df590ec647131aeb66ac7`.
+> * **528**, il recupero delle note gia' importate: divide quelle a rata unica il cui documento
+>   dice altro, **solo se libere** (nessun movimento, nessuna chiusura a mano, niente gia'
+>   consumato, fuori da distinte e compensazioni). Su NZ ne tocca **una sola**, TANESINI 5/471,
+>   divisa in due da 37,82 al 31/01 e al 28/02. Le tre note vecchie 5/34, 5/7 e 5/73 restano come
+>   sono: sono chiuse e gia' consumate a meta', riscriverle sarebbe riscrivere una storia finita.
+> * **529**, il metodo: dove il codice SDI dice una cosa e il metodo diceva «bonifico ordinario»,
+>   vince il documento. **26 note corrette su NZ, zero rimaste.** Si possono toccare anche le note
+>   gia' chiuse perche' il metodo dice **come** si regola la partita, non se e' regolata.
+>
+> **Quello che resta vero del 02/12**: per MIAN 171, S.B.A. 142NC e SHINE 151/26 il documento
+> **non dichiara rate** (`rate_doc = 0`). Li' lo scadenzario del fornitore era davvero l'unica
+> fonte e le divisioni fatte a mano restano valide. Il rimprovero vale per TANESINI, non per gli
+> altri tre.
+>
+> **La regola che ne esce, e che viene prima di chiedere al fornitore**: quando una scadenza non
+> torna, si guarda **cosa dice il documento** (anteprima della fattura, blocco `DatiPagamento`)
+> prima di scrivere a chiunque. Il prospetto del fornitore serve solo dove il documento tace.
+
 > ## Una nota di credito non si paga, si scala: il controllo RiBa non vale per lei (02/12/2026)
 >
 > Migration `20261202_519` su **NZ e Zago**, impronta di `rpc_confirm_riba_distinta_line`
