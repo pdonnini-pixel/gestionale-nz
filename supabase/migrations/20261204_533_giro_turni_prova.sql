@@ -12,7 +12,7 @@
 --   - «Conferma e rimanda» registra le decisioni ma non scrive niente nei turni;
 --   - «Pubblica» conta i turni che uscirebbero ma non pubblica niente (nessuna notifica);
 --   - la mail di ogni passaggio va solo a chi ha mandato il giro (Edge Function turni-giro-mail).
--- Un giro di prova e uno vero dello stesso piano possono stare aperti insieme.
+-- Un giro di prova e uno vero non stanno mai aperti insieme nello stesso negozio (lo controlla turni_giro_invia).
 --
 -- Solo aggiunte: una colonna con DEFAULT false (tutti i giri di oggi restano veri), un indice
 -- ricreato con lo stesso significato per i giri veri, funzioni riscritte. Nessun dato toccato.
@@ -143,8 +143,15 @@ BEGIN
   END IF;
   IF v_prova AND NOT EXISTS (SELECT 1 FROM public.user_outlet_access a JOIN public.user_profiles u ON u.id = a.user_id
                               WHERE a.outlet_id = p.outlet_id AND a.user_id = p_prova_cassa AND u.role = 'operatore_cassa'
-                                AND u.company_id = p.company_id) THEN
+                                AND u.company_id = p.company_id AND u.is_active IS DISTINCT FROM false) THEN
     RAISE EXCEPTION 'Per la prova scegli l''account di cassa del negozio con cui la fai.';
+  END IF;
+  -- una prova e un giro vero non stanno mai aperti insieme nello stesso negozio: la prova
+  -- nasconderebbe il giro vero al telefono scelto, e il giro vero nasconderebbe la prova all'azienda
+  IF EXISTS (SELECT 1 FROM public.shift_giri g WHERE g.outlet_id = p.outlet_id AND g.prova <> v_prova
+               AND g.stato IN ('alla_referente', 'all_azienda', 'da_pubblicare')) THEN
+    RAISE EXCEPTION '%', CASE WHEN v_prova THEN 'In questo negozio c''è un giro vero aperto: la prova si fa quando è chiuso o ritirato.'
+                              ELSE 'In questo negozio c''è una prova aperta: ritirala prima di mandare il giro vero.' END;
   END IF;
   IF EXISTS (SELECT 1 FROM public.shift_giri g WHERE g.plan_id = p.id AND g.prova = v_prova
                AND g.stato IN ('alla_referente', 'all_azienda', 'da_pubblicare')) THEN

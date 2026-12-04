@@ -149,7 +149,7 @@ export default function GiroReferente(props: {
               </label>
               {prova && (
                 <>
-                  <p>Lo vede solo l'account di cassa che scegli qui, le mail arrivano solo a te, approvare non cambia i turni e «Pubblica» non pubblica niente. Il telefono vero del negozio non se ne accorge.</p>
+                  <p>Lo vede solo l'account di cassa che scegli qui, le mail arrivano solo a te, approvare non cambia i turni e «Pubblica» non pubblica niente. Usa un account diverso da quello del telefono del negozio, così la referente non la vede. Finché la prova è aperta non si manda il giro vero.</p>
                   <select value={cassaProva} onChange={(e) => setCassaProva(e.target.value)} className="rounded border border-amber-300 bg-white px-2 py-1 text-sm">
                     <option value="">Scegli l'account di cassa della prova…</option>
                     {pin.telefoni.map((t) => <option key={t.id} value={t.id}>{t.email ?? t.id}</option>)}

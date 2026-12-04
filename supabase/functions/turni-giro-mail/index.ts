@@ -14,6 +14,8 @@
 // token. La mail parte solo se il giro e' davvero nello stato dell'evento, e una volta sola per
 // passaggio (registro del giro: «mail_<evento>» dopo l'ultimo «<evento>»).
 // Nessun indirizzo nel codice: si leggono dai profili e dai negozi del tenant.
+// Giro di prova (migration 533): la mail va solo a chi l'ha mandato, con «[PROVA]» nell'oggetto,
+// e dal negozio la chiede solo l'account di cassa scelto per la prova.
 //
 // Secret: RESEND_API_KEY e LEAVE_EMAIL_FROM o DISTINTA_EMAIL_FROM (gli stessi di leave-notify),
 // facoltativo LEAVE_EMAIL_REPLY_TO. Il link usa leave_settings.app_url.
@@ -67,7 +69,7 @@ Deno.serve(async (req: Request) => {
     if (!u?.user) return jsonError(401, "Sessione non valida", "UNAUTHORIZED");
     const { data: me } = await asUser.from("user_profiles").select("company_id").eq("id", u.user.id).maybeSingle();
     const { data: g } = await admin.from("shift_giri")
-      .select("id, company_id, outlet_id, mese, stato, nota_azienda, nota_referente, nota_decisione, inviato_da_nome, rinviato_da_nome, deciso_da_nome, pubblicato_da_nome, prova, inviato_da")
+      .select("id, company_id, outlet_id, mese, stato, nota_azienda, nota_referente, nota_decisione, inviato_da_nome, rinviato_da_nome, deciso_da_nome, pubblicato_da_nome, prova, inviato_da, prova_cassa")
       .eq("id", giroId).maybeSingle();
     if (!g) return jsonError(404, "Giro non trovato", "NOT_FOUND");
     if (!me?.company_id || me.company_id !== g.company_id) return jsonError(403, "Non autorizzato", "FORBIDDEN");
@@ -78,6 +80,8 @@ Deno.serve(async (req: Request) => {
       ? await asUser.rpc("turni_giro_azienda")
       : await asUser.rpc("turni_giro_mio_negozio", { p_outlet: g.outlet_id });
     if (ok !== true) return jsonError(403, "Non autorizzato", "FORBIDDEN");
+    // una prova la fa partire dal negozio solo l'account di cassa scelto per la prova
+    if (g.prova && !daAzienda && g.prova_cassa !== u.user.id) return jsonError(403, "Non autorizzato", "FORBIDDEN");
     if (!STATO[evento].includes(String(g.stato))) return jsonOk({ data: { ok: true, mail: "skipped", reason: "il giro non è in questo passaggio" } });
 
     // una volta sola per passaggio
