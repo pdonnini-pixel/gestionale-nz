@@ -1,8 +1,18 @@
 -- =============================================================================
 -- Le note di credito gia' importate riprendono le rate del loro documento
--- Applicata su NZ e Zago il 04/12/2026. Viene dopo la 527, che toglie la causa.
+-- Applicata su NZ e Zago il 04/12/2026. Viene dopo la 538, che toglie la causa.
 -- Solo UPDATE e INSERT. Backup in public._bkp_note_credito_rate_20261204.
 -- =============================================================================
+--
+-- NUMERO DEL FILE E NUMERO APPLICATO. Questo file si chiama 538, ma sui tenant la
+-- migration risulta registrata come **20261204_528**: quando l'ho applicata l'ultimo
+-- numero su main era il 526, e nel frattempo sono entrate altre PR che hanno preso
+-- 527, 528 e 529. Il testo SQL non cambia, quindi i database restano come sono: si
+-- rinumera solo il file, per non avere due migration diverse con lo stesso numero
+-- (rilievo del revisore del database, 04/12/2026). Dove il testo dentro la funzione
+-- e dentro le note delle scadenze dice «migration 528», resta cosi': e' quello che
+-- e' stato scritto davvero sui dati.
+--
 --
 -- IL CASO. Fino alla 527 il trigger che crea le scadenze dalle fatture dello SDI
 -- registrava ogni nota di credito come **una riga sola**, buttando il piano rate
@@ -29,7 +39,7 @@
 -- Se non trova niente da correggere non fa niente e lo dice: su un tenant senza
 -- note da recuperare e' un passaggio a vuoto, non un errore.
 --
--- Rollback: 20261204_528_note_credito_gia_prese_a_rata_unica_ROLLBACK.sql
+-- Rollback: 20261204_538_note_credito_gia_prese_a_rata_unica_ROLLBACK.sql
 -- =============================================================================
 
 BEGIN;

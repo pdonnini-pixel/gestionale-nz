@@ -19,20 +19,25 @@
 > una rata nel documento** (tutte TANESINI, che il piano lo scrive sempre) e **26 con il codice
 > MP12** pur risultando bonifico.
 >
-> **Quello che si e' fatto**, tre migration su **NZ e Zago**:
-> * **527**, la correzione: il ramo delle note diventa come quello delle fatture. Con due o piu'
+> **Quello che si e' fatto**, tre migration su **NZ e Zago**. Attenzione ai numeri: i file si
+> chiamano **537, 538 e 539**, ma sui tenant risultano registrate come **527, 528 e 529**, i
+> numeri liberi quando le ho applicate; nel frattempo altre PR hanno preso quei numeri e i file
+> sono stati rinumerati (rilievo del revisore del database). Il testo scritto dentro la funzione
+> e dentro le note delle scadenze dice «migration 527/528/529» e resta cosi': e' quello che e'
+> stato scritto davvero sui dati.
+> * **537** (applicata come 527), la correzione: il ramo delle note diventa come quello delle fatture. Con due o piu'
 >   rate che sommano al totale (tolleranza di un millesimo, minimo 5 centesimi) nasce una
 >   scadenza per rata, l'ultima assorbe i centesimi; il metodo e' sempre quello dichiarato
 >   (`fn_sdi_mp_to_payment_method`, con il metodo del fornitore come ripiego). Innesto sul testo
 >   vivo, sostituendo **solo** il ramo `if v_is_nc then ... end if;` con una regexp non greedy, e
 >   verificando dopo che il resto del corpo sia intatto (tre ancore). Impronta uguale sui due
 >   tenant: `5ca33c2c911df590ec647131aeb66ac7`.
-> * **528**, il recupero delle note gia' importate: divide quelle a rata unica il cui documento
+> * **538** (applicata come 528), il recupero delle note gia' importate: divide quelle a rata unica il cui documento
 >   dice altro, **solo se libere** (nessun movimento, nessuna chiusura a mano, niente gia'
 >   consumato, fuori da distinte e compensazioni). Su NZ ne tocca **una sola**, TANESINI 5/471,
 >   divisa in due da 37,82 al 31/01 e al 28/02. Le tre note vecchie 5/34, 5/7 e 5/73 restano come
 >   sono: sono chiuse e gia' consumate a meta', riscriverle sarebbe riscrivere una storia finita.
-> * **529**, il metodo: dove il codice SDI dice una cosa e il metodo diceva «bonifico ordinario»,
+> * **539** (applicata come 529), il metodo: dove il codice SDI dice una cosa e il metodo diceva «bonifico ordinario»,
 >   vince il documento. **26 note corrette su NZ, zero rimaste.** Si possono toccare anche le note
 >   gia' chiuse perche' il metodo dice **come** si regola la partita, non se e' regolata.
 >

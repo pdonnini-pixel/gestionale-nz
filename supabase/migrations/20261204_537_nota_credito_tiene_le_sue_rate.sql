@@ -3,6 +3,16 @@
 -- Applicata su NZ e Zago il 04/12/2026.
 -- =============================================================================
 --
+-- NUMERO DEL FILE E NUMERO APPLICATO. Questo file si chiama 537, ma sui tenant la
+-- migration risulta registrata come **20261204_527**: quando l'ho applicata l'ultimo
+-- numero su main era il 526, e nel frattempo sono entrate altre PR che hanno preso
+-- 527, 528 e 529. Il testo SQL non cambia, quindi i database restano come sono: si
+-- rinumera solo il file, per non avere due migration diverse con lo stesso numero
+-- (rilievo del revisore del database, 04/12/2026). Dove il testo dentro la funzione
+-- e dentro le note delle scadenze dice «migration 527», resta cosi': e' quello che
+-- e' stato scritto davvero sui dati.
+--
+--
 -- IL CASO. Patrizio, 04/12/2026, con l'anteprima della nota TANESINI 5/326 sotto
 -- gli occhi: la fattura elettronica dichiara **due rate da 21,96 €**, al 30/11 e
 -- al 31/12. Nel gestionale quella nota era una riga sola da 43,92 € al 30/11, e
@@ -45,7 +55,7 @@
 --     (`fn_sdi_mp_to_payment_method`, con il metodo del fornitore come ripiego, la
 --     stessa chiamata che usano le fatture), non piu' «bonifico» d'ufficio.
 --
--- NON CAMBIA: le note gia' importate (le sistema la 528), il segno negativo, lo
+-- NON CAMBIA: le note gia' importate (le sistema la 538), il segno negativo, lo
 -- stato `nota_credito`, l'aggancio alla fattura elettronica e l'`acube_uuid`, che
 -- resta solo sulla prima rata come per le fatture.
 --
@@ -53,7 +63,7 @@
 -- delle note), con verifica che il pezzo vecchio ci fosse e non ci sia piu'. Se il
 -- corpo non e' quello atteso la migration si ferma senza toccare niente.
 --
--- Rollback: 20261204_527_nota_credito_tiene_le_sue_rate_ROLLBACK.sql
+-- Rollback: 20261204_537_nota_credito_tiene_le_sue_rate_ROLLBACK.sql
 -- =============================================================================
 
 BEGIN;

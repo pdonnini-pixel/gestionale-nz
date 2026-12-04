@@ -1,8 +1,18 @@
 -- =============================================================================
 -- Le note di credito prendono il metodo di pagamento scritto nel documento
--- Applicata su NZ e Zago il 04/12/2026. Viene dopo la 527, che toglie la causa.
+-- Applicata su NZ e Zago il 04/12/2026. Viene dopo la 539, che toglie la causa.
 -- Solo UPDATE. Backup in public._bkp_note_credito_metodo_20261204.
 -- =============================================================================
+--
+-- NUMERO DEL FILE E NUMERO APPLICATO. Questo file si chiama 539, ma sui tenant la
+-- migration risulta registrata come **20261204_529**: quando l'ho applicata l'ultimo
+-- numero su main era il 526, e nel frattempo sono entrate altre PR che hanno preso
+-- 527, 528 e 529. Il testo SQL non cambia, quindi i database restano come sono: si
+-- rinumera solo il file, per non avere due migration diverse con lo stesso numero
+-- (rilievo del revisore del database, 04/12/2026). Dove il testo dentro la funzione
+-- e dentro le note delle scadenze dice «migration 529», resta cosi': e' quello che
+-- e' stato scritto davvero sui dati.
+--
 --
 -- IL CASO. Fino alla 527 ogni nota di credito nasceva con `payment_method` fisso
 -- a «bonifico ordinario», mentre il codice SDI del documento finiva, giusto, in
@@ -27,7 +37,7 @@
 -- profilo del fornitore) e quelle in cui qualcuno ha gia' messo un metodo diverso
 -- da «bonifico_ordinario», che si presume scelto a mano.
 --
--- Rollback: 20261204_529_nota_credito_metodo_dal_documento_ROLLBACK.sql
+-- Rollback: 20261204_539_nota_credito_metodo_dal_documento_ROLLBACK.sql
 -- =============================================================================
 
 BEGIN;
