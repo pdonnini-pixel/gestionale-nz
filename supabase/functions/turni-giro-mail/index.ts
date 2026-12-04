@@ -67,7 +67,7 @@ Deno.serve(async (req: Request) => {
     if (!u?.user) return jsonError(401, "Sessione non valida", "UNAUTHORIZED");
     const { data: me } = await asUser.from("user_profiles").select("company_id").eq("id", u.user.id).maybeSingle();
     const { data: g } = await admin.from("shift_giri")
-      .select("id, company_id, outlet_id, mese, stato, nota_azienda, nota_referente, nota_decisione, inviato_da_nome, rinviato_da_nome, deciso_da_nome, pubblicato_da_nome")
+      .select("id, company_id, outlet_id, mese, stato, nota_azienda, nota_referente, nota_decisione, inviato_da_nome, rinviato_da_nome, deciso_da_nome, pubblicato_da_nome, prova, inviato_da")
       .eq("id", giroId).maybeSingle();
     if (!g) return jsonError(404, "Giro non trovato", "NOT_FOUND");
     if (!me?.company_id || me.company_id !== g.company_id) return jsonError(403, "Non autorizzato", "FORBIDDEN");
@@ -90,7 +90,11 @@ Deno.serve(async (req: Request) => {
       admin.from("leave_settings").select("app_url").eq("company_id", g.company_id).maybeSingle(),
     ]);
     let recipients: string[] = [];
-    if (daAzienda) {
+    // giro di prova (migration 533): la mail arriva solo a chi l'ha mandato, mai al negozio o all'HR
+    if (g.prova) {
+      const { data: chi } = await admin.from("user_profiles").select("email").eq("id", g.inviato_da).eq("company_id", g.company_id).maybeSingle();
+      recipients = [(chi?.email as string | null) ?? ""];
+    } else if (daAzienda) {
       const { data: acc } = await admin.from("user_outlet_access").select("user_id").eq("outlet_id", g.outlet_id);
       const ids = ((acc as { user_id: string }[] | null) ?? []).map((a) => a.user_id);
       const { data: prof } = ids.length
@@ -145,7 +149,7 @@ Deno.serve(async (req: Request) => {
       },
     };
     const t = testi[evento];
-    const righe = t.righe.filter(Boolean);
+    const righe = [g.prova ? "Questa è una prova: nei turni veri non è cambiato niente e la mail arriva solo a te." : "", ...t.righe].filter(Boolean);
     const text = [...righe, "", link ? `Apri: ${link}` : ""].filter((x) => x !== "").join("\n");
     const html = `<!doctype html><html lang="it"><body style="margin:0;padding:16px;font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;font-size:14px;color:#0f172a">
 ${righe.map((r) => `<p style="margin:0 0 8px">${esc(r)}</p>`).join("\n")}
@@ -155,7 +159,7 @@ ${link ? `<p style="margin:0"><a href="${esc(link)}">Apri il gestionale</a></p>`
     const resp = await fetch("https://api.resend.com/emails", {
       method: "POST",
       headers: { "Authorization": `Bearer ${resendKey}`, "Content-Type": "application/json" },
-      body: JSON.stringify({ from, to: recipients, subject: t.subject, html, text, ...(replyTo ? { reply_to: replyTo } : {}) }),
+      body: JSON.stringify({ from, to: recipients, subject: (g.prova ? "[PROVA] " : "") + t.subject, html, text, ...(replyTo ? { reply_to: replyTo } : {}) }),
     });
     if (!resp.ok) {
       console.error(`[turni-giro-mail] Resend ${resp.status}:`, (await resp.text()).slice(0, 500));

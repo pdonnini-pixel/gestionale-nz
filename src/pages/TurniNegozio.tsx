@@ -209,6 +209,12 @@ export default function TurniNegozio() {
             {giro.nota_decisione && <p className="mt-1">Nota sulla decisione: «{giro.nota_decisione}»</p>}
           </div>
 
+          {giro.prova && (
+            <div className="rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
+              <strong>Giro di prova.</strong> Funziona come quello vero, ma niente viene pubblicato e nessuna collega riceve niente: i turni veri del negozio non cambiano.
+            </div>
+          )}
+
           {/* PIN della referente o della vice */}
           {(giro.stato === 'alla_referente' || giro.stato === 'da_pubblicare') && (
             <div className="rounded-xl border border-slate-200 bg-white p-3">
@@ -428,7 +434,9 @@ export default function TurniNegozio() {
               setPubblica(false)
               blocca()
               void avvisaPerMail(giro.id, 'pubblicato')
-              setFinito(r.restano === 0
+              setFinito(r.prova
+                ? `Prova: con questa pubblicazione sarebbero usciti ${r.pubblicati} turni${r.restano ? `, ne resterebbero ${r.restano} nelle altre settimane` : ''}. Nella prova nessun turno è stato pubblicato e nessuno ha ricevuto niente.`
+                : r.restano === 0
                 ? `Finito, tutti i turni del mese sono pubblicati (${r.pubblicati} in questa volta): ogni persona li vede nell'app.`
                 : `Pubblicati ${r.pubblicati} turni: ogni persona li vede nell'app. Restano ${r.restano} turni da pubblicare nelle altre settimane.`)
               await carica()
