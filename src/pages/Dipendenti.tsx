@@ -1215,7 +1215,7 @@ export default function Dipendenti() {
                   { k: 'conferme' as const, label: 'Da confermare' },
                   { k: 'riepilogo' as const, label: 'Riepilogo del mese' },
                   ...(puoOrganico ? [{ k: 'studio' as const, label: 'Per lo studio' }] : []),
-                  { k: 'regole' as const, label: 'Chi conferma e regole' },
+                  { k: 'regole' as const, label: 'Regole e avvisi' },
                 ]).map((t) => (
                   <button
                     key={t.k}
@@ -1230,6 +1230,13 @@ export default function Dipendenti() {
               <Suspense fallback={<div className="text-slate-400 py-12 text-center">Caricamento…</div>}>
                 {presenzeTab === 'giornata' ? <PresenzeNegozi companyId={COMPANY_ID} />
                   : presenzeTab === 'studio' ? (puoOrganico ? <PresenzeStudio companyId={COMPANY_ID} /> : <p className="text-slate-500 py-12 text-center">Il file per lo studio lo prepara chi gestisce l'organico.</p>)
+                  : presenzeTab === 'regole' ? (
+                    // Chi conferma, poi timbrature e avvisi del negozio (prima stavano sopra le presenze del giorno)
+                    <div className="space-y-6">
+                      <PresenzeConferme sezione="regole" />
+                      <PresenzeNegozi companyId={COMPANY_ID} parte="impostazioni" />
+                    </div>
+                  )
                   : <PresenzeConferme sezione={presenzeTab} />}
               </Suspense>
             </>

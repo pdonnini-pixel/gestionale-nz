@@ -293,7 +293,7 @@ export default function RevisionePagamenti() {
       </div>
 
       <p className="text-xs text-slate-500">
-        Modifica solo i fornitori sbagliati (la riga diventa gialla) e premi <b>Salva e applica</b>: le TUE correzioni vengono applicate subito ai fornitori, sotto la tua responsabilità. Ogni applicazione resta tracciata (chi ha proposto, chi ha applicato, quando) e salva il valore precedente.
+        Modifica solo i fornitori sbagliati (la riga diventa gialla) e premi <b>Salva e applica</b>: le TUE correzioni vengono applicate subito ai fornitori, sotto la tua responsabilità. Ogni applicazione resta tracciata (chi ha proposto, chi ha applicato, quando). Non c'è un pulsante per annullare: per tornare indietro si corregge di nuovo il fornitore.
       </p>
 
       {/* Griglia */}

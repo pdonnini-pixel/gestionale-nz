@@ -22,9 +22,9 @@ import { useConferma } from '../components/ui/Conferma'
 
 // Role-based permissions
 const ROLE_PERMISSIONS: Record<string, string[]> = {
-  super_advisor: ['company', 'users', 'costs', 'centri', 'sdi', 'report'],
-  ceo: ['company', 'users', 'costs', 'centri', 'sdi'],
-  cfo: ['company', 'costs', 'centri', 'sdi'],
+  super_advisor: ['company', 'users', 'costs', 'centri', 'report'],
+  ceo: ['company', 'users', 'costs', 'centri'],
+  cfo: ['company', 'costs', 'centri'],
   coo: ['company', 'costs', 'centri'],
   contabile: ['costs', 'centri', 'report'],
   operatore_cassa: [],
@@ -1928,256 +1928,8 @@ function CentriDiCostoSection({ showToast, companyId: COMPANY_ID }: SectionProps
   )
 }
 
-// ==========================================
-// SEZIONE SDI (Fatturazione Elettronica)
-// ==========================================
-function SdiSection({ showToast, companyId: COMPANY_ID }: SectionProps) {
-  // TODO: tighten type — Supabase row
-  const [config, setConfig] = useState<any>(null)
-  const [loading, setLoading] = useState(true)
-  const [saving, setSaving] = useState(false)
-  const [testing, setTesting] = useState(false)
-  const [testResult, setTestResult] = useState<{ success: boolean; data?: any; error?: string } | null>(null)
-
-  useEffect(() => { loadConfig() }, [])
-
-  const loadConfig = async () => {
-    try {
-      setLoading(true)
-      const { data, error } = await supabase
-        .from('sdi_config')
-        .select('*')
-        .eq('company_id', COMPANY_ID || '')
-        .single()
-      if (error && error.code !== 'PGRST116') throw error
-      setConfig(data)
-    } catch (err) {
-      showToast?.('Errore caricamento config SDI', 'error')
-    } finally {
-      setLoading(false)
-    }
-  }
-
-  const handleUpdateField = async (field: string, value: string | null) => {
-    if (!config) return
-    setSaving(true)
-    try {
-      // sdi_config è una tabella tipata in DB → cast strutturale per chiave dinamica.
-      const { error } = await supabase
-        .from('sdi_config')
-        .update({ [field]: value, updated_at: new Date().toISOString() } as never)
-        .eq('id', config.id)
-      if (error) throw error
-      setConfig({ ...config, [field]: value })
-      showToast?.('Configurazione aggiornata')
-    } catch (err: unknown) {
-      showToast?.('Errore: ' + (err instanceof Error ? err.message : ''), 'error')
-    } finally {
-      setSaving(false)
-    }
-  }
-
-  const handleTestConnection = async () => {
-    setTesting(true)
-    setTestResult(null)
-    try {
-      // Config del tenant attivo (fonte unica: getCurrentTenant), niente chiave duplicata.
-      const { supabaseUrl: baseUrl, supabaseAnonKey: anonKey } = getCurrentTenant()
-      const { data: { session } } = await supabase.auth.getSession()
-      if (!session) throw new Error('Non autenticato')
-      const res = await fetch(`${baseUrl}/functions/v1/sdi-status-check`, {
-        method: 'GET',
-        headers: {
-          'Authorization': `Bearer ${session.access_token}`,
-          'Content-Type': 'application/json',
-          'apikey': anonKey,
-        },
-      })
-      const json = await res.json()
-      if (!res.ok) throw new Error(json.error || 'Errore test')
-      setTestResult({ success: true, data: json.data })
-      showToast?.('Connessione SDI verificata')
-    } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : ''
-      setTestResult({ success: false, error: msg })
-      showToast?.('Test fallito: ' + msg, 'error')
-    } finally {
-      setTesting(false)
-    }
-  }
-
-  if (loading) {
-    return <div className="p-6 text-center text-slate-400"><Loader size={20} className="animate-spin mx-auto" /></div>
-  }
-
-  if (!config) {
-    return (
-      <div className="p-6 text-center text-slate-500">
-        <FileText size={32} className="mx-auto mb-2 text-slate-300" />
-        <p className="text-sm">Nessuna configurazione SDI trovata.</p>
-        <p className="text-xs text-slate-400 mt-1">Contatta l'amministratore per configurare l'accreditamento SDI.</p>
-      </div>
-    )
-  }
-
-  const STATUS_COLORS: Record<string, string> = {
-    COMPLETED: 'bg-green-100 text-green-700',
-    ACTIVE: 'bg-green-100 text-green-700',
-    TESTING: 'bg-amber-100 text-amber-700',
-    PENDING: 'bg-slate-100 text-slate-600',
-    SUSPENDED: 'bg-red-100 text-red-700',
-  }
-
-  return (
-    <div className="p-5 space-y-6">
-      {/* Stato accreditamento */}
-      <div className="flex items-start justify-between">
-        <div>
-          <h3 className="text-sm font-semibold text-slate-800">Stato Accreditamento</h3>
-          <div className="flex items-center gap-2 mt-1">
-            <span className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-medium ${STATUS_COLORS[config.accreditation_status] || STATUS_COLORS.PENDING}`}>
-              <ShieldCheck size={12} />
-              {config.accreditation_status === 'COMPLETED' ? 'Accreditato' :
-               config.accreditation_status === 'ACTIVE' ? 'Attivo' :
-               config.accreditation_status === 'TESTING' ? 'In test' :
-               config.accreditation_status === 'SUSPENDED' ? 'Sospeso' : 'In attesa'}
-            </span>
-            <span className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-medium ${
-              config.environment === 'PRODUCTION' ? 'bg-green-100 text-green-700' : 'bg-amber-100 text-amber-700'
-            }`}>
-              {config.environment === 'PRODUCTION' ? 'Produzione' : 'Test'}
-            </span>
-          </div>
-        </div>
-        <button
-          onClick={handleTestConnection}
-          disabled={testing}
-          className="flex items-center gap-2 px-3 py-2 text-sm bg-blue-50 text-blue-600 rounded-lg hover:bg-blue-100 transition disabled:opacity-50"
-        >
-          {testing ? <Loader size={14} className="animate-spin" /> : <Zap size={14} />}
-          Test connessione
-        </button>
-      </div>
-
-      {/* Risultato test */}
-      {testResult && (
-        <div className={`p-3 rounded-lg text-sm ${testResult.success ? 'bg-green-50 text-green-700 border border-green-200' : 'bg-red-50 text-red-700 border border-red-200'}`}>
-          {testResult.success ? (
-            <div className="flex items-center gap-2">
-              <Check size={14} />
-              <span>Connessione SDI funzionante — {testResult.data?.config?.environment || 'TEST'}</span>
-            </div>
-          ) : (
-            <div className="flex items-center gap-2">
-              <AlertCircle size={14} />
-              <span>{testResult.error}</span>
-            </div>
-          )}
-        </div>
-      )}
-
-      {/* Configurazione */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        <div>
-          <label className="block text-xs font-medium text-slate-500 mb-1">Codice Fiscale Trasmittente</label>
-          <div className="px-3 py-2 bg-slate-50 rounded-lg text-sm font-mono text-slate-800 border border-slate-200">
-            {config.codice_fiscale_trasmittente || '—'}
-          </div>
-        </div>
-        <div>
-          <label className="block text-xs font-medium text-slate-500 mb-1">Canale di trasmissione</label>
-          <div className="px-3 py-2 bg-slate-50 rounded-lg text-sm text-slate-800 border border-slate-200">
-            {config.channel_type || 'WEBSERVICE'}
-          </div>
-        </div>
-        <div>
-          <label className="block text-xs font-medium text-slate-500 mb-1">Codice SDI (7 caratteri)</label>
-          <input
-            type="text"
-            maxLength={7}
-            value={config.codice_sdi || ''}
-            onChange={e => setConfig({ ...config, codice_sdi: e.target.value })}
-            onBlur={e => e.target.value !== (config.codice_sdi || '') && handleUpdateField('codice_sdi', e.target.value || null)}
-            className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg font-mono"
-            placeholder="0000000"
-          />
-        </div>
-        <div>
-          <label className="block text-xs font-medium text-slate-500 mb-1">PEC ricezione</label>
-          <input
-            type="email"
-            value={config.pec_ricezione || ''}
-            onChange={e => setConfig({ ...config, pec_ricezione: e.target.value })}
-            onBlur={e => handleUpdateField('pec_ricezione', e.target.value || null)}
-            className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg"
-            placeholder="fatturazione@pec.azienda.it"
-          />
-        </div>
-        <div>
-          <label className="block text-xs font-medium text-slate-500 mb-1">Progressivo invio</label>
-          <div className="px-3 py-2 bg-slate-50 rounded-lg text-sm font-mono text-slate-800 border border-slate-200">
-            {config.progressivo_invio ?? 0}
-          </div>
-        </div>
-        <div>
-          <label className="block text-xs font-medium text-slate-500 mb-1">Endpoint SDI</label>
-          <div className="px-3 py-2 bg-slate-50 rounded-lg text-xs font-mono text-slate-600 border border-slate-200 truncate" title={config.endpoint_url}>
-            {config.endpoint_url || '—'}
-          </div>
-        </div>
-      </div>
-
-      {/* Ambiente (sola lettura). Il cambio ambiente è stato rimosso: le fatture
-          passano da A-Cube, non dal canale SDI diretto, quindi un toggle
-          TEST→PRODUZIONE con un click qui non deve poter cambiare nulla. */}
-      <div className="border-t border-slate-100 pt-4">
-        <div className="flex items-center justify-between">
-          <div>
-            <h4 className="text-sm font-medium text-slate-700">Ambiente</h4>
-            <p className="text-xs text-slate-400 mt-0.5">
-              Le fatture attive vengono emesse tramite A-Cube. Questo canale SDI diretto
-              non è operativo: l'ambiente qui è solo informativo.
-            </p>
-          </div>
-          <span className={`inline-flex items-center px-3 py-1.5 rounded-full text-xs font-semibold ${
-            config.environment === 'PRODUCTION' ? 'bg-green-100 text-green-700' : 'bg-amber-100 text-amber-700'
-          }`}>
-            {config.environment === 'PRODUCTION' ? 'Produzione' : 'Test'}
-          </span>
-        </div>
-      </div>
-
-      {/* Certificati */}
-      <div className="border-t border-slate-100 pt-4">
-        <h4 className="text-sm font-medium text-slate-700 mb-2">Certificati SSL</h4>
-        <div className="grid grid-cols-2 gap-3">
-          {[
-            { label: 'Client Certificate', name: config.ssl_cert_secret_name },
-            { label: 'Client Key', name: config.ssl_key_secret_name },
-          ].map(cert => (
-            <div key={cert.label} className="flex items-center gap-2 px-3 py-2 bg-slate-50 rounded-lg border border-slate-200">
-              <ShieldCheck size={14} className={cert.name ? 'text-green-500' : 'text-slate-300'} />
-              <div>
-                <div className="text-xs font-medium text-slate-700">{cert.label}</div>
-                <div className="text-xs text-slate-400">{cert.name ? `Vault: ${cert.name}` : 'Non configurato'}</div>
-              </div>
-            </div>
-          ))}
-        </div>
-        <p className="text-xs text-slate-400 mt-2">
-          I certificati sono conservati in modo sicuro nel Vault di Supabase e non sono mai esposti al frontend.
-        </p>
-      </div>
-
-      {/* Info */}
-      <div className="bg-blue-50 border border-blue-100 rounded-lg p-3 text-xs text-blue-700">
-        <strong>Intermediario:</strong> EPPI S.R.L. (CF {config.codice_fiscale_trasmittente}) —
-        Endpoint ricezione e notifiche registrati su Agenzia delle Entrate.
-        In ambiente test le fatture vengono validate ma non trasmesse ai destinatari.
-      </div>
-    </div>
-  )
-}
+// La sezione «Fatturazione SDI» (canale diretto con lo SDI) è stata tolta il 03/12/2026:
+// le fatture passano tutte da A-Cube (Patrizio: «leviamo, agiamo tramite A-Cube»).
 
 // ==========================================
 // PAGINA PRINCIPALE
@@ -2344,154 +2096,163 @@ function ReportSection({ showToast, companyId: COMPANY_ID }: SectionProps) {
         dà l'obiettivo del giorno; la mail mostra lo scostamento +/- di ogni negozio, del giorno e del mese. L'ora è quella italiana, anche con l'ora legale.
       </p>
 
-      <label className="flex items-center gap-3 cursor-pointer">
-        <input type="checkbox" checked={form.enabled} onChange={(e) => set({ enabled: e.target.checked })} className="w-5 h-5" />
-        <span className="text-sm font-semibold text-slate-900">Invia il report ogni sera</span>
-      </label>
-
-      <div className="border border-slate-200 rounded-xl p-4 space-y-3">
-        <div className="text-xs font-semibold text-slate-600">Quando parte</div>
-        <label className="flex items-start gap-3 cursor-pointer">
-          <input type="radio" name="report-send-mode" checked={form.sendMode === 'on_complete'} onChange={() => set({ sendMode: 'on_complete' })} className="mt-1" />
-          <span className="text-sm text-slate-800">
-            <span className="font-medium">Appena tutti i punti vendita hanno confermato la chiusura</span>
-            <span className="block text-xs text-slate-500">Mail e WhatsApp partono da soli al momento dell'ultima conferma, che siano le 20:10 o le 23:05. Se all'ora limite manca ancora qualcuno, il report parte lo stesso con i negozi mancanti in evidenza.</span>
-          </span>
-        </label>
-        <label className="flex items-start gap-3 cursor-pointer">
-          <input type="radio" name="report-send-mode" checked={form.sendMode === 'fixed'} onChange={() => set({ sendMode: 'fixed' })} className="mt-1" />
-          <span className="text-sm text-slate-800">
-            <span className="font-medium">A un'ora fissa</span>
-            <span className="block text-xs text-slate-500">Il report fotografa la giornata a quell'ora: chi conferma dopo resta fuori (arriva con l'integrazione, se attiva).</span>
-          </span>
-        </label>
-        <div className="sm:w-1/2">
-          <label className="block text-xs font-medium text-slate-600 mb-1">{form.sendMode === 'on_complete' ? 'Ora limite (Italia)' : 'Ora di invio (Italia)'}</label>
-          <input type="time" value={form.sendTime} onChange={(e) => set({ sendTime: e.target.value })} className={inp} />
-        </div>
+      {/* 1. Invio */}
+      <section className="border border-slate-200 rounded-xl p-4 space-y-4">
+        <h4 className="flex items-center gap-2 text-sm font-semibold text-slate-900"><span className="inline-flex items-center justify-center w-5 h-5 rounded-full bg-blue-600 text-white text-[11px]">1</span>Invio</h4>
         <label className="flex items-center gap-3 cursor-pointer">
-          <input type="checkbox" checked={form.followupEnabled} onChange={(e) => set({ followupEnabled: e.target.checked })} className="w-4 h-4" />
-          <span className="text-sm text-slate-700">Se una chiusura viene confermata dopo l'invio, manda un'integrazione (mail e WhatsApp) con quel negozio e i totali aggiornati</span>
+          <input type="checkbox" checked={form.enabled} onChange={(e) => set({ enabled: e.target.checked })} className="w-5 h-5" />
+          <span className="text-sm font-semibold text-slate-900">Invia il report ogni sera</span>
         </label>
-      </div>
-
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-        <div>
-          <label className="flex items-center gap-2 text-xs font-medium text-slate-600 mb-1 cursor-pointer">
-            <input type="checkbox" checked={form.reminderEnabled} onChange={(e) => set({ reminderEnabled: e.target.checked })} />
-            Sollecito in-app ai negozi che non hanno ancora chiuso, alle
+        <div className="border border-slate-200 rounded-xl p-4 space-y-3">
+          <div className="text-xs font-semibold text-slate-600">Quando parte</div>
+          <label className="flex items-start gap-3 cursor-pointer">
+            <input type="radio" name="report-send-mode" checked={form.sendMode === 'on_complete'} onChange={() => set({ sendMode: 'on_complete' })} className="mt-1" />
+            <span className="text-sm text-slate-800">
+              <span className="font-medium">Appena tutti i punti vendita hanno confermato la chiusura</span>
+              <span className="block text-xs text-slate-500">Mail e WhatsApp partono da soli al momento dell'ultima conferma, che siano le 20:10 o le 23:05. Se all'ora limite manca ancora qualcuno, il report parte lo stesso con i negozi mancanti in evidenza.</span>
+            </span>
           </label>
-          <input type="time" value={form.reminderTime} disabled={!form.reminderEnabled} onChange={(e) => set({ reminderTime: e.target.value })} className={`${inp} disabled:bg-slate-100`} />
-        </div>
-      </div>
-
-      <div>
-        <label className="block text-xs font-medium text-slate-600 mb-1">Destinatari (uno per riga o separati da virgola)</label>
-        <textarea value={form.recipients} onChange={(e) => set({ recipients: e.target.value })} rows={3} placeholder="nome@azienda.it" className={inp} />
-        <div className="text-xs mt-1 text-slate-500">
-          {recipientsList.length} indirizz{recipientsList.length === 1 ? 'o' : 'i'} valid{recipientsList.length === 1 ? 'o' : 'i'}
-          {invalidRecipients.length > 0 && <span className="text-red-600"> · non validi: {invalidRecipients.join(', ')}</span>}
-        </div>
-      </div>
-
-      {avvisoCol && (
-        <div className="border border-slate-200 rounded-xl p-4 space-y-2">
-          <label className="block text-sm font-semibold text-slate-900">Consuntivo del mese chiuso: avviso delle chiusure in bozza</label>
-          <p className="text-xs text-slate-600">
-            Dal primo del mese alle 9 il gestionale scrive da solo il consuntivo del mese appena chiuso nell'Inserimento rapido
-            (chiusure di cassa, corrispettivi + fatture, meno IVA 22 %). Un negozio con chiusure ancora in bozza aspetta: questi
-            indirizzi ricevono l'elenco delle bozze, ogni mattina alle 9 finché non sono confermate. Vuoto = nessuna mail.
-          </p>
-          <textarea value={avvisoRecipients} onChange={(e) => { setAvvisoRecipients(e.target.value); setDirty(true) }} rows={2} placeholder="amministrazione@azienda.it" className={inp} />
-          <div className="text-xs text-slate-500">
-            {avvisoList.length} indirizz{avvisoList.length === 1 ? 'o' : 'i'} valid{avvisoList.length === 1 ? 'o' : 'i'}
-            {invalidAvviso.length > 0 && <span className="text-red-600"> · non validi: {invalidAvviso.join(', ')}</span>}
+          <label className="flex items-start gap-3 cursor-pointer">
+            <input type="radio" name="report-send-mode" checked={form.sendMode === 'fixed'} onChange={() => set({ sendMode: 'fixed' })} className="mt-1" />
+            <span className="text-sm text-slate-800">
+              <span className="font-medium">A un'ora fissa</span>
+              <span className="block text-xs text-slate-500">Il report fotografa la giornata a quell'ora: chi conferma dopo resta fuori (arriva con l'integrazione, se attiva).</span>
+            </span>
+          </label>
+          <div className="sm:w-1/2">
+            <label className="block text-xs font-medium text-slate-600 mb-1">{form.sendMode === 'on_complete' ? 'Ora limite (Italia)' : 'Ora di invio (Italia)'}</label>
+            <input type="time" value={form.sendTime} onChange={(e) => set({ sendTime: e.target.value })} className={inp} />
           </div>
+          <label className="flex items-center gap-3 cursor-pointer">
+            <input type="checkbox" checked={form.followupEnabled} onChange={(e) => set({ followupEnabled: e.target.checked })} className="w-4 h-4" />
+            <span className="text-sm text-slate-700">Se una chiusura viene confermata dopo l'invio, manda un'integrazione (mail e WhatsApp) con quel negozio e i totali aggiornati</span>
+          </label>
         </div>
-      )}
-
-      <div className="border border-slate-200 rounded-xl p-4 space-y-2">
-        <label className="block text-sm font-semibold text-slate-900">Richieste di riapertura dai negozi</label>
-        <p className="text-xs text-slate-600">
-          Quando un punto vendita chiede di riaprire una chiusura già confermata, la richiesta arriva negli avvisi del gestionale e a questi indirizzi,
-          con negozio, giorno, motivo e il link alla giornata. Se lasci vuoto si usano i destinatari del report qui sopra.
-        </p>
-        <textarea value={form.reopenRecipients} onChange={(e) => set({ reopenRecipients: e.target.value })} rows={2} placeholder="amministrazione@azienda.it" className={inp} />
-        <div className="text-xs text-slate-500">
-          {reopenList.length === 0
-            ? `Nessun indirizzo: la mail va ai ${recipientsList.length} destinatari del report`
-            : `${reopenList.length} indirizz${reopenList.length === 1 ? 'o' : 'i'} valid${reopenList.length === 1 ? 'o' : 'i'}`}
-          {invalidReopen.length > 0 && <span className="text-red-600"> · non validi: {invalidReopen.join(', ')}</span>}
-        </div>
-      </div>
-
-      <div className="sm:w-1/2">
-        <label className="block text-xs font-medium text-slate-600 mb-1">IVA per il confronto con il budget (%)</label>
-        <input type="text" value={`${BUDGET_VAT_RATE} % (fissa)`} readOnly disabled className={`${inp} bg-slate-50 text-slate-600`} />
-        <div className="text-xs mt-1 text-slate-500">Fissa al {BUDGET_VAT_RATE} % per tutte le aziende. Il budget dell'Inserimento rapido è netto IVA, le chiusure di cassa sono lorde: il budget del mese si confronta con gli incassi aggiungendo il {BUDGET_VAT_RATE} %.</div>
-      </div>
-
-      <div className="border border-emerald-200 bg-emerald-50/50 rounded-xl p-4 space-y-3">
         <label className="flex items-center gap-3 cursor-pointer">
-          <input type="checkbox" checked={form.waEnabled} onChange={(e) => set({ waEnabled: e.target.checked })} className="w-5 h-5" />
-          <span className="text-sm font-semibold text-slate-900">Invia anche su WhatsApp (versione breve)</span>
+          <input type="checkbox" checked={form.sendOnEmpty} onChange={(e) => set({ sendOnEmpty: e.target.checked })} className="w-4 h-4" />
+          <span className="text-sm text-slate-700">Invia anche nei giorni senza nessuna chiusura registrata (con i negozi mancanti in evidenza)</span>
         </label>
-        <p className="text-xs text-slate-600">
-          Insieme alla mail, un messaggio di poche righe: una voce per negozio con incasso e scostamento dall'obiettivo,
-          totale del giorno e del mese, negozi mancanti e anomalie. Parte dal numero WhatsApp aziendale (Twilio) con un modello approvato da Meta.
-        </p>
+        <p className="text-xs text-slate-500">Il confronto con l'obiettivo usa l'IVA fissa al {BUDGET_VAT_RATE} %: il budget dell'Inserimento rapido è netto IVA, le chiusure di cassa sono lorde.</p>
+      </section>
+
+      {/* 2. Chi lo riceve */}
+      <section className="border border-slate-200 rounded-xl p-4 space-y-4">
+        <h4 className="flex items-center gap-2 text-sm font-semibold text-slate-900"><span className="inline-flex items-center justify-center w-5 h-5 rounded-full bg-blue-600 text-white text-[11px]">2</span>Chi lo riceve</h4>
         <div>
-          <label className="block text-xs font-medium text-slate-600 mb-1">Numeri WhatsApp (uno per riga, formato +39…)</label>
-          <textarea value={form.waRecipients} onChange={(e) => set({ waRecipients: e.target.value })} rows={3} placeholder="+39 333 1234567" className={inp} />
+          <label className="block text-xs font-medium text-slate-600 mb-1">Destinatari (uno per riga o separati da virgola)</label>
+          <textarea value={form.recipients} onChange={(e) => set({ recipients: e.target.value })} rows={3} placeholder="nome@azienda.it" className={inp} />
           <div className="text-xs mt-1 text-slate-500">
-            {phonesList.length} numer{phonesList.length === 1 ? 'o' : 'i'} valid{phonesList.length === 1 ? 'o' : 'i'}
-            {invalidPhones.length > 0 && <span className="text-red-600"> · non validi: {invalidPhones.join(', ')}</span>}
+            {recipientsList.length} indirizz{recipientsList.length === 1 ? 'o' : 'i'} valid{recipientsList.length === 1 ? 'o' : 'i'}
+            {invalidRecipients.length > 0 && <span className="text-red-600"> · non validi: {invalidRecipients.join(', ')}</span>}
           </div>
         </div>
-        <button onClick={() => void sendTestWa()} disabled={testingWa || dirty || phonesList.length === 0}
-          title={dirty ? 'Salva prima le modifiche' : 'Manda il messaggio di oggi ai numeri configurati'}
-          className="inline-flex items-center gap-2 px-4 py-2 rounded-lg border border-emerald-300 text-emerald-800 text-sm font-medium disabled:opacity-50">
-          {testingWa ? <Loader size={14} className="animate-spin" /> : <Send size={14} />}Prova WhatsApp
-        </button>
-      </div>
+        <div className="flex flex-wrap gap-2">
+          <button onClick={() => void sendTest()} disabled={testing || dirty}
+            title={dirty ? 'Salva prima le modifiche' : 'Manda la mail di oggi solo al tuo indirizzo'}
+            className="inline-flex items-center gap-2 px-4 py-2 rounded-lg border border-slate-300 text-slate-700 text-sm font-medium disabled:opacity-50">
+            {testing ? <Loader size={14} className="animate-spin" /> : <Send size={14} />}Invia una prova a me
+          </button>
+        </div>
+        <div className="border border-emerald-200 bg-emerald-50/50 rounded-xl p-4 space-y-3">
+          <label className="flex items-center gap-3 cursor-pointer">
+            <input type="checkbox" checked={form.waEnabled} onChange={(e) => set({ waEnabled: e.target.checked })} className="w-5 h-5" />
+            <span className="text-sm font-semibold text-slate-900">Invia anche su WhatsApp (versione breve)</span>
+          </label>
+          <p className="text-xs text-slate-600">
+            Insieme alla mail, un messaggio di poche righe: una voce per negozio con incasso e scostamento dall'obiettivo,
+            totale del giorno e del mese, negozi mancanti e anomalie. Parte dal numero WhatsApp aziendale (Twilio) con un modello approvato da Meta.
+          </p>
+          <div>
+            <label className="block text-xs font-medium text-slate-600 mb-1">Numeri WhatsApp (uno per riga, formato +39…)</label>
+            <textarea value={form.waRecipients} onChange={(e) => set({ waRecipients: e.target.value })} rows={3} placeholder="+39 333 1234567" className={inp} />
+            <div className="text-xs mt-1 text-slate-500">
+              {phonesList.length} numer{phonesList.length === 1 ? 'o' : 'i'} valid{phonesList.length === 1 ? 'o' : 'i'}
+              {invalidPhones.length > 0 && <span className="text-red-600"> · non validi: {invalidPhones.join(', ')}</span>}
+            </div>
+          </div>
+          <button onClick={() => void sendTestWa()} disabled={testingWa || dirty || phonesList.length === 0}
+            title={dirty ? 'Salva prima le modifiche' : 'Manda il messaggio di oggi ai numeri configurati'}
+            className="inline-flex items-center gap-2 px-4 py-2 rounded-lg border border-emerald-300 text-emerald-800 text-sm font-medium disabled:opacity-50">
+            {testingWa ? <Loader size={14} className="animate-spin" /> : <Send size={14} />}Prova WhatsApp
+          </button>
+        </div>
+      </section>
 
-      <label className="flex items-center gap-3 cursor-pointer">
-        <input type="checkbox" checked={form.sendOnEmpty} onChange={(e) => set({ sendOnEmpty: e.target.checked })} className="w-4 h-4" />
-        <span className="text-sm text-slate-700">Invia anche nei giorni senza nessuna chiusura registrata (con i negozi mancanti in evidenza)</span>
-      </label>
+      {/* 3. Avvisi ai negozi e all'ufficio */}
+      <section className="border border-slate-200 rounded-xl p-4 space-y-4">
+        <h4 className="flex items-center gap-2 text-sm font-semibold text-slate-900"><span className="inline-flex items-center justify-center w-5 h-5 rounded-full bg-blue-600 text-white text-[11px]">3</span>Avvisi ai negozi e all'ufficio</h4>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div>
+            <label className="flex items-center gap-2 text-xs font-medium text-slate-600 mb-1 cursor-pointer">
+              <input type="checkbox" checked={form.reminderEnabled} onChange={(e) => set({ reminderEnabled: e.target.checked })} />
+              Sollecito in-app ai negozi che non hanno ancora chiuso, alle
+            </label>
+            <input type="time" value={form.reminderTime} disabled={!form.reminderEnabled} onChange={(e) => set({ reminderTime: e.target.value })} className={`${inp} disabled:bg-slate-100`} />
+          </div>
+        </div>
+        {avvisoCol && (
+          <div className="border border-slate-200 rounded-xl p-4 space-y-2">
+            <label className="block text-sm font-semibold text-slate-900">Consuntivo del mese chiuso: avviso delle chiusure in bozza</label>
+            <p className="text-xs text-slate-600">
+              Dal primo del mese alle 9 il gestionale scrive da solo il consuntivo del mese appena chiuso nell'Inserimento rapido
+              (chiusure di cassa, corrispettivi + fatture, meno IVA 22 %). Un negozio con chiusure ancora in bozza aspetta: questi
+              indirizzi ricevono l'elenco delle bozze, ogni mattina alle 9 finché non sono confermate. Vuoto = nessuna mail.
+            </p>
+            <textarea value={avvisoRecipients} onChange={(e) => { setAvvisoRecipients(e.target.value); setDirty(true) }} rows={2} placeholder="amministrazione@azienda.it" className={inp} />
+            <div className="text-xs text-slate-500">
+              {avvisoList.length} indirizz{avvisoList.length === 1 ? 'o' : 'i'} valid{avvisoList.length === 1 ? 'o' : 'i'}
+              {invalidAvviso.length > 0 && <span className="text-red-600"> · non validi: {invalidAvviso.join(', ')}</span>}
+            </div>
+          </div>
+        )}
+        <div className="border border-slate-200 rounded-xl p-4 space-y-2">
+          <label className="block text-sm font-semibold text-slate-900">Richieste di riapertura dai negozi</label>
+          <p className="text-xs text-slate-600">
+            Quando un punto vendita chiede di riaprire una chiusura già confermata, la richiesta arriva negli avvisi del gestionale e a questi indirizzi,
+            con negozio, giorno, motivo e il link alla giornata. Se lasci vuoto si usano i destinatari del report qui sopra.
+          </p>
+          <textarea value={form.reopenRecipients} onChange={(e) => set({ reopenRecipients: e.target.value })} rows={2} placeholder="amministrazione@azienda.it" className={inp} />
+          <div className="text-xs text-slate-500">
+            {reopenList.length === 0
+              ? `Nessun indirizzo: la mail va ai ${recipientsList.length} destinatari del report`
+              : `${reopenList.length} indirizz${reopenList.length === 1 ? 'o' : 'i'} valid${reopenList.length === 1 ? 'o' : 'i'}`}
+            {invalidReopen.length > 0 && <span className="text-red-600"> · non validi: {invalidReopen.join(', ')}</span>}
+          </div>
+        </div>
+      </section>
 
-      <div className="flex flex-wrap items-center gap-2">
+      {/* 4. Ultimi invii */}
+      <section className="border border-slate-200 rounded-xl p-4 space-y-4">
+        <h4 className="flex items-center gap-2 text-sm font-semibold text-slate-900"><span className="inline-flex items-center justify-center w-5 h-5 rounded-full bg-blue-600 text-white text-[11px]">4</span>Ultimi invii</h4>
+        <div>
+          {logs.length === 0 ? <p className="text-xs text-slate-400">Nessun invio ancora registrato.</p> : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-xs">
+                <thead className="text-slate-500"><tr><th className="text-left py-1 pr-3">Giorno</th><th className="text-left py-1 pr-3">Tipo</th><th className="text-left py-1 pr-3">Esito</th><th className="text-left py-1 pr-3">Destinatari</th><th className="text-left py-1">Dettaglio</th></tr></thead>
+                <tbody>
+                  {logs.map((l) => (
+                    <tr key={l.id} className="border-t border-slate-100">
+                      <td className="py-1 pr-3 whitespace-nowrap">{l.report_date.split('-').reverse().join('/')}{l.sent_at ? ` ${new Date(l.sent_at).toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' })}` : ''}</td>
+                      <td className="py-1 pr-3">{REPORT_KIND_LABELS[l.kind] ?? l.kind}</td>
+                      <td className={`py-1 pr-3 font-medium ${l.status === 'sent' ? 'text-emerald-700' : l.status === 'failed' ? 'text-red-700' : 'text-slate-500'}`}>{REPORT_STATUS_LABELS[l.status] ?? l.status}{l.whatsapp_status ? ` · WhatsApp ${WA_STATUS_LABELS[l.whatsapp_status] ?? l.whatsapp_status}` : ''}</td>
+                      <td className="py-1 pr-3">{(l.recipients ?? []).join(', ')}</td>
+                      <td className="py-1 text-slate-500">{l.error ?? l.whatsapp_error ?? l.subject ?? ''}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      </section>
+
+      {/* Un solo «Salva» in fondo, sempre visibile mentre si scorre (Patrizio, 03/12/2026) */}
+      <div className="sticky bottom-0 -mx-6 px-6 py-3 bg-white/95 border-t border-slate-200 flex items-center gap-3">
         <button onClick={() => void save()} disabled={saving || !dirty}
           className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-blue-600 text-white text-sm font-medium disabled:opacity-50">
           {saving ? <Loader size={14} className="animate-spin" /> : <Save size={14} />}Salva
         </button>
-        <button onClick={() => void sendTest()} disabled={testing || dirty}
-          title={dirty ? 'Salva prima le modifiche' : 'Manda la mail di oggi solo al tuo indirizzo'}
-          className="inline-flex items-center gap-2 px-4 py-2 rounded-lg border border-slate-300 text-slate-700 text-sm font-medium disabled:opacity-50">
-          {testing ? <Loader size={14} className="animate-spin" /> : <Send size={14} />}Invia una prova a me
-        </button>
-      </div>
-
-      <div>
-        <div className="text-xs font-semibold text-slate-600 mb-2">Ultimi invii</div>
-        {logs.length === 0 ? <p className="text-xs text-slate-400">Nessun invio ancora registrato.</p> : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-xs">
-              <thead className="text-slate-500"><tr><th className="text-left py-1 pr-3">Giorno</th><th className="text-left py-1 pr-3">Tipo</th><th className="text-left py-1 pr-3">Esito</th><th className="text-left py-1 pr-3">Destinatari</th><th className="text-left py-1">Dettaglio</th></tr></thead>
-              <tbody>
-                {logs.map((l) => (
-                  <tr key={l.id} className="border-t border-slate-100">
-                    <td className="py-1 pr-3 whitespace-nowrap">{l.report_date.split('-').reverse().join('/')}{l.sent_at ? ` ${new Date(l.sent_at).toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' })}` : ''}</td>
-                    <td className="py-1 pr-3">{REPORT_KIND_LABELS[l.kind] ?? l.kind}</td>
-                    <td className={`py-1 pr-3 font-medium ${l.status === 'sent' ? 'text-emerald-700' : l.status === 'failed' ? 'text-red-700' : 'text-slate-500'}`}>{REPORT_STATUS_LABELS[l.status] ?? l.status}{l.whatsapp_status ? ` · WhatsApp ${WA_STATUS_LABELS[l.whatsapp_status] ?? l.whatsapp_status}` : ''}</td>
-                    <td className="py-1 pr-3">{(l.recipients ?? []).join(', ')}</td>
-                    <td className="py-1 text-slate-500">{l.error ?? l.whatsapp_error ?? l.subject ?? ''}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
+        <span className="text-xs text-slate-500">{dirty ? 'Ci sono modifiche da salvare' : 'Nessuna modifica da salvare'}</span>
       </div>
     </div>
   )
@@ -2517,7 +2278,6 @@ export default function Impostazioni() {
     { id: 'users', icon: Users, title: 'Utenti', subtitle: 'Gestione utenti, ruoli e accessi', component: UserSection },
     { id: 'costs', icon: Tag, title: 'Voci del conto economico', subtitle: 'Il piano dei conti: serve a budget, conto economico e bilancio. Come si paga un tipo di spesa si decide nelle categorie di spesa dei fornitori (Scadenzario).', component: CostSection },
     { id: 'centri', icon: Shield, title: 'Centri di costo', subtitle: 'Punti vendita, sede, magazzino — entità di allocazione', component: CentriDiCostoSection },
-    { id: 'sdi', icon: FileText, title: 'Fatturazione SDI', subtitle: 'Accreditamento, certificati e configurazione Sistema di Interscambio', component: SdiSection },
     { id: 'report', icon: Mail, title: 'Report incassi serale', subtitle: 'Mail automatica ogni sera con le chiusure di cassa di tutti i punti vendita', component: ReportSection },
   ]
 
@@ -2555,7 +2315,7 @@ export default function Impostazioni() {
           const Component = section.component
           const hasAccess = allowedSections.includes(section.id)
           return (
-            <div key={section.id} className={`bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden ${!hasAccess ? 'opacity-50' : ''}`}>
+            <div key={section.id} className={`bg-white rounded-xl border border-slate-200 shadow-sm overflow-clip ${!hasAccess ? 'opacity-50' : ''}`}>
               <div className="p-5 flex items-center justify-between cursor-pointer hover:bg-slate-50/50 transition"
                 onClick={() => hasAccess && setOpenSection(isOpen ? null : section.id)}>
                 <div className="flex items-center gap-3">

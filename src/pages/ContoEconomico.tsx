@@ -1862,37 +1862,8 @@ export default function ContoEconomico() {
             className={`px-3 py-2 rounded-lg text-sm font-medium transition flex items-center gap-1 ${
               showYoY ? 'bg-amber-100 text-amber-700 border border-amber-300' : 'bg-slate-100 text-slate-700 border border-slate-300'
             }`}>
-            <BarChart3 size={14} /> Confronto YoY
+            <BarChart3 size={14} /> Confronto anno precedente
           </button>
-          {/* Trend / Simulation Mode / Import PDF: feature non ancora
-              funzionanti, disabilitate visivamente con badge 'Coming soon'
-              finche' non vengono implementate. */}
-          <button
-            disabled
-            title="Funzione in arrivo — grafici multi-anno di ricavi e costi"
-            className="px-3 py-2 rounded-lg text-sm font-medium bg-slate-50 text-slate-400 border border-slate-200 flex items-center gap-1 cursor-not-allowed opacity-60">
-            <LineChartIcon size={14} /> Trend
-            <span className="ml-1 text-[10px] font-semibold text-slate-400 bg-slate-100 px-1.5 py-0.5 rounded-full">Coming soon</span>
-          </button>
-          <button
-            disabled
-            title="Funzione in arrivo — simulazione what-if su ricavi/costi"
-            className="px-3 py-2 rounded-lg text-sm font-medium bg-slate-50 text-slate-400 border border-slate-200 flex items-center gap-1 cursor-not-allowed opacity-60">
-            Simulation Mode
-            <span className="ml-1 text-[10px] font-semibold text-slate-400 bg-slate-100 px-1.5 py-0.5 rounded-full">Coming soon</span>
-          </button>
-          <span
-            title="Funzione in arrivo — import bilancio da PDF/Excel"
-            className="px-3 py-2 rounded-lg text-sm font-medium bg-slate-50 text-slate-400 border border-slate-200 flex items-center gap-1 cursor-not-allowed opacity-60">
-            <FileUp size={14} /> Import PDF
-            <span className="ml-1 text-[10px] font-semibold text-slate-400 bg-slate-100 px-1.5 py-0.5 rounded-full">Coming soon</span>
-          </span>
-          {Object.keys(dirtyFields).some(k => dirtyFields[k]) && (
-            <button onClick={handleSaveManualChanges} disabled={saving}
-              className="px-3 py-2 rounded-lg text-sm font-medium bg-amber-100 text-amber-700 border border-amber-300 flex items-center gap-1 hover:bg-amber-200 disabled:opacity-50">
-              <Save size={14} /> {saving ? 'Salvataggio...' : 'Salva Modifiche'}
-            </button>
-          )}
         </div>
       </div>
 

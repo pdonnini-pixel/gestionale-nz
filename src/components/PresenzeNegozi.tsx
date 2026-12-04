@@ -70,7 +70,10 @@ const ETICHETTA_VERIFICA: Record<string, string> = {
   da_confermare: 'da confermare',
 }
 
-export default function PresenzeNegozi({ companyId }: { companyId: string }) {
+/** `parte`: «giornata» mostra le presenze del giorno e l'app del dipendente; «impostazioni»
+ *  mostra solo timbrature, tolleranza e avvisi del negozio, nella scheda «Regole e avvisi»
+ *  (Patrizio, 03/12/2026: chi apre la pagina vede subito chi è arrivato). */
+export default function PresenzeNegozi({ companyId, parte = 'giornata' }: { companyId: string; parte?: 'giornata' | 'impostazioni' }) {
   // conferme dentro il gestionale, non del browser (Patrizio, 26/11/2026)
   const { conferma: chiediConferma, chiedi } = useConferma()
   const { toast } = useToast()
@@ -231,13 +234,16 @@ export default function PresenzeNegozi({ companyId }: { companyId: string }) {
         <select value={outletId} onChange={(e) => setOutletId(e.target.value)} className="border border-slate-300 rounded-lg px-3 py-2 text-sm">
           {outlets.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
         </select>
+        {parte === 'giornata' && (<>
         <input type="date" value={giorno} onChange={(e) => setGiorno(e.target.value)} className="border border-slate-300 rounded-lg px-3 py-2 text-sm" />
         <button onClick={() => void carica()} className="flex items-center gap-1.5 text-sm text-slate-600 hover:text-slate-900">
           <RefreshCw size={14} className={carico ? 'animate-spin' : ''} />Aggiorna
         </button>
+        </>)}
       </div>
 
       {/* Impostazioni del negozio */}
+      {parte === 'impostazioni' && (
       <section className="bg-white border border-slate-200 rounded-xl p-4 space-y-4">
         <h3 className="font-semibold text-slate-900">Timbrature del negozio</h3>
         <div className="flex flex-wrap gap-6 text-sm">
@@ -255,7 +261,7 @@ export default function PresenzeNegozi({ companyId }: { companyId: string }) {
         </div>
         <p className="text-xs text-slate-500">
           Entro la tolleranza non è un ritardo e non è straordinario. Oltre, all'entrata il permesso va a blocchi di 15 minuti per eccesso; all'uscita lo straordinario si paga tutto, dalla fine del turno.
-          Le eccezioni per persona sono in «Chi conferma e regole».{' '}
+          Le eccezioni per persona sono più sopra, in questa scheda.{' '}
           <button type="button" onClick={() => setCopiaTolleranza(copiaTolleranza === undefined ? [outletId] : undefined)} className="text-blue-700 underline">Usa questa tolleranza anche in altri negozi</button>.
           Sul cellulare del negozio si apre <span className="font-mono">{window.location.origin}/timbra</span> con l'account di cassa.
         </p>
@@ -322,11 +328,13 @@ export default function PresenzeNegozi({ companyId }: { companyId: string }) {
           </div>
           <p className="text-xs text-slate-500">
             Ogni turno riceve al massimo un avviso di ritardo e uno di uscita. Gli avvisi sul telefono arrivano a chi ha installato l'app New Zago e ha accettato le notifiche.
-            Chi conferma il negozio sono le persone spuntate in «Chi conferma e regole». Nei negozi nuovi gli avvisi partono accesi, tranne l'ufficio.
+            Chi conferma il negozio sono le persone spuntate più sopra, in questa scheda. Nei negozi nuovi gli avvisi partono accesi, tranne l'ufficio.
           </p>
         </div>
       </section>
+      )}
 
+      {parte === 'giornata' && (<>
       {/* Presenze del giorno */}
       <section className="bg-white border border-slate-200 rounded-xl overflow-x-auto">
         <table className="w-full text-sm">
@@ -454,6 +462,7 @@ export default function PresenzeNegozi({ companyId }: { companyId: string }) {
           </tbody>
         </table>
       </section>
+      </>)}
     </div>
   )
 }

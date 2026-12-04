@@ -166,7 +166,7 @@ export default function Profilo() {
               className="w-full px-3 py-2 border border-slate-200 bg-slate-50 rounded-lg text-sm text-slate-500 cursor-not-allowed"
             />
             <p className="text-xs text-slate-400 mt-1">
-              L'email non è modificabile da qui. Per cambiarla contatta il supporto.
+              L'email non è modificabile da qui: la cambia chi gestisce gli utenti, da Impostazioni → Utenti.
             </p>
           </div>
         </div>

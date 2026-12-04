@@ -50,8 +50,8 @@ import { useConferma } from '../components/ui/Conferma'
 const COLORS = ['#3b82f6', '#10b981', '#f59e0b', '#8b5cf6', '#ef4444', '#06b6d4', '#ec4899', '#f97316']
 
 const TABS = [
-  { key: 'documenti', label: 'Documenti banca', icon: FileUp },
   { key: 'panoramica', label: 'Panoramica', icon: BarChart3 },
+  { key: 'documenti', label: 'Documenti banca', icon: FileUp },
   { key: 'conti', label: 'Conti Bancari', icon: Building2 },
   { key: 'movimenti', label: 'Movimenti', icon: ArrowUpRight },
   { key: 'riconciliazione', label: 'Riconciliazione', icon: Link2 },

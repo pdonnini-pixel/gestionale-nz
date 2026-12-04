@@ -236,22 +236,28 @@ export default function OpenBankingAcube({ onSynced }: { onSynced?: () => void }
     return { label: latestConsent.status, color: 'text-slate-600 bg-slate-50 border-slate-200', icon: AlertCircle }
   }, [latestConsent])
 
+  // Con dei conti (o mentre si caricano) i conti vengono prima della riga per collegarne altri.
+  const contiPrima: boolean = accounts.length > 0 || loadingData
+
   return (
     <div className="bg-white rounded-xl border border-slate-200/80 p-5 space-y-4">
       <div className="flex items-start justify-between gap-3">
         <div>
           <h3 className="text-sm font-semibold text-slate-700 flex items-center gap-2">
             <Landmark size={16} className="text-blue-600" />
-            Open Banking — collegamento banche via PSD2
+            Conti bancari collegati
           </h3>
           <p className="text-xs text-slate-500 mt-1">
-            Collega in modo sicuro i conti correnti reali: A-Cube gestisce il consenso PSD2.
-            I movimenti vengono importati automaticamente nel gestionale.
+            Collegamento sicuro in sola lettura tramite A-Cube: i movimenti arrivano da soli nel gestionale.
           </p>
         </div>
         {/* Dropdown stage rimosso — production hardcoded */}
       </div>
 
+      {/* Prima i conti, poi la riga per collegare una banca (Patrizio, 03/12/2026, priorità 4).
+          Senza conti la riga resta in cima: è l'unica cosa da fare. */}
+      {!contiPrima && (
+        <>
       {/* Stato BR + Consent */}
       <div className="bg-slate-50/50 border border-slate-200/60 rounded-lg p-3 space-y-2">
         <div className="flex items-center justify-between gap-3">
@@ -349,6 +355,8 @@ export default function OpenBankingAcube({ onSynced }: { onSynced?: () => void }
           })()}
         </div>
       </div>
+        </>
+      )}
 
       {/* Lista conti collegati */}
       {loadingData ? (
@@ -402,6 +410,109 @@ export default function OpenBankingAcube({ onSynced }: { onSynced?: () => void }
             </div>
           ))}
         </div>
+      )}
+
+      {/* durante il caricamento la riga non si mostra: niente salti da sopra a sotto */}
+      {accounts.length > 0 && (
+        <>
+      {/* Stato BR + Consent */}
+      <div className="bg-slate-50/50 border border-slate-200/60 rounded-lg p-3 space-y-2">
+        <div className="flex items-center justify-between gap-3">
+          <div className="text-xs">
+            <span className="text-slate-500">Azienda registrata su A-Cube:</span>{' '}
+            {br ? (
+              <span className="font-medium text-slate-900">{br.business_name} <span className="text-slate-400">({br.fiscal_id})</span></span>
+            ) : (
+              <span className="text-slate-400 italic">nessuna in stage {stage}</span>
+            )}
+          </div>
+          {consentBadge && (
+            <span className={`text-xs font-medium px-2 py-0.5 rounded border flex items-center gap-1 ${consentBadge.color}`}>
+              <consentBadge.icon size={11} />{consentBadge.label}
+            </span>
+          )}
+        </div>
+
+        <div className="flex flex-wrap gap-2 pt-1 items-center">
+          <button
+            onClick={openOnboardModal}
+            disabled={acube.loading}
+            className="text-xs font-medium px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white flex items-center gap-1.5 disabled:opacity-50"
+          >
+            <Plus size={13} />{br ? 'Collega altra banca' : 'Collega prima banca'}
+          </button>
+          {pendingConnectUrl && (
+            <>
+              <a
+                href={pendingConnectUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="text-xs font-medium px-3 py-1.5 rounded-lg bg-amber-100 hover:bg-amber-200 text-amber-900 flex items-center gap-1.5"
+              >
+                <ExternalLink size={13} />Riapri pagina consenso
+              </a>
+              <button
+                onClick={handleSyncAccounts}
+                disabled={acube.loading}
+                className="text-xs font-medium px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white flex items-center gap-1.5 disabled:opacity-50"
+              >
+                {acube.loading ? <Loader2 size={13} className="animate-spin" /> : <Link2 size={13} />}
+                Ho completato il consenso — Importa conti
+              </button>
+            </>
+          )}
+          {/* Banca già autorizzata sul sito A-Cube (fuori dal gestionale): il
+              registro c'è ma nessun conto è ancora importato. Serve solo
+              leggere i conti, senza aprire un nuovo consenso. */}
+          {br && accounts.length === 0 && !pendingConnectUrl && (
+            <button
+              onClick={handleSyncAccounts}
+              disabled={acube.loading}
+              className="text-xs font-medium px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white flex items-center gap-1.5 disabled:opacity-50"
+            >
+              {acube.loading ? <Loader2 size={13} className="animate-spin" /> : <RefreshCw size={13} />}
+              Importa conti già collegati
+            </button>
+          )}
+          {br && accounts.length > 0 && (
+            <button
+              onClick={handleSyncTx}
+              disabled={acube.loading}
+              className="text-xs font-medium px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 flex items-center gap-1.5 disabled:opacity-50"
+            >
+              {acube.loading ? <Loader2 size={13} className="animate-spin" /> : <RefreshCw size={13} />}
+              Aggiorna conti e movimenti
+            </button>
+          )}
+          {/* KPI Totale disponibilita' — accanto ai bottoni come richiesto da Patrizio.
+              Spinge a destra (ml-auto) e mostra somma di tutti i saldi correnti. */}
+          {accounts.length > 0 && (() => {
+            const totale = accounts.reduce<number>((s, a) => s + (Number(a.current_balance) || 0), 0)
+            const totCommitted = accounts.reduce<number>((s, a) => s + (committed[a.id] || 0), 0)
+            const currency = accounts[0]?.currency || 'EUR'
+            return (
+              <div className="ml-auto bg-emerald-50 border border-emerald-200 rounded-lg px-3 py-1.5 flex items-center gap-3">
+                <div>
+                  <div className="text-[9px] font-semibold uppercase tracking-wider text-emerald-700">Totale disponibilità</div>
+                  <div className="text-base font-bold text-emerald-900 tabular-nums leading-tight">
+                    {fmt(totale, currency)}
+                  </div>
+                  {/* Previsionale = reale − distinte da pagare. Il reale resta il numero grande. */}
+                  {totCommitted > 0 && (
+                    <div className="text-[10px] text-amber-700 tabular-nums leading-tight" title="Saldo previsionale = saldo reale − distinte (fornitori + F24) ancora da pagare">
+                      previsionale {fmt(totale - totCommitted, currency)}
+                    </div>
+                  )}
+                </div>
+                <div className="text-[10px] text-emerald-600 border-l border-emerald-300 pl-3">
+                  {accounts.length} {accounts.length === 1 ? 'conto' : 'conti'}
+                </div>
+              </div>
+            )
+          })()}
+        </div>
+      </div>
+        </>
       )}
 
       {/* Modal onboarding */}
