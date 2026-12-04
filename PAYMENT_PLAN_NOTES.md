@@ -2593,3 +2593,31 @@ Scadenze aperte senza numero: 0 su 359.
 **La regola nuova (535).** Una riga messa a mano **senza P.IVA** e una fattura SDI sono dello stesso fornitore anche quando il nome cambia solo nella forma societaria o nella punteggiatura: `fn_normalize_supplier_name` toglie SRL, S.R.L., SPA, SNC, Unipersonale e simili, e i due nomi puliti devono essere uguali e lunghi almeno 4 caratteri. Se la riga a mano ha una P.IVA vale solo la P.IVA. Restano tutte le altre condizioni (importo, date o numero, aggancio da solo solo con una candidata). Vale nel trigger `fn_prevent_duplicate_payable` (tre punti) e nel riquadro `rpc_detect_notula_duplicates`. Quando la riga a mano assorbe la fattura, se non aveva P.IVA prende scheda, nome e P.IVA del fornitore della fattura, e una proforma, notula o parcella diventa «fattura». La scheda a mano rimasta vuota non si tocca: si nasconde da Fornitori.
 
 **Misura del 04/12/2026.** Coppie nuove fra le righe aperte: 0 su NZ, 0 su Zago (Texcart già sistemata). Nomi di fornitori con P.IVA diverse che diventano uguali dopo la pulizia: solo nomi di una o due lettere (A.B.N./S.B.A., L&M/M & C.), esclusi dal minimo di 4.
+
+---
+
+## 🧾 PROFORMA E FATTURA SDI: LO STESSO IMPORTO NON BASTA (04/12/2026, migration 540)
+
+**Caso.** SP CONTABILE (studio, P.IVA 04135490482) fattura ogni trimestre la stessa cifra,
+2.623,00. La proforma **505** del 30/09/2026 (3° trimestre, non pagata) è stata unita l'11/11
+dal riquadro «Notule da verificare» di Fatturazione alla fattura SDI **452/E** del 27/08/2026,
+pagata il 25/08 con causale «SALDO PROFORMA 280» (2° trimestre), e annullata come doppione.
+La regola della 098 accettava una proforma per importo uguale e data fino a **45 giorni dopo**
+la fattura. Il 04/12 l'operatrice ha ricreato la 505: `fn_prevent_duplicate_payable` ha trovato
+la vecchia annullata con lo stesso numero, ha scartato la riga (`RETURN NULL`, nessun errore) e
+lo Scadenzario ha detto «Scadenza creata».
+
+**Regola (Patrizio, 04/12/2026: «non è che siccome è allo stesso importo deve essere scartata»).**
+Senza numero uguale, una proforma si aggancia a una fattura SDI solo se è datata **non dopo**
+la fattura (finestra fattura −200 giorni … giorno della fattura) e se è l'unica candidata. Nel
+riquadro la coppia è «ambigua» anche quando la stessa fattura combacia con più proforma.
+Il match per numero uguale resta com'è. Funzioni: `fn_prevent_duplicate_payable` (rami rata
+unica e 352) e `rpc_detect_notula_duplicates`; rollback nel file `_ROLLBACK`.
+
+**Pagina.** `handleCreateInvoice` (ScadenzarioSmart) ora conta le righe salvate
+(`insert(...).select('id')`). Se il database ne ha scartata una: con la vecchia annullata chiede
+se ripristinarla (motivo letto da `motivoAnnullamento`, nota datata), con la vecchia attiva dice
+che è stata aggiornata. Mai più «Scadenza creata» quando non è nato niente.
+
+**Dati.** La 505 (`f1d0ba2d…`) è tornata da pagare (scaduta al 30/11, 2.623,00) con nota datata;
+solo UPDATE di stato e note, nessun pagamento dal 30/09 in banca. Nessun caso simile su Zago.

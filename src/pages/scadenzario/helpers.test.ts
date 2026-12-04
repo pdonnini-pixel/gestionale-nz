@@ -1,5 +1,16 @@
 import { describe, it, expect } from 'vitest';
-import { normalizeDocumentType, documentTypeLabel, notaDistintaNC, isRibaMethod, provisionalRatesByInvoice, provisionalSiblingsOf } from './helpers';
+import { normalizeDocumentType, documentTypeLabel, notaDistintaNC, isRibaMethod, provisionalRatesByInvoice, provisionalSiblingsOf, motivoAnnullamento } from './helpers';
+
+describe('motivoAnnullamento', () => {
+  it('legge l\'ultimo motivo scritto nelle note', () => {
+    expect(motivoAnnullamento('Proforma n. 505 ... [Annullata: doppione della fattura SDI 452/E]')).toBe('doppione della fattura SDI 452/E');
+    expect(motivoAnnullamento('[Annullata: primo] testo [annullata: secondo]')).toBe('secondo');
+  });
+  it('senza motivo scritto restituisce null', () => {
+    expect(motivoAnnullamento(null)).toBeNull();
+    expect(motivoAnnullamento('nota qualsiasi')).toBeNull();
+  });
+});
 
 describe('normalizeDocumentType', () => {
   it('riconosce la proforma anche scritta come «fattura proforma»', () => {
