@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react'
+import ZonaTrascina from './ui/ZonaTrascina'
 import { supabase } from '../lib/supabase'
 import { Modal } from './ui/Modal'
 import { useCompanyLabels } from '../hooks/useCompanyLabels'
@@ -490,7 +491,8 @@ function StepAllegati({ allegati, contractFileName, uploadedFiles, onFileUpload 
           {allegati.map(a => {
             const file = uploaded[a.code]
             return (
-              <label key={a.code} className={`flex items-center gap-3 p-3 rounded-lg cursor-pointer transition ${
+              <ZonaTrascina key={a.code} accept=".pdf,.doc,.docx,.jpg,.jpeg,.png,.xls,.xlsx" onFiles={(fs) => { if (onFileUpload) onFileUpload(a.code, fs[0]) }}>
+              <label className={`flex items-center gap-3 p-3 rounded-lg cursor-pointer transition ${
                 file ? 'bg-emerald-50 border border-emerald-200' : 'bg-amber-50 border border-amber-200 hover:bg-amber-100/80'
               }`}>
                 <input
@@ -525,6 +527,7 @@ function StepAllegati({ allegati, contractFileName, uploadedFiles, onFileUpload 
                   <Upload size={16} className="text-amber-400 shrink-0" />
                 )}
               </label>
+              </ZonaTrascina>
             )
           })}
         </div>

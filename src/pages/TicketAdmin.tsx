@@ -15,6 +15,7 @@
 // La lista e' sempre la stessa (TicketList di Ticket.tsx).
 // ═══════════════════════════════════════════════════════════════════
 
+import ZonaTrascina from '../components/ui/ZonaTrascina'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import {
@@ -474,14 +475,16 @@ function TicketAdminView() {
         ) : null}
         renderAdminHeaderExtras={() => (
           <>
+            <ZonaTrascina accept=".csv,.xlsx,.xls" testo="Rilascia il file" onFiles={(fs) => handleImportFile(fs[0])}>
             <button
               type="button"
               onClick={() => importInputRef.current?.click()}
               className="px-3 py-2 text-sm font-medium text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 rounded-lg flex items-center gap-2"
-              title="Importa ticket batch da CSV o Excel. Colonne: titolo, descrizione, modulo, priorita, tipo."
+              title="Importa ticket batch da CSV o Excel (anche trascinando il file sul pulsante). Colonne: titolo, descrizione, modulo, priorita, tipo."
             >
               <Upload className="w-4 h-4" /> Importa
             </button>
+            </ZonaTrascina>
             <input
               ref={importInputRef}
               type="file"

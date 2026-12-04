@@ -1,4 +1,5 @@
 import { useState, useEffect, useMemo, useCallback } from 'react'
+import ZonaTrascina from './ui/ZonaTrascina'
 import {
   Banknote, Plus, Edit2, X, Check, RefreshCw, Upload, FileText,
   Download, Trash2, Calculator, AlertCircle, Eye, EyeOff,
@@ -588,11 +589,13 @@ export default function FinanziamentiTab({ accounts, companyId, uploadedByName }
                   <p className="text-xs text-slate-400 bg-slate-50 rounded-lg p-3">Salva prima il finanziamento per poter allegare il PDF della banca.</p>
                 ) : (
                   <>
+                    <ZonaTrascina accept=".pdf,.jpg,.jpeg,.png,.xls,.xlsx,.doc,.docx" disabled={uploading} onFiles={(fs) => handleUpload(fs[0], editing.id)}>
                     <label className={`flex items-center justify-center gap-2 border-2 border-dashed rounded-xl p-4 cursor-pointer transition text-sm ${uploading ? 'border-blue-300 bg-blue-50/50 text-blue-600' : 'border-slate-200 hover:border-blue-300 hover:bg-slate-50 text-slate-600'}`}>
                       <input type="file" className="hidden" accept=".pdf,.jpg,.jpeg,.png,.xls,.xlsx,.doc,.docx"
                         onChange={e => { handleUpload(e.target.files?.[0], editing.id); e.currentTarget.value = '' }} disabled={uploading} />
-                      {uploading ? <><RefreshCw size={15} className="animate-spin" /> Caricamento...</> : <><Upload size={15} /> Carica documento (PDF, max 50 MB)</>}
+                      {uploading ? <><RefreshCw size={15} className="animate-spin" /> Caricamento...</> : <><Upload size={15} /> Carica o trascina qui il documento (PDF, max 50 MB)</>}
                     </label>
+                    </ZonaTrascina>
                     <div className="mt-2 space-y-1.5">
                       {docsLoading ? (
                         <p className="text-xs text-slate-400 py-2">Caricamento documenti...</p>

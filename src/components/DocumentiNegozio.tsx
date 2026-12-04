@@ -13,6 +13,7 @@
 // (`outlet_document_links`, migration 412). Dove quella tabella manca la pagina funziona lo stesso,
 // senza «Sposta in…».
 
+import ZonaTrascina from './ui/ZonaTrascina'
 import { useCallback, useEffect, useMemo, useRef, useState, lazy, Suspense } from 'react'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import {
@@ -516,11 +517,13 @@ export default function DocumentiNegozio({ outletId, companyId }: { outletId: st
   const ultimaModifica = [...dati.righe.map((r) => r.uploaded_at), ...dati.docs.map(dataDelDoc)].filter(Boolean).sort().pop() || null
 
   const pulsanteCarica = (riga: Riga, testoPulsante = 'Carica') => (
+    <ZonaTrascina className="inline-block" accept={TIPI_FILE} disabled={inCorso} testo="Rilascia" onFiles={(fs) => carica([fs[0]], riga.id)}>
     <label className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-[13px] font-semibold whitespace-nowrap ${inCorso ? 'bg-slate-100 text-slate-400' : 'bg-blue-600 text-white hover:bg-blue-700 cursor-pointer'}`}>
       <Upload size={14} />{testoPulsante}
       <input type="file" className="sr-only" accept={TIPI_FILE} disabled={inCorso} aria-label={`Carica ${etichettaRiga(riga.label).titolo}`}
         onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) carica([f], riga.id) }} />
     </label>
+    </ZonaTrascina>
   )
 
   return (
