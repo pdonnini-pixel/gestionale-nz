@@ -1,3 +1,14 @@
+> ## RiBa da ottobre 2025 a luglio 2026: addebiti riconciliati ma scadenze «a mano» (04/12/2026)
+>
+> `NZ_ONLY_20261204_564` (gia' eseguita, il file e' la traccia). I 29 addebiti MPS «effetti
+> ritirati» di quel periodo erano stati ricostruiti dalle distinte il 04/09/2026 e segnati
+> riconciliati, con la nota degli effetti, senza legare le rate: lo Scadenzario mostrava
+> «Chiusa a mano» anche dove l'estratto c'era. Il motore (`try_match_riba_effetti_da_distinta`)
+> non riprende un addebito gia' riconciliato. Agganciate 95 rate (86 effetti) dove una sola
+> composizione torna entro 2 centesimi; le altre restano chiuse a mano, elenco e motivo in
+> `_bkp_riba_aggancio_proposte_20261204.esito`. **Da ricordare**: un addebito si segna
+> riconciliato solo insieme alle rate che paga, mai da solo con una nota.
+
 > ## La nota di credito tiene le rate del suo documento (04/12/2026)
 >
 > Patrizio, con l'anteprima della nota TANESINI 5/326 sotto gli occhi: quel documento dichiara

@@ -1,0 +1,35 @@
+-- NZ_ONLY 564 (04/12/2026) - GIA' ESEGUITA su NZ via execute_sql: questo file e' la traccia.
+-- Zago non ha il problema (tutti gli addebiti RiBa sono gia' agganciati), Made fuori.
+--
+-- Problema: i 29 addebiti MPS «effetti ritirati» da ottobre 2025 a luglio 2026 erano stati
+-- ricostruiti dai PDF delle distinte il 04/09/2026 e segnati is_reconciled = true con la nota
+-- degli effetti, ma senza agganciare le scadenze, che restavano «chiuse a mano» (allineamento
+-- con Sabrina di luglio). try_match_riba_effetti_da_distinta salta gli addebiti gia'
+-- riconciliati, quindi nessuno li ha piu' ripresi. Da agosto 2026 l'aggancio c'e'.
+--
+-- Cosa e' stato fatto:
+-- 1. _bkp_riba_aggancio_proposte_20261204: per ogni effetto delle distinte con scadenza fra
+--    il 01/10/2025 e il 31/07/2026, la combinazione di rate dello stesso fornitore (per P.IVA)
+--    gia' pagate e senza movimento che torna all'importo dell'effetto entro 2 centesimi.
+--    Prima le rate delle fatture citate nella causale, poi scadenza e importo; prima entro un
+--    mese, poi in una finestra larga. Si accetta solo se a quella differenza c'e' una sola
+--    composizione (stesse fatture, stessi importi). L'addebito e' quello la cui nota cita la
+--    distinta e l'importo dell'effetto, in una finestra di 3 giorni prima e 12 dopo.
+-- 2. Copie: _bkp_riba_aggancio_payables_20261204 (96 rate), _bkp_riba_aggancio_bt_20261204
+--    (16 addebiti). Tabelle senza GRANT, RLS accesa.
+-- 3. Per ogni rata: bank_transaction_id = addebito, closed_manually = false, nota datata con
+--    il motivo della vecchia chiusura a mano; payable_actions 'conferma_effetti_ritirati';
+--    reconciliation_log 'applied'. Importi, stati e date NON toccati (verificato: 0 differenze).
+-- 4. Annullato subito un aggancio (Faliero 73/2026 sull'addebito del 01/06/2026, che aveva
+--    gia' l'altra rata): rata ripristinata dalla copia, riga del log a 'rejected'.
+--
+-- Esito: 95 rate agganciate, 86 effetti. Le RiBa chiuse a mano senza movimento passano da 131 a 95.
+-- Restano fuori (elenco in _bkp_riba_aggancio_proposte_20261204, colonna esito):
+-- effetti di fornitori non riconosciuti per P.IVA (NOIR, ARCO, DENIM PEOPLE, MANICHINI),
+-- effetti la cui composizione non torna con le rate in archivio (S.B.A. meta' fattura meno
+-- meta' nota, MIAN e SHINE «saldo fatture da X a Y», TANESINI, GRUPPO FB 1743+1744 con la
+-- nota 1116 che scade il 31/12), effetti del 2025 senza scadenze in archivio.
+--
+-- Per riprodurre la verifica:
+-- SELECT esito, count(*), sum(raw_amount) FROM public._bkp_riba_aggancio_proposte_20261204 GROUP BY 1;
+SELECT 1;
