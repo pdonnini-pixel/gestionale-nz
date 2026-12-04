@@ -121,7 +121,7 @@ export default function RelazioneSoci() {
       const doc = await creaPdfRelazione(r, frasi, { marchio: tenant.alias === 'newzago' ? 'newzago' : 'testo', azienda: tenant.displayName })
       doc.save(nomeFileRelazione(tenant.displayName, r.anno))
       setStampa('no')
-    } catch { setStampa('errore') }
+    } catch (e) { console.error('[relazione-soci] PDF non creato:', e); setStampa('errore') }
   }
   const aperti = r.negozi.filter(n => !n.chiuso)
   const top = (f: (n: NegozioRelazione) => number | null, filtro: (n: NegozioRelazione) => boolean = () => true) =>

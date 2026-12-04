@@ -182,6 +182,12 @@ export async function creaPdfRelazione(r: Relazione, frasi: string[], o: Opzioni
       body: [['Ricavi', euroPdf(bo.ricavi_vendite || 0), euroPdf(bp.ricavi_vendite || 0)], ['Utile o perdita', euroPdf(bo.utile_netto || 0), euroPdf(bp.utile_netto || 0)]],
       columnStyles: { 1: { halign: 'right', fontStyle: 'bold' }, 2: { halign: 'right', textColor: GRIGIO } },
     })
+  } else if (bo) {
+    at(doc, {
+      ...stileTabella, startY: y, head: [['', String(anno)]],
+      body: [['Ricavi', euroPdf(bo.ricavi_vendite || 0)], ['Utile o perdita', euroPdf(bo.utile_netto || 0)]],
+      columnStyles: { 1: { halign: 'right', fontStyle: 'bold' } },
+    })
   } else if (!bp) {
     font(9.5); colore(GRIGIO); doc.text(`Manca il bilancio del ${anno0}: senza, il confronto del risultato non si fa.`, M, y + 2)
   } else if (!s) {
