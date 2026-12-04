@@ -65,8 +65,13 @@ Deno.serve(async (req: Request) => {
 
     const asUser = createClient(supabaseUrl, Deno.env.get("SUPABASE_ANON_KEY")!, { global: { headers: { Authorization: authHeader } } });
     // il profilo di chi chiama, per id: la policy dei profili lascia leggere tutta l'azienda
-    const { data: u } = await asUser.auth.getUser(authHeader.replace(/^Bearer\s+/i, ""));
-    if (!u?.user) return jsonError(401, "Sessione non valida", "UNAUTHORIZED");
+    // getClaims verifica la firma del token (chiavi del progetto) come fa il database. getUser
+    // chiedeva anche la sessione al server di login: il 04/12/2026 una sessione chiusa con il
+    // token ancora valido ha fatto partire il giro senza mail (401), mentre l'RPC era passato.
+    const { data: cl } = await asUser.auth.getClaims(authHeader.replace(/^Bearer\s+/i, ""));
+    const uid = typeof cl?.claims?.sub === "string" ? cl.claims.sub : "";
+    if (!uid) return jsonError(401, "Sessione non valida", "UNAUTHORIZED");
+    const u = { user: { id: uid } };
     const { data: me } = await asUser.from("user_profiles").select("company_id").eq("id", u.user.id).maybeSingle();
     const { data: g } = await admin.from("shift_giri")
       .select("id, company_id, outlet_id, mese, stato, nota_azienda, nota_referente, nota_decisione, inviato_da_nome, rinviato_da_nome, deciso_da_nome, pubblicato_da_nome, prova, inviato_da, prova_cassa")
