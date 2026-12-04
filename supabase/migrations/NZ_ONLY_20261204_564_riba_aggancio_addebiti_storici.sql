@@ -30,6 +30,19 @@
 -- meta' nota, MIAN e SHINE «saldo fatture da X a Y», TANESINI, GRUPPO FB 1743+1744 con la
 -- nota 1116 che scade il 31/12), effetti del 2025 senza scadenze in archivio.
 --
+-- Secondo giro, stesso giorno (Patrizio: «sistema le partite iva e rilancia l'aggancio»).
+-- La distinta porta l'identificativo del creditore, che per le ditte individuali e' il codice
+-- fiscale: NOIR e MANICHINI avevano gia' P.IVA e codice fiscale giusti in anagrafica, il
+-- confronto guardava solo le cifre della P.IVA. ARCO SPEDIZIONI e DENIM PEOPLE non avevano il
+-- codice della distinta: aggiunto come codice fiscale (copia in
+-- _bkp_riba_aggancio_suppliers_20261204), P.IVA non toccata. Rilanciato l'aggancio sui 18
+-- effetti confrontando P.IVA e codice fiscale: agganciate NOIR 30-2026, 62-2026 e 73-2026
+-- (copie aggiunte a _bkp_riba_aggancio_payables_20261204, ora 99 righe). L'addebito del
+-- 30/04/2026 (10 effetti) torna al centesimo: 11.298,65 = 11.294,65 di rate + 10 x 0,40.
+-- Gli altri 15 effetti (ARCO, DENIM, MANICHINI, NOIR 168 e 204) sono del 2025 o di inizio
+-- 2026 e non hanno scadenze in archivio; NOIR 46-2026 era gia' agganciata.
+-- Totale: 98 rate agganciate su 89 effetti.
+--
 -- Per riprodurre la verifica:
 -- SELECT esito, count(*), sum(raw_amount) FROM public._bkp_riba_aggancio_proposte_20261204 GROUP BY 1;
 SELECT 1;

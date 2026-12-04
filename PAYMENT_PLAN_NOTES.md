@@ -8,6 +8,12 @@
 > composizione torna entro 2 centesimi; le altre restano chiuse a mano, elenco e motivo in
 > `_bkp_riba_aggancio_proposte_20261204.esito`. **Da ricordare**: un addebito si segna
 > riconciliato solo insieme alle rate che paga, mai da solo con una nota.
+> Secondo giro dello stesso giorno: la distinta identifica il creditore con il **codice
+> fiscale** quando e' una ditta individuale (NOIR, MANICHINI), e il confronto per sole cifre
+> della P.IVA non lo riconosceva. Rilanciato confrontando P.IVA e codice fiscale: +3 rate NOIR
+> (30, 62, 73/2026). ARCO e DENIM: aggiunto in anagrafica il codice della distinta come codice
+> fiscale. Da sistemare nel codice: `riba_gruppo_proposto` e il motore tolgono le lettere dal
+> codice, quindi un codice fiscale di persona non trova mai il fornitore.
 
 > ## La nota di credito tiene le rate del suo documento (04/12/2026)
 >
