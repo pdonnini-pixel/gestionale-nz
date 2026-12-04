@@ -63,6 +63,13 @@ function fmt(n: number | null | undefined, dec = 2): string {
 }
 const fmtDate = (d: string | null | undefined) => d ? new Date(d).toLocaleDateString('it-IT') : '—'
 
+// La conferma riesce anche se la regola imparata non si salva: lo si dice,
+// perché quella riga non aiuterà le proposte successive.
+function avvisaRegola(res: Record<string, unknown>, toast: (t: { type: 'error' | 'success' | 'info' | 'warning'; message: string }) => void) {
+  const d = res?.data as { regolaNonSalvata?: boolean } | undefined
+  if (d?.regolaNonSalvata) toast({ type: 'warning', message: 'Categoria confermata, ma la regola per le prossime proposte non è stata salvata.' })
+}
+
 async function callEdgeFunction(fnName: string, method = 'GET', body: Record<string, unknown> | null = null, params: Record<string, string> | null = null): Promise<Record<string, unknown>> {
   // URL del tenant attivo via tenants.ts (hostname → env suffissate).
   // Niente fallback hardcoded sul progetto NZ: su Made/Zago punterebbe
@@ -329,12 +336,13 @@ export default function AICategorization({ companyId }: AICategorizationProps) {
   const confirmCategory = async (movementId: string, categoryId: string) => {
     setConfirmingId(movementId)
     try {
-      await callEdgeFunction('ai-categorize', 'POST', {
+      const res = await callEdgeFunction('ai-categorize', 'POST', {
         mode: 'confirm',
         movementId,
         categoryId,
         confirmed: true,
       })
+      avvisaRegola(res, toast)
       // Update local state
       setMovements(prev => prev.map(m =>
         m.id === movementId
@@ -353,12 +361,13 @@ export default function AICategorization({ companyId }: AICategorizationProps) {
   const correctCategory = async (movementId: string, newCategoryId: string) => {
     setConfirmingId(movementId)
     try {
-      await callEdgeFunction('ai-categorize', 'POST', {
+      const res = await callEdgeFunction('ai-categorize', 'POST', {
         mode: 'confirm',
         movementId,
         categoryId: newCategoryId,
         confirmed: true,
       })
+      avvisaRegola(res, toast)
       setMovements(prev => prev.map(m =>
         m.id === movementId
           ? { ...m, cost_category_id: newCategoryId, ai_method: 'manual', ai_confidence: 1 }
@@ -519,7 +528,8 @@ export default function AICategorization({ companyId }: AICategorizationProps) {
         Le proposte vengono prima dalla fattura collegata al pagamento (o dal fornitore), poi dalle regole
         imparate dalle tue conferme, poi dalle parole chiave delle categorie. Una parola chiave da sola resta
         sotto l&apos;85%: va controllata riga per riga. Saldi della carta di credito, ricariche e giroconti non
-        ricevono proposte. Solo la categoria confermata entra nei report.
+        ricevono proposte: le singole spese della carta non arrivano nel gestionale, quindi la categoria la
+        scegli tu. Solo la categoria confermata entra nei report.
       </p>
 
       {/* ─── Action Bar ─── */}
