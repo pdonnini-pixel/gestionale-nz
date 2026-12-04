@@ -125,13 +125,17 @@ Deno.serve(async (req: Request) => {
 
     const nomeNegozio = String(negozio?.name ?? "il negozio");
     const mese = `${MESI[Number(String(g.mese).slice(5, 7)) - 1]} ${String(g.mese).slice(0, 4)}`;
-    const base = ((settings?.app_url as string | null) ?? "").replace(/\/$/, "");
+    // indirizzo del sito: quello delle impostazioni, altrimenti quello da cui e' partita la richiesta
+    // (il gestionale del tenant che ha chiamato), solo un sito Netlify in https e senza percorso
+    const origine = (req.headers.get("origin") ?? "").trim();
+    const base = (((settings?.app_url as string | null) ?? "") || (/^https:\/\/[a-z0-9-]+\.netlify\.app$/i.test(origine) ? origine : "")).replace(/\/$/, "");
     const link = base ? `${base}${daAzienda ? "/turni-negozio" : "/dipendenti/turni"}` : null;
     const testi: Record<Evento, { subject: string; righe: string[] }> = {
       inviato: {
         subject: `Turni di ${mese} da guardare: ${nomeNegozio}`,
         righe: [`${g.inviato_da_nome ?? "L'azienda"} ha mandato il piano dei turni di ${mese} per ${nomeNegozio}.`,
-          "La referente o la vice lo apre dal computer del negozio, nella pagina «Turni del negozio», con il suo PIN: può cambiare i turni e rinviarli all'azienda.",
+          "La referente o la vice lo apre dal computer del negozio, nella pagina «Turni del negozio» (link qui sotto), e mette il suo PIN, lo stesso dell'app: può cambiare i turni e rinviarli all'azienda.",
+          "Chi non ha ancora il PIN lo chiede all'HR, che lo crea in Dipendenti, Presenze, App del dipendente.",
           g.nota_azienda ? `Nota: ${g.nota_azienda}` : ""],
       },
       rinviato: {
