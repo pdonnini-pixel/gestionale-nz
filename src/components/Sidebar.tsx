@@ -7,7 +7,7 @@ import { useOutlets } from '../hooks/useOutlets'
 import { getCurrentTenant } from '../lib/tenants'
 import { inizialiTenant } from '../lib/tenantBranding'
 import {
-  LayoutDashboard, Store, FileText, Users, Settings, LogOut,
+  LayoutDashboard, Presentation, Store, FileText, Users, Settings, LogOut,
   ChevronDown, ChevronRight, Landmark, BarChart3, GitCompare, Target,
   CalendarClock, UserCheck, Sparkles, Activity, Sliders,
   Upload, FolderArchive, TrendingUp, ChevronsUpDown, Building,
@@ -65,6 +65,7 @@ function buildSections(labels: CompanyLabels): NavSection[] {
       label: 'Cruscotto',
       items: [
         { to: '/', icon: LayoutDashboard, label: 'Dashboard', roles: ['super_advisor', 'ceo', 'cfo', 'coo', 'contabile'] },
+        { to: '/relazione-soci', icon: Presentation, label: 'Relazione ai soci', roles: ['super_advisor', 'ceo'] },
       ],
     },
     {
@@ -162,6 +163,7 @@ export function buildBreadcrumbMap(
   const sectionPos = `${posPlural} & Performance`
   return {
     '/': { section: 'Cruscotto', page: 'Dashboard' },
+    '/relazione-soci': { section: 'Cruscotto', page: 'Relazione ai soci' },
     '/banche': { section: 'Finanza', page: 'Banche' },
     '/cash-flow': { section: 'Finanza', page: 'Cashflow' },
     '/fabbisogno': { section: 'Finanza', page: 'Fabbisogno finanziario' },
