@@ -870,7 +870,7 @@ export const PAGE_GUIDES: PageGuide[] = [
         "body": "In cima alla pagina trovi cinque numeri: quante uscite ci sono in totale, quante hanno già una categoria confermata, quante hanno una proposta ancora da verificare, quante non hanno nessuna proposta e quante anomalie sono state rilevate. Si contano solo le uscite: gli incassi non hanno una categoria di costo e non compaiono qui. Sono gli stessi movimenti bancari che vedi nella pagina Banche: qui non devi caricare nulla, lavori direttamente su quelli già presenti.",
         "steps": [
           "Guarda il numero \"Da verificare\": indica quante proposte aspettano una tua conferma.",
-          "Guarda \"Non categorizzati\": sono le uscite senza nessuna proposta, da assegnare a mano. Fra queste ci sono di proposito i saldi della carta di credito, le ricariche delle prepagate e i giroconti: il testo dell'addebito non dice che cosa è stato comprato, quindi il sistema non propone niente e la categoria la scegli tu. Le singole spese della carta di credito e della prepagata non arrivano nel gestionale, quindi il saldo è l'unica traccia di quei costi: assegnagli una categoria, altrimenti restano fuori dai report."
+          "Guarda \"Non categorizzati\": sono le uscite senza nessuna proposta, da assegnare a mano. Fra queste ci sono di proposito i saldi della carta di credito, le ricariche delle prepagate e i giroconti: il testo dell'addebito non dice che cosa è stato comprato, quindi il sistema non propone niente e la categoria la scegli tu. Le singole spese della carta, anche quando importi l'estratto in Prima Nota (vista Carte), non hanno una categoria e non entrano nei report per categoria: lì il costo della carta passa solo dal saldo, quindi assegnagli una categoria, altrimenti resta fuori."
         ]
       },
       {
@@ -943,7 +943,7 @@ export const PAGE_GUIDES: PageGuide[] = [
       },
       {
         "q": "Perché il saldo della carta di credito o una ricarica non ricevono una proposta?",
-        "a": "Perché dal testo dell'addebito non si capisce che cosa è stato comprato: è la somma di tante spese diverse. Le singole spese della carta di credito e della prepagata non arrivano nel gestionale, quindi quel saldo è l'unica traccia di quei costi: assegnagli tu una categoria con \"Assegna\", altrimenti resta fuori dal Conto Economico e da Margini per Categoria."
+        "a": "Perché dal testo dell'addebito non si capisce che cosa è stato comprato: è la somma di tante spese diverse. Le singole spese della carta, anche quando importi l'estratto in Prima Nota (vista Carte), non hanno una categoria e non entrano nel Conto Economico vista cassa né in Margini per Categoria: lì il costo della carta passa solo dal saldo. Assegnagli tu una categoria con \"Assegna\", altrimenti resta fuori."
       }
     ]
   },

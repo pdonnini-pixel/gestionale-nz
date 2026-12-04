@@ -528,8 +528,8 @@ export default function AICategorization({ companyId }: AICategorizationProps) {
         Le proposte vengono prima dalla fattura collegata al pagamento (o dal fornitore), poi dalle regole
         imparate dalle tue conferme, poi dalle parole chiave delle categorie. Una parola chiave da sola resta
         sotto l&apos;85%: va controllata riga per riga. Saldi della carta di credito, ricariche e giroconti non
-        ricevono proposte: le singole spese della carta non arrivano nel gestionale, quindi la categoria la
-        scegli tu. Solo la categoria confermata entra nei report.
+        ricevono proposte: le spese della carta non entrano nei report per categoria, quindi il costo passa
+        dal saldo e la categoria la scegli tu. Solo la categoria confermata entra nei report.
       </p>
 
       {/* ─── Action Bar ─── */}
