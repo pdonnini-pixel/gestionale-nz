@@ -118,7 +118,7 @@ export interface StimaRisultato {
   ricavi: number
   merce: number; mercePct: number
   voci: { nome: string; certo: number; resto: number; totale: number }[]
-  ammortamenti: number; quotaAllestimenti: number; imposte: number
+  ammortamenti: number; allestimenti: number; imposte: number
   risultato: number
   meseConto: number
   prima: AnnoPrimaNumeri | null
@@ -192,7 +192,7 @@ function bilancioDi(raw: DatiRelazioneRaw, anno: number): Record<string, number>
 }
 
 // gruppi di costo operativi della stima (v_costi_outlet_da_fatture); la merce viene da MODA,
-// gli allestimenti sono un investimento e vanno negli ammortamenti
+// gli allestimenti hanno una voce loro, tutti nell'anno
 export const GRUPPI_STIMA: { g: string; nome: string }[] = [
   { g: 'personale', nome: 'Personale dipendente' },
   { g: 'amministratori', nome: 'Compenso amministratori' },
@@ -205,8 +205,6 @@ export const GRUPPI_STIMA: { g: string; nome: string }[] = [
   { g: 'senza_categoria', nome: 'Altre spese' },
   { g: 'senza_fornitore', nome: 'Altre spese' },
 ]
-/** Anni in cui si ammortizzano gli allestimenti nella stima. */
-export const ANNI_AMMORTAMENTO_ALLESTIMENTI = 5
 
 /** L'anno prima dai numeri: bilancio con la merce al costo MODA. Null senza bilancio o senza MODA. */
 export function annoPrimaDaiNumeri(bilancioPrima: Record<string, number> | null, modaPrima: { vendite: number; costo: number } | null): AnnoPrimaNumeri | null {
@@ -227,8 +225,8 @@ export function annoPrimaDaiNumeri(bilancioPrima: Record<string, number> | null,
  * - Costi: quelli registrati (fatture, paghe, spese di cassa) da gennaio all'ultimo mese con le paghe;
  *   i mesi che mancano valgono la media degli ultimi tre mesi registrati. Gli interessi sono già fra
  *   le spese finanziarie delle fatture.
- * - Ammortamenti dei beni già in uso come nel bilancio dell'anno prima, più gli allestimenti dell'anno
- *   divisi in ANNI_AMMORTAMENTO_ALLESTIMENTI anni. Imposte come l'anno prima.
+ * - Allestimenti e lavori dei negozi: tutti nell'anno in cui si pagano (Patrizio, 04/12/2026), quelli
+ *   registrati, senza stimarne altri. Ammortamenti dei beni già in uso e imposte come l'anno prima.
  * Restituisce null se mancano le paghe o MODA dell'anno.
  */
 export function stimaRisultato(args: {
@@ -272,12 +270,12 @@ export function stimaRisultato(args: {
   const voci = [...nomi.entries()].map(([nome, x]) => ({ nome, certo: x.certo, resto: x.resto, totale: x.certo + x.resto }))
     .filter(v => Math.abs(v.totale) > 0.5)
   const allestimenti = somma(perGruppo.get('allestimenti') || [])
-  const quotaAllestimenti = allestimenti / ANNI_AMMORTAMENTO_ALLESTIMENTI
-  const ammortamenti = (bilancioPrima?.totale_ammortamenti || 0) + quotaAllestimenti
+  if (Math.abs(allestimenti) > 0.5) voci.push({ nome: "Allestimenti e lavori dei negozi, tutti nell'anno", certo: allestimenti, resto: 0, totale: allestimenti })
+  const ammortamenti = bilancioPrima?.totale_ammortamenti || 0
   const imposte = bilancioPrima?.imposte || 0
   const sotto = somma(voci.map(v => v.totale)) + ammortamenti + imposte
   return {
-    ricavi, merce, mercePct, voci, ammortamenti, quotaAllestimenti, imposte,
+    ricavi, merce, mercePct, voci, ammortamenti, allestimenti, imposte,
     risultato: ricavi - merce - sotto, meseConto, prima: annoPrimaDaiNumeri(bilancioPrima, modaPrima),
   }
 }

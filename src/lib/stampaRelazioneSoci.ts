@@ -6,7 +6,7 @@
 import type { jsPDF } from 'jspdf'
 import { disegnaLogo } from './stampaOrario'
 import {
-  variazione, risultatoStessaResa, puntoPareggio, periodoRicavi, periodoModa, ANNI_AMMORTAMENTO_ALLESTIMENTI,
+  variazione, risultatoStessaResa, puntoPareggio, periodoRicavi, periodoModa,
   type Coppia, type Relazione,
 } from './relazioneSoci'
 
@@ -245,7 +245,7 @@ export async function creaPdfRelazione(r: Relazione, frasi: string[], o: Opzioni
     })
     const metodo = [
       `Come si costruisce la stima. Ricavi: incassato, più il mese in corso in proiezione, più i mesi che mancano a budget (senza budget, l'anno prima con la crescita a parità). Merce: ricavi stimati per il costo della merce sul venduto dei report MODA (${nf1.format(s.mercePct * 100)}%), senza correzioni prese dal bilancio.`,
-      `Costi: quelli registrati fino a ${meseC}, l'ultimo mese con le paghe; i mesi che mancano valgono la media degli ultimi tre mesi registrati. Gli interessi sono fra le spese bancarie e finanziarie delle fatture. Gli allestimenti dell'anno entrano negli ammortamenti divisi in ${ANNI_AMMORTAMENTO_ALLESTIMENTI} anni (${euroPdf(s.quotaAllestimenti)}), sopra gli ammortamenti del ${anno0}; imposte come il ${anno0}.`,
+      `Costi: quelli registrati fino a ${meseC}, l'ultimo mese con le paghe; i mesi che mancano valgono la media degli ultimi tre mesi registrati. Gli interessi sono fra le spese bancarie e finanziarie delle fatture. Gli allestimenti e i lavori dei negozi contano tutti nell'anno (${euroPdf(s.allestimenti)}, quelli registrati); ammortamenti dei beni già in uso e imposte come il ${anno0}.`,
       ...(pn ? [`Il ${anno0} dai numeri è il bilancio con la merce al costo MODA (${nf1.format(pn.mercePct * 100)}% dei ricavi, ${euroPdf(pn.merce)}) al posto di acquisti e variazione delle rimanenze (${euroPdf(pn.merceBilancio)}); il bilancio depositato chiude con ${euroPdf(pn.bilancio)}, la differenza è la valutazione del magazzino di fine anno.`] : []),
     ]
     y = fineY() + 6

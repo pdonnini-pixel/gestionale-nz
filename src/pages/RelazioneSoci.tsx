@@ -12,7 +12,7 @@ import { usePeriod } from '../hooks/usePeriod'
 import { costruisciCruscotto, somma, type DatiCruscottoRaw } from '../lib/cruscotto'
 import {
   costruisciRelazione, frasiAssemblea, variazione, risultatoStessaResa, puntoPareggio, periodoRicavi, periodoModa,
-  ANNI_AMMORTAMENTO_ALLESTIMENTI, RUOLI_RELAZIONE_SOCI, type Coppia, type DatiRelazioneRaw, type Relazione, type NegozioRelazione,
+  RUOLI_RELAZIONE_SOCI, type Coppia, type DatiRelazioneRaw, type Relazione, type NegozioRelazione,
 } from '../lib/relazioneSoci'
 import { ColonneMensili, Scheda, Legenda, COLORI } from '../components/cruscotto/Grafici'
 
@@ -260,7 +260,7 @@ export default function RelazioneSoci() {
             </div>
             <div className="mt-3 space-y-1 text-xs text-slate-500">
               <p>Come si costruisce la stima. Ricavi: incassato più il mese in corso in proiezione più i mesi che mancano a budget (senza budget, l'anno prima con la crescita a parità). Merce: ricavi stimati per il costo della merce sul venduto dei report MODA ({nf1.format(s.mercePct * 100)}%), senza correzioni prese dal bilancio.</p>
-              <p>Costi: quelli registrati fino a {MESI_LUNGHI[s.meseConto - 1]} (l'ultimo mese con le paghe); i mesi che mancano valgono la media degli ultimi tre mesi registrati. Gli interessi sono fra le spese bancarie e finanziarie delle fatture. Gli allestimenti dell'anno entrano negli ammortamenti divisi in {ANNI_AMMORTAMENTO_ALLESTIMENTI} anni ({euro(s.quotaAllestimenti)}), sopra gli ammortamenti del {r.anno - 1}; imposte come il {r.anno - 1}.</p>
+              <p>Costi: quelli registrati fino a {MESI_LUNGHI[s.meseConto - 1]} (l'ultimo mese con le paghe); i mesi che mancano valgono la media degli ultimi tre mesi registrati. Gli interessi sono fra le spese bancarie e finanziarie delle fatture. Gli allestimenti e i lavori dei negozi contano tutti nell'anno ({euro(s.allestimenti)}, quelli registrati); ammortamenti dei beni già in uso e imposte come il {r.anno - 1}.</p>
               {pn && <p>Il {r.anno - 1} dai numeri è il bilancio con la merce al costo MODA ({nf1.format(pn.mercePct * 100)}% dei ricavi, {euro(pn.merce)}) al posto di acquisti e variazione delle rimanenze ({euro(pn.merceBilancio)}). Il bilancio depositato chiude con {euroSegno(pn.bilancio)}: la differenza è la valutazione del magazzino di fine anno.</p>}
             </div>
           </>

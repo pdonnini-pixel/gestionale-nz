@@ -43,12 +43,13 @@ describe('stimaRisultato', () => {
     expect(s.mercePct).toBeCloseTo(0.4)
     expect(s.merce).toBeCloseTo(4000)
   })
-  it('allestimenti negli ammortamenti in cinque anni, imposte come l\'anno prima, niente interessi doppi', () => {
-    expect(s.quotaAllestimenti).toBe(100)
-    expect(s.ammortamenti).toBe(160)
+  it('allestimenti tutti nell\'anno, ammortamenti e imposte come l\'anno prima, niente interessi doppi', () => {
+    expect(s.allestimenti).toBe(500)
+    expect(s.voci.find(v => v.nome.startsWith('Allestimenti'))!.totale).toBe(500)
+    expect(s.ammortamenti).toBe(60)
     expect(s.imposte).toBe(20)
-    // 10000 - 4000 - (1200 + 750) - 160 - 20
-    expect(s.risultato).toBeCloseTo(3870)
+    // 10000 - 4000 - (1200 + 750 + 500) - 60 - 20
+    expect(s.risultato).toBeCloseTo(3470)
   })
   it('anno prima dai numeri: il bilancio con la merce al costo MODA invece di acquisti e rimanenze', () => {
     // bilancio -50; merce del bilancio 900 - 100 = 800; MODA 50% di 2000 = 1000 → -50 + 800 - 1000
@@ -61,8 +62,8 @@ describe('stimaRisultato', () => {
     expect(stimaRisultato({ ricavi: 1, costi: [{ m: 1, g: 'personale', v: 1 }], modaAnno: null, modaPrima: null, bilancioPrima: null })).toBeNull()
   })
   it('punto di pareggio sui costi fissi e sul margine della merce', () => {
-    // fissi 1950 + 160 = 2110; margine 1 - 0,4 = 0,6
-    expect(puntoPareggio(s)).toBeCloseTo(2110 / 0.6)
+    // fissi 1950 + 500 + 60 = 2510; margine 1 - 0,4 = 0,6
+    expect(puntoPareggio(s)).toBeCloseTo(2510 / 0.6)
   })
 })
 
