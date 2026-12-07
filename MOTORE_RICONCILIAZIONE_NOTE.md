@@ -1,3 +1,35 @@
+## Controllo settimanale del 07/12/2026: pulito, e una trappola da non ripetere
+
+**Esito.** Otto giri del cron `reconcile-recurring-daily`, tutti riusciti, fra 48 e 53 secondi.
+202 agganci applicati, 7 proposte `to_confirm` lasciate in sospeso, 1 rifiutato, 2 manuali.
+Controllo d'insieme sulle 202 fatture toccate: nessuna pagata piu' del dovuto, nessun residuo
+negativo, nessuna «pagato» con residuo, nessuna aperta senza residuo. Parita' NZ/Zago identica:
+**486 funzioni, impronta `64c932c07440c743440271e226992efb`** su tutti e due.
+
+**Nessun aggancio su causale anonima**, questa settimana: 109 vengono dal recupero storico della
+`NZ_ONLY_20261204_564`, 3 da un estratto carta, 1 da una fattura citata in causale, 2 sono
+manuali. Gli altri hanno il nome o il numero nella causale.
+
+**La trappola, e vale per i prossimi controlli.** Guardando i 15 addebiti «EFFETTI RITIRATI»
+toccati dalla 564 si vede che in 8 casi le rate agganciate coprono molto meno dell'importo: un
+addebito da 26.123,00 con una sola rata da 274,16, uno da 51.162,64 con 16.110,83. Sembra un
+motore che chiude movimenti a vuoto. **Non lo e'**: quei 29 addebiti erano stati segnati
+`is_reconciled` il **04/09/2026**, ricostruiti dai PDF delle distinte, senza agganciare le
+scadenze, che restavano «chiuse a mano». La 564 ha agganciato solo le rate la cui composizione
+tornava entro due centesimi ed era unica; le altre restano fuori, con il motivo scritto in
+`_bkp_riba_aggancio_proposte_20261204`. Lo scarto esisteva gia' da settembre e non e' stato
+creato dagli agganci della settimana.
+
+**L'errore di metodo che ho fatto io, da non rifare.** Alla prima passata avevo classificato gli
+agganci con una `CASE` sulla causale e avevo concluso «124 con nome o numero, zero anonimi».
+Controllando davvero se il nome del fornitore comparisse nel testo, di quei 124 ne restavano
+**13**: gli altri 111 erano «EFFETTI RITIRATI», cioe' documentali, ma la mia etichetta li aveva
+messi nel posto giusto per il motivo sbagliato. **La classificazione va fatta sulla nota del
+log** (`reconciliation_log.notes`, che dice da dove nasce l'aggancio), non su una regexp della
+causale inventata al momento: e' lo stesso errore del 09/11 con la finestra -10/+3, in un'altra
+forma. Quando il giudizio dipende da un criterio, si usa il criterio del motore, non uno che gli
+somiglia.
+
 ## «EFFETTI RITIRATI»: i candidati sono gli effetti della distinta (01/12/2026)
 
 Migration `20261201_507` (NZ + Zago, impronta del corpo identica al byte fra repo e
