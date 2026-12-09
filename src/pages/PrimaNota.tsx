@@ -75,10 +75,10 @@ import { isIncassoKind,
 } from '../lib/primaNotaIncassi'
 import {
   quadraturaConti, quadraturaContante, saldiProgressivi, prevDay,
-  type PnTxSnapshot, type PnClosingLite, type QuadraturaConto, type QuadraturaContante,
+  type PnTxSnapshot, type PnClosingLite, type PnClosingPrima, type QuadraturaConto, type QuadraturaContante,
 } from '../lib/primaNotaQuadratura'
 import {
-  abbinaStipendi, buildStipendioRow, nomeDipendente, competenzaLabel, competenzeCandidate, STIPENDI_COLUMN_WIDTHS, addebitoBanca,
+  abbinaStipendi, stipendiRientrati, buildStipendioRow, nomeDipendente, competenzaLabel, competenzeCandidate, STIPENDI_COLUMN_WIDTHS, addebitoBanca,
   type PnSlip, type PnFlusso,
 } from '../lib/primaNotaStipendi'
 import { prepaidBalances, nettoCarta, conSaldoProgressivo, type PrepaidBalance, debitCardsFromMovements, debitCardLabel, bankShortName,
@@ -242,6 +242,7 @@ export default function PrimaNota() {
   // Quadratura: movimenti di una finestra larga intorno al periodo (per i saldi della banca) e chiusure di cassa del periodo
   const [winRaw, setWinRaw] = useState<WinRow[]>([])
   const [closings, setClosings] = useState<PnClosingLite[]>([])
+  const [closingsPrima, setClosingsPrima] = useState<PnClosingPrima[]>([])
   // Spiegazione della differenza di quadratura (si apre dal riquadro rosso)
   const [quadSpiega, setQuadSpiega] = useState(false)
   // Dipendenti: buste paga dei mesi candidati (mese prima e mese del pagamento)
@@ -387,12 +388,19 @@ export default function PrimaNota() {
           fdMap.set(f.bank_transaction_id, list)
         }
       }
-      setRawMovements(baseMovs.map(m => ({
+      const mapped = baseMovs.map(m => ({
         ...m,
         supplier: m.suppliers ? { name: m.suppliers.ragione_sociale ?? m.suppliers.name, partita_iva: m.suppliers.partita_iva } : null,
         payables: payMap.get(m.id) ?? [],
         fiscal_deadlines: fdMap.get(m.id) ?? [],
+      }))
+      // Netto restituito e rinviato: l'entrata diventa «Stipendi» e la
+      // disposizione di rinvio non resta fra quelle senza buste.
+      const rientri = stipendiRientrati(mapped.map(m => ({
+        id: m.id, transaction_date: m.transaction_date, amount: Number(m.amount), description: m.description,
+        bank_account_id: m.bank_account_id, kind: classifyMovement(m),
       })))
+      setRawMovements(mapped.map(m => (rientri.has(m.id) ? { ...m, stipendio_rientrato: rientri.get(m.id) ?? null } : m)))
     } catch (e) {
       // Estrae messaggio leggibile da Error, oggetti Supabase ({message,details,code}), o stringifica
       let msg: string
@@ -516,7 +524,7 @@ export default function PrimaNota() {
         .gte('transaction_date', addDays(dateStart, -45))
         .lte('transaction_date', addDays(dateEnd, 15))
       if (bankAccountId !== 'all') winQ = winQ.eq('bank_account_id', bankAccountId)
-      const [preRes, clRes] = await Promise.all([
+      const [preRes, clRes, prevRes] = await Promise.all([
         winQ.limit(10000),
         supabase
           .from('outlet_daily_closings')
@@ -526,7 +534,18 @@ export default function PrimaNota() {
           .lte('closing_date', dateEnd)
           .neq('status', 'bozza')
           .limit(5000),
+        // Ultime chiusure prima del periodo: il fondo che hanno lasciato in
+        // cassa è il fondo d'apertura quando la prima chiusura non lo scrive.
+        supabase
+          .from('outlet_daily_closings')
+          .select('outlet_id, closing_date, cash_float_declared, cash_pending_declared')
+          .eq('company_id', companyId)
+          .gte('closing_date', addDays(dateStart, -31))
+          .lt('closing_date', dateStart)
+          .neq('status', 'bozza')
+          .limit(5000),
       ])
+      setClosingsPrima((prevRes.data ?? []) as PnClosingPrima[])
       type PreRow = { id: string; bank_account_id: string | null; transaction_date: string; posting_date: string | null; amount: number; fetched_at: string | null; snapshot: string | number | null }
       setWinRaw(((preRes.data ?? []) as unknown as PreRow[]).map(r => ({
         id: r.id, bank_account_id: r.bank_account_id, transaction_date: r.transaction_date, posting_date: r.posting_date || null, amount: Number(r.amount),
@@ -554,7 +573,7 @@ export default function PrimaNota() {
       })))
     } catch (e) {
       console.error('[PrimaNota] quadratura:', e)
-      setWinRaw([]); setClosings([])
+      setWinRaw([]); setClosings([]); setClosingsPrima([])
       setError(msgErrore('quadratura', e))
     }
   }, [companyId, dateStart, dateEnd, bankAccountId])
@@ -886,8 +905,20 @@ export default function PrimaNota() {
   // Dipendenti ed emolumenti: le disposizioni «stipendi» del periodo abbinate
   // alle buste paga, una riga per dipendente con il collegamento al flusso.
   const stipendiFlussi = useMemo<PnFlusso[]>(
-    () => movements.filter(m => classifyMovement(m) === 'stipendi').map(m => ({ id: m.id, transaction_date: basisDate(m), amount: Number(m.amount), description: m.description, bank_account_id: m.bank_account_id })),
-    [movements, basisDate],
+    () => {
+      // Le entrate dei netti rientrati sono «Stipendi» ma non sono disposizioni:
+      // restano fuori dai flussi e si legano alla disposizione che le rinvia.
+      const rientroDi = new Map<string, Movement>()
+      for (const m of rawMovements) if (m.stipendio_rientrato) rientroDi.set(m.stipendio_rientrato, m)
+      return movements.filter(m => classifyMovement(m) === 'stipendi' && Number(m.amount) < 0).map(m => {
+        const e = rientroDi.get(m.id)
+        return {
+          id: m.id, transaction_date: basisDate(m), amount: Number(m.amount), description: m.description, bank_account_id: m.bank_account_id,
+          rientro: e ? { id: e.id, transaction_date: basisDate(e), amount: Number(e.amount), description: e.description } : null,
+        }
+      })
+    },
+    [movements, rawMovements, basisDate],
   )
   const stipendi = useMemo(() => abbinaStipendi(stipendiFlussi, slips), [stipendiFlussi, slips])
   const bankNameOf = useCallback((id: string | null) => (id ? bankAccounts.find(b => b.id === id)?.bank_name ?? '—' : ''), [bankAccounts])
@@ -1152,8 +1183,8 @@ export default function PrimaNota() {
     return map
   }, [quadratura])
   const quadContante = useMemo<QuadraturaContante>(
-    () => quadraturaContante(movements.map(m => ({ amount: Number(m.amount), description: m.description, isVersamento: classifyMovement(m) === 'versamento' })), closings),
-    [movements, closings],
+    () => quadraturaContante(movements.map(m => ({ amount: Number(m.amount), description: m.description, isVersamento: classifyMovement(m) === 'versamento' })), closings, closingsPrima),
+    [movements, closings, closingsPrima],
   )
   const accountName = (id: string) => bankAccounts.find(b => b.id === id)?.bank_name ?? '—'
   const fmtDateTime = (iso: string | null) => (iso ? new Date(iso).toLocaleString('it-IT', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '—')
@@ -1356,6 +1387,18 @@ export default function PrimaNota() {
           '', fmtDate(x.flusso.transaction_date), bankNameOf(x.flusso.bank_account_id), x.info.id_flusso ?? '', x.info.n_pagamenti ?? '',
           x.info.importo_bonifici ?? Math.round(-x.flusso.amount * 100) / 100, x.info.commissioni ?? '', addebitoBanca(x.flusso, x.info), x.flusso.description ?? '',
         ] })),
+      )
+    }
+    if (stipendi.rinvii.length > 0) {
+      dipRows.push(
+        { kind: 'blank', cells: [] },
+        { kind: 'section', cells: ['Netti restituiti e rinviati'] },
+        { kind: 'header', cells: ['', 'Rientrato il', 'Importo rientrato', 'Rinviato il', 'Conto Banca', 'ID flusso', 'Addebito in banca', 'Causale del rientro'] },
+        ...stipendi.rinvii.map((x): StyledRow => ({ kind: 'data', cells: [
+          '', fmtDate(x.rientro.transaction_date), Math.round(x.rientro.amount * 100) / 100, fmtDate(x.flusso.transaction_date), bankNameOf(x.flusso.bank_account_id),
+          x.info.id_flusso ?? '', addebitoBanca(x.flusso, x.info), x.rientro.description ?? '',
+        ] })),
+        { kind: 'text', cells: ['Il netto era già pagato con la disposizione del mese: la banca lo ha riportato indietro (entrata dello stesso importo) e la nuova disposizione lo ha pagato di nuovo. Le due righe si annullano, la busta resta una.'] },
       )
     }
     addStyledSheet(wb, { name: 'Dipendenti ed emolumenti', rows: dipRows, widths: STIPENDI_COLUMN_WIDTHS, moneyHeaders: ['Netto', 'Importo flusso', 'Commissioni flusso', 'Addebito in banca'], tabColor: '7030A0' })
@@ -1919,7 +1962,8 @@ export default function PrimaNota() {
               <span>Versamenti dichiarati <strong className="tabular-nums">{fmt(quadContante.cassa.versamenti_dichiarati)}</strong> ({quadContante.cassa.n_versamenti_dichiarati}), ritrovati in banca <strong className="tabular-nums">{fmt(quadContante.cassa.versamenti_trovati_in_banca)}</strong> ({quadContante.cassa.n_versamenti_trovati})</span>
               <span>Fondo + da versare: inizio <strong className="tabular-nums">{quadContante.cassa.fondo_iniziale != null ? fmt(quadContante.cassa.fondo_iniziale) : 'n.d.'}</strong>, fine contato <strong className="tabular-nums">{quadContante.cassa.fondo_finale != null ? fmt(quadContante.cassa.fondo_finale) : 'n.d.'}</strong>, fine calcolato <strong className="tabular-nums">{quadContante.cassa.fondo_finale_calcolato != null ? fmt(quadContante.cassa.fondo_finale_calcolato) : 'n.d.'}</strong>
                 {quadContante.cassa.differenza != null && <> · differenza <strong className={`tabular-nums ${Math.abs(quadContante.cassa.differenza) < 0.005 ? 'text-emerald-700' : 'text-red-700'}`}>{fmt(quadContante.cassa.differenza)}</strong></>}
-                {quadContante.cassa.fondo_iniziale == null && <span className="text-slate-400"> (il primo giorno di almeno {labels.art.un} parte senza fondo noto: la quadratura cassa comincia dal periodo successivo)</span>}
+                {quadContante.cassa.fondo_iniziale == null && <span className="text-slate-400"> (il primo giorno di almeno {labels.art.un} parte senza fondo noto, né nella chiusura né in quella del giorno prima: la quadratura cassa comincia dal periodo successivo)</span>}
+                {quadContante.cassa.fondo_iniziale != null && quadContante.cassa.fondo_da_chiusura_prima > 0 && <span className="text-slate-400"> (fondo d'inizio di {quadContante.cassa.fondo_da_chiusura_prima} su {quadContante.cassa.outlets} preso dalla chiusura del giorno prima del periodo)</span>}
               </span>
             </>) : (
               <span className="text-slate-400">Nessuna chiusura di cassa nel periodo: il contante si legge solo dal lato banca (le chiusure partono dal 01/09/2026).</span>
@@ -2439,6 +2483,20 @@ export default function PrimaNota() {
             ))}
           </ul>
           <div className="text-xs mt-1">Se le buste del mese sono già importate in Costo del personale, l'importo del flusso non coincide con nessun gruppo di netti: da guardare con lo studio paghe.</div>
+        </div>
+      )}
+
+      {stipendi.rinvii.length > 0 && (
+        <div className="bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 mb-4 text-sm text-slate-700">
+          <div className="font-medium mb-1">Netti restituiti e rinviati</div>
+          <ul className="text-xs space-y-0.5">
+            {stipendi.rinvii.map(x => (
+              <li key={x.flusso.id}>
+                rientrati <strong className="tabular-nums">{fmt(x.rientro.amount)}</strong> il {fmtDate(x.rientro.transaction_date)} · rinviati il {fmtDate(x.flusso.transaction_date)} con il flusso {x.info.id_flusso ?? '—'} · {bankNameOf(x.flusso.bank_account_id)}
+              </li>
+            ))}
+          </ul>
+          <div className="text-xs mt-1">La busta era già pagata: l'entrata e il rinvio si annullano, non c'è niente da chiarire.</div>
         </div>
       )}
 

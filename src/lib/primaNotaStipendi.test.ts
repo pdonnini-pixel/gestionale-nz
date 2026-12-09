@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import {
-  parseFlusso, competenzeCandidate, abbinaStipendi, buildStipendioRow, nomeDipendente, competenzaLabel, addebitoBanca,
+  parseFlusso, competenzeCandidate, abbinaStipendi, stipendiRientrati, buildStipendioRow, nomeDipendente, competenzaLabel, addebitoBanca,
   type PnFlusso, type PnSlip,
 } from './primaNotaStipendi'
 
@@ -169,5 +169,38 @@ describe('addebitoBanca: la cifra che lo studio cerca sull\'estratto conto', () 
     expect(addebitoBanca(null, { id_flusso: 'x', n_pagamenti: 6, importo_bonifici: 6693, commissioni: 10.5 })).toBe(6703.5)
     expect(addebitoBanca(null, { id_flusso: 'x', n_pagamenti: 1, importo_bonifici: 100, commissioni: null })).toBe(100)
     expect(addebitoBanca(null, null)).toBe('')
+  })
+})
+
+// Caso vero di NZ del 12/11/2026, con nomi inventati: la dipendente restituisce
+// il netto («BONIFICO ERRATO») e lo stesso giorno parte una disposizione con un
+// solo pagamento dello stesso importo.
+describe('stipendiRientrati: netto restituito e rinviato', () => {
+  const rinvio = { id: 'R', transaction_date: '2026-11-12', amount: -919.41, bank_account_id: 'mps', kind: 'stipendi',
+    description: 'Causale: DISPOSIZ.PER EMOLUMENTI - Descrizione: FILIALE DISPONENTE 2430 ID FLUSSO CBI: 139181023 NUM. TOT. PAGAMENTI: 1 IMPORTO BONIFICI: 918,66 IMPORTO COMMISSIONI: 0,75 ORD.ORIG:' }
+  const entrata = { id: 'E', transaction_date: '2026-11-12', amount: 918.66, bank_account_id: 'mps', kind: 'da_chiarire',
+    description: 'Causale: BONIFICO PER ORDINE/CONTO - Descrizione: ORD: ROSSI ANNA RI: BONIFICO ERRATO' }
+  it('lega l\'entrata alla disposizione di rinvio', () => {
+    expect(stipendiRientrati([rinvio, entrata])).toEqual(new Map([['E', 'R']]))
+  })
+  it('non lega se cambia il conto, l\'importo o se i giorni sono troppi', () => {
+    expect(stipendiRientrati([rinvio, { ...entrata, bank_account_id: 'bcc' }]).size).toBe(0)
+    expect(stipendiRientrati([rinvio, { ...entrata, amount: 918.65 }]).size).toBe(0)
+    expect(stipendiRientrati([rinvio, { ...entrata, transaction_date: '2026-10-31' }]).size).toBe(0)
+    expect(stipendiRientrati([rinvio, { ...entrata, transaction_date: '2026-11-15' }]).size).toBe(0)
+  })
+  it('non lega un\'entrata già spiegata (un incasso POS) né una disposizione con più pagamenti', () => {
+    expect(stipendiRientrati([rinvio, { ...entrata, kind: 'pos' }]).size).toBe(0)
+    expect(stipendiRientrati([{ ...rinvio, description: rinvio.description.replace('PAGAMENTI: 1', 'PAGAMENTI: 2') }, entrata]).size).toBe(0)
+  })
+  it('due entrate possibili alla stessa distanza: non sceglie', () => {
+    expect(stipendiRientrati([rinvio, entrata, { ...entrata, id: 'E2' }]).size).toBe(0)
+  })
+  it('in abbinaStipendi il rinvio senza buste va fra i rinvii, non fra le disposizioni senza buste', () => {
+    const f: PnFlusso = { id: 'R', transaction_date: '2026-11-12', amount: -919.41, bank_account_id: 'mps', description: rinvio.description,
+      rientro: { id: 'E', transaction_date: '2026-11-12', amount: 918.66, description: entrata.description } }
+    const res = abbinaStipendi([f], [])
+    expect(res.flussi_non_abbinati).toEqual([])
+    expect(res.rinvii.map(x => [x.flusso.id, x.rientro.id])).toEqual([['R', 'E']])
   })
 })
