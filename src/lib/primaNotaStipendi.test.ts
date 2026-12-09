@@ -193,8 +193,9 @@ describe('stipendiRientrati: netto restituito e rinviato', () => {
     expect(stipendiRientrati([rinvio, { ...entrata, kind: 'pos' }]).size).toBe(0)
     expect(stipendiRientrati([{ ...rinvio, description: rinvio.description.replace('PAGAMENTI: 1', 'PAGAMENTI: 2') }, entrata]).size).toBe(0)
   })
-  it('due entrate possibili alla stessa distanza: non sceglie', () => {
+  it('due entrate possibili: non sceglie, anche a distanze diverse', () => {
     expect(stipendiRientrati([rinvio, entrata, { ...entrata, id: 'E2' }]).size).toBe(0)
+    expect(stipendiRientrati([rinvio, entrata, { ...entrata, id: 'E2', transaction_date: '2026-11-05' }]).size).toBe(0)
   })
   it('in abbinaStipendi il rinvio senza buste va fra i rinvii, non fra le disposizioni senza buste', () => {
     const f: PnFlusso = { id: 'R', transaction_date: '2026-11-12', amount: -919.41, bank_account_id: 'mps', description: rinvio.description,

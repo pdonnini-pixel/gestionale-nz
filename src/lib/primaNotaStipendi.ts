@@ -253,8 +253,7 @@ export const STIPENDI_COLUMN_WIDTHS = [32, 18, 16, 12, 12, 28, 22, 12, 10, 14, 1
 // Regola: un'entrata ancora senza spiegazione (da chiarire o rimborso), sullo
 // stesso conto, dello stesso importo dei bonifici di una disposizione di
 // emolumenti con un solo pagamento, da 10 giorni prima a 2 giorni dopo la
-// disposizione. Se le entrate possibili sono più d'una alla stessa distanza
-// non si sceglie.
+// disposizione. Se le entrate possibili sono più d'una non si sceglie.
 
 export type MovPerRientro = {
   id: string
@@ -284,9 +283,8 @@ export function stipendiRientrati(movs: MovPerRientro[]): Map<string, string> {
       .filter(e => !out.has(e.id) && e.bank_account_id === f.bank_account_id && Math.abs(r2(e.amount) - target) < 0.005)
       .map(e => ({ e, d: giorni(f.transaction_date, e.transaction_date) }))
       .filter(c => c.d >= -2 && c.d <= 10)
-      .sort((a, b) => Math.abs(a.d) - Math.abs(b.d))
-    if (cands.length === 0) continue
-    if (cands.length > 1 && Math.abs(cands[1].d) === Math.abs(cands[0].d)) continue
+    // Una sola entrata possibile, altrimenti non si sceglie: resta da chiarire.
+    if (cands.length !== 1) continue
     out.set(cands[0].e.id, f.id)
   }
   return out

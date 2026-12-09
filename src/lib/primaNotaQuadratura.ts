@@ -351,7 +351,7 @@ export type QuadraturaContante = {
     al: string
     /** Fondo + da versare della prima chiusura di ogni outlet; null se almeno un outlet parte senza fondo noto. */
     fondo_iniziale: number | null
-    /** Negozi il cui fondo iniziale viene dalla chiusura del giorno prima del periodo (la prima chiusura non lo scrive). */
+    /** Negozi il cui fondo iniziale viene dall'ultima chiusura prima del periodo, al massimo 7 giorni prima (la prima chiusura non lo scrive). */
     fondo_da_chiusura_prima: number
     contanti_incassati: number
     spese: number
@@ -365,6 +365,12 @@ export type QuadraturaContante = {
     differenza: number | null
   }
 }
+
+// Oltre una settimana senza chiusure il fondo lasciato allora non è più una
+// base affidabile (contante nel frattempo non registrato): meglio «n.d.».
+const GIORNI_MAX_CHIUSURA_PRIMA = 7
+const giorniFra = (a: string, b: string): number =>
+  Math.round((new Date(`${b}T00:00:00`).getTime() - new Date(`${a}T00:00:00`).getTime()) / 86400000)
 
 /** Ultima chiusura prima del periodo, per negozio: serve il fondo che ha lasciato in cassa. */
 export type PnClosingPrima = Pick<PnClosingLite, 'outlet_id' | 'closing_date' | 'cash_float_declared' | 'cash_pending_declared'>
@@ -407,7 +413,8 @@ export function quadraturaContante(
       if (fondo_iniziale != null) fondo_iniziale += num(first.cash_float_opening) + num(first.cash_pending_opening)
     } else {
       const prima = precedenti
-        .filter(p => p.outlet_id === first.outlet_id && p.closing_date < first.closing_date)
+        .filter(p => p.outlet_id === first.outlet_id && p.closing_date < first.closing_date
+          && giorniFra(p.closing_date, first.closing_date) <= GIORNI_MAX_CHIUSURA_PRIMA)
         .sort((a, b) => b.closing_date.localeCompare(a.closing_date))[0]
       if (!prima || prima.cash_float_declared == null || fondo_iniziale == null) fondo_iniziale = null
       else { fondo_iniziale += num(prima.cash_float_declared) + num(prima.cash_pending_declared); fondo_da_chiusura_prima++ }

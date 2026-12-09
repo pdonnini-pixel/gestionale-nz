@@ -545,6 +545,7 @@ export default function PrimaNota() {
           .neq('status', 'bozza')
           .limit(5000),
       ])
+      if (prevRes.error) console.warn('[PrimaNota] chiusure prima del periodo:', prevRes.error)
       setClosingsPrima((prevRes.data ?? []) as PnClosingPrima[])
       type PreRow = { id: string; bank_account_id: string | null; transaction_date: string; posting_date: string | null; amount: number; fetched_at: string | null; snapshot: string | number | null }
       setWinRaw(((preRes.data ?? []) as unknown as PreRow[]).map(r => ({
@@ -1962,8 +1963,8 @@ export default function PrimaNota() {
               <span>Versamenti dichiarati <strong className="tabular-nums">{fmt(quadContante.cassa.versamenti_dichiarati)}</strong> ({quadContante.cassa.n_versamenti_dichiarati}), ritrovati in banca <strong className="tabular-nums">{fmt(quadContante.cassa.versamenti_trovati_in_banca)}</strong> ({quadContante.cassa.n_versamenti_trovati})</span>
               <span>Fondo + da versare: inizio <strong className="tabular-nums">{quadContante.cassa.fondo_iniziale != null ? fmt(quadContante.cassa.fondo_iniziale) : 'n.d.'}</strong>, fine contato <strong className="tabular-nums">{quadContante.cassa.fondo_finale != null ? fmt(quadContante.cassa.fondo_finale) : 'n.d.'}</strong>, fine calcolato <strong className="tabular-nums">{quadContante.cassa.fondo_finale_calcolato != null ? fmt(quadContante.cassa.fondo_finale_calcolato) : 'n.d.'}</strong>
                 {quadContante.cassa.differenza != null && <> · differenza <strong className={`tabular-nums ${Math.abs(quadContante.cassa.differenza) < 0.005 ? 'text-emerald-700' : 'text-red-700'}`}>{fmt(quadContante.cassa.differenza)}</strong></>}
-                {quadContante.cassa.fondo_iniziale == null && <span className="text-slate-400"> (il primo giorno di almeno {labels.art.un} parte senza fondo noto, né nella chiusura né in quella del giorno prima: la quadratura cassa comincia dal periodo successivo)</span>}
-                {quadContante.cassa.fondo_iniziale != null && quadContante.cassa.fondo_da_chiusura_prima > 0 && <span className="text-slate-400"> (fondo d'inizio di {quadContante.cassa.fondo_da_chiusura_prima} su {quadContante.cassa.outlets} preso dalla chiusura del giorno prima del periodo)</span>}
+                {quadContante.cassa.fondo_iniziale == null && <span className="text-slate-400"> (il primo giorno di almeno {labels.art.un} parte senza fondo noto, né nella chiusura né in una chiusura dei 7 giorni prima: la quadratura cassa comincia dal periodo successivo)</span>}
+                {quadContante.cassa.fondo_iniziale != null && quadContante.cassa.fondo_da_chiusura_prima > 0 && <span className="text-slate-400"> (fondo d'inizio di {quadContante.cassa.fondo_da_chiusura_prima} su {quadContante.cassa.outlets} preso dall'ultima chiusura prima del periodo, al massimo 7 giorni prima)</span>}
               </span>
             </>) : (
               <span className="text-slate-400">Nessuna chiusura di cassa nel periodo: il contante si legge solo dal lato banca (le chiusure partono dal 01/09/2026).</span>

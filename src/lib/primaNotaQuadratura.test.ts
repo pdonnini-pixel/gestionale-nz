@@ -195,6 +195,9 @@ describe('quadraturaContante', () => {
     expect(quadraturaContante(bank, closings, []).cassa?.fondo_iniziale).toBeNull()
     expect(quadraturaContante(bank, closings, [{ outlet_id: 'A', closing_date: '2026-10-31', cash_float_declared: null, cash_pending_declared: 20 }]).cassa?.fondo_iniziale).toBeNull()
     expect(quadraturaContante(bank, closings, [{ outlet_id: 'B', closing_date: '2026-10-31', cash_float_declared: 400, cash_pending_declared: 0 }]).cassa?.fondo_iniziale).toBeNull()
+    // chiusura troppo lontana (più di 7 giorni prima della prima del periodo)
+    expect(quadraturaContante(bank, closings, [{ outlet_id: 'A', closing_date: '2026-10-24', cash_float_declared: 400, cash_pending_declared: 0 }]).cassa?.fondo_iniziale).toBeNull()
+    expect(quadraturaContante(bank, closings, [{ outlet_id: 'A', closing_date: '2026-10-25', cash_float_declared: 400, cash_pending_declared: 0 }]).cassa?.fondo_iniziale).toBe(400)
   })
 })
 
