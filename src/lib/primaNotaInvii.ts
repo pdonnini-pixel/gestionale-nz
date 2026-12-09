@@ -36,7 +36,19 @@ export type DocumentoPrimaNota = {
   year: number | null;
   month: number | null;
   uploaded_at: string | null;
+  note?: string | null;
 };
+
+/**
+ * File scaricato con «Forza e scarica il file» quando il controllo
+ * «Pronto per lo studio?» aveva ancora voci da sistemare (Patrizio, 09/12/2026).
+ * Il segno sta nella nota del documento in archivio e nel nome del file.
+ */
+export const NOTA_INCOMPLETO = 'Incompleto: mandato prima che fosse pronto.';
+
+export function eIncompleto(doc: Pick<DocumentoPrimaNota, 'note' | 'file_name'>): boolean {
+  return (doc.note ?? '').startsWith(NOTA_INCOMPLETO) || / INCOMPLETO /.test(doc.file_name);
+}
 
 export type InvioPrimaNota = {
   id: string;
@@ -118,7 +130,7 @@ export async function caricaDocumentiPrimaNota(
   month: number | null,
 ): Promise<DocumentoPrimaNota[]> {
   let q = supabase.from('import_documents')
-    .select('id, file_name, file_size, storage_bucket, file_path, year, month, uploaded_at')
+    .select('id, file_name, file_size, storage_bucket, file_path, year, month, uploaded_at, note')
     .eq('company_id', companyId)
     .eq('funzione', FUNZIONE_ARCHIVIO)
     .eq('year', year)

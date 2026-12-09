@@ -87,7 +87,7 @@ import { prepaidBalances, nettoCarta, conSaldoProgressivo, type PrepaidBalance, 
 } from '../lib/cartaEstratto'
 import { archiviaFile, urlFileArchiviato } from '../lib/archivioFile'
 import {
-  archiviaExportPrimaNota, caricaDocumentiPrimaNota, caricaInvii, registraInvio, annullaInvio,
+  archiviaExportPrimaNota, eIncompleto, NOTA_INCOMPLETO, caricaDocumentiPrimaNota, caricaInvii, registraInvio, annullaInvio,
   statoInvio, destinatarioProposto, periodoInChiaro,
   type DocumentoPrimaNota, type InvioPrimaNota,
 } from '../lib/primaNotaInvii'
@@ -1573,10 +1573,12 @@ export default function PrimaNota() {
     // (ExcelJS ci mette dentro l'ora), e in archivio resterebbe una copia che
     // non è quella spedita. Prima si scarica, poi si archivia: se l'archivio
     // non risponde il file è comunque in mano a chi lo stava aspettando.
-    const nomeExport = nomeFile('Prima nota', 'xlsx')
+    const incompleto = forzato && aperte.length > 0
+    const nomeExport = nomeFile(incompleto ? 'Prima nota INCOMPLETO' : 'Prima nota', 'xlsx')
     const blob = await workbookBlob(wb)
     scaricaBlob(blob, nomeExport)
-    await archiviaExport(blob, nomeExport)
+    await archiviaExport(blob, nomeExport,
+      incompleto ? `${NOTA_INCOMPLETO} Mancava: ${aperte.map(c => c.titolo).join('; ')}.` : null)
   }
 
   // ── Il file che va allo studio: archivio e invii ──────────────────────────
@@ -1608,7 +1610,7 @@ export default function PrimaNota() {
   // Il file è già stato scaricato quando questa parte gira: qualunque cosa vada
   // storta qui si dice e si lascia stare, mai un'eccezione che risale a chi ha
   // premuto Excel e si è già visto arrivare il file.
-  const archiviaExport = async (blob: Blob, nome: string) => {
+  const archiviaExport = async (blob: Blob, nome: string, note: string | null = null) => {
     const avvisa = (perche: string) => toast({
       type: 'warning',
       message: `Il file è stato scaricato, ma non è finito in archivio (${perche}). Riprova l'export più tardi.`,
@@ -1618,7 +1620,7 @@ export default function PrimaNota() {
       const { data: sess } = await supabase.auth.getUser()
       const esito = await archiviaExportPrimaNota({
         blob, nomeFile: nome, companyId: company.id, userId: sess?.user?.id ?? null,
-        year, month: month || null,
+        year, month: month || null, note,
       })
       if (esito.errore) { avvisa(esito.errore); return }
       toast({ type: 'success', message: 'File scaricato e archiviato: lo ritrovi qui sotto, in «File mandati fuori».' })
@@ -1846,6 +1848,12 @@ export default function PrimaNota() {
                 <li key={doc.id} className="py-2 flex flex-wrap items-center gap-x-3 gap-y-1">
                   <span className="text-sm text-slate-800 font-medium">{doc.file_name}</span>
                   <span className="text-xs text-slate-500">generato il {fmtDate(doc.uploaded_at)}</span>
+                  {eIncompleto(doc) && (
+                    <span title={doc.note ?? 'Scaricato con «Forza e scarica il file» prima che fosse pronto'}
+                      className="text-xs px-2 py-0.5 rounded-full bg-orange-50 text-orange-800 border border-orange-200">
+                      incompleto
+                    </span>
+                  )}
                   {st.inviato ? (
                     <span className="text-xs px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">
                       mandato il {fmtDate(st.ultimo!.inviato_il)} a {st.ultimo!.destinatario}
