@@ -50,7 +50,7 @@ import ZonaTrascina from '../components/ui/ZonaTrascina'
 import { useCompanyLabels } from '../hooks/useCompanyLabels'
 import { adattaTermini } from '../lib/terminiPdv'
 import { useState, useEffect, useMemo, useCallback, useRef } from 'react'
-import { Download, FileSpreadsheet, Calendar, Filter, RefreshCw, Loader2, Landmark, Receipt, Store, Scale, Users, CreditCard, Upload, Paperclip } from 'lucide-react'
+import { Download, FileSpreadsheet, Calendar, Filter, RefreshCw, Loader2, Landmark, Receipt, Store, Scale, Users, CreditCard, Upload, Paperclip, CheckCircle2, AlertTriangle, ChevronDown } from 'lucide-react'
 import { supabase } from '../lib/supabase'
 import { fetchAllPaged } from '../lib/fetchAllPaged'
 import { formatOutletName } from '../lib/formatters'
@@ -91,6 +91,7 @@ import {
   statoInvio, destinatarioProposto, periodoInChiaro,
   type DocumentoPrimaNota, type InvioPrimaNota,
 } from '../lib/primaNotaInvii'
+import { controlliPerLoStudio, esitoPronta, type Controllo, type DestinazioneControllo } from '../lib/primaNotaPronta'
 import { useToast } from '../components/Toast'
 import { Modal } from '../components/ui/Modal'
 import { useCompany } from '../hooks/useCompany'
@@ -1174,7 +1175,11 @@ export default function PrimaNota() {
   }
   const toggleOutlet = (id: string) => setOutletFilter(cur => (cur === id ? null : id))
   // Cambiando periodo, conto o vista il filtro a clic si azzera
-  useEffect(() => { setKindFilter(null); setFonteFilter(null); setOutletFilter(null) }, [year, month, bankAccountId, view])
+  // Filtro per tipo chiesto dal riquadro «Pronto per lo studio?» insieme al
+  // cambio di scheda: l'effetto qui sotto azzera i filtri a ogni cambio di
+  // scheda, quindi il filtro chiesto si applica dopo l'azzeramento.
+  const kindDopoCambio = useRef<MovementKind | null>(null)
+  useEffect(() => { setKindFilter(kindDopoCambio.current); kindDopoCambio.current = null; setFonteFilter(null); setOutletFilter(null) }, [year, month, bankAccountId, view])
 
   const totals = useMemo(() => {
     const dare = movements.filter(m => m.amount > 0).reduce((s, m) => s + m.amount, 0)
@@ -1207,6 +1212,40 @@ export default function PrimaNota() {
   const accountName = (id: string) => bankAccounts.find(b => b.id === id)?.bank_name ?? '—'
   const fmtDateTime = (iso: string | null) => (iso ? new Date(iso).toLocaleString('it-IT', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '—')
   // Confini del periodo per data operazione: il saldo iniziale è al giorno prima, quello finale all'ultimo giorno
+  // Riquadro «Pronto per lo studio?»: le voci che mancano prima di mandare il
+  // file, con gli stessi numeri delle schede (logica in primaNotaPronta.ts).
+  const controlliStudio = useMemo<Controllo[]>(() => {
+    const daCh = movements.filter(m => classifyMovement(m) === 'da_chiarire')
+    const nomeConto = (id: string): string => {
+      const a = bankAccounts.find(b => b.id === id)
+      const fin = (a?.iban ?? a?.account_name ?? '').replace(/\s/g, '').slice(-4)
+      return a ? `${bankShortName(a.bank_name)}${fin ? ` ${fin}` : ''}` : '—'
+    }
+    const senzaNeg = incassi.filter(x => !x.a.outlet_id)
+    return controlliPerLoStudio({
+      daChiarire: { n: daCh.length, importo: r2(daCh.reduce((t, m) => t + Math.abs(Number(m.amount)), 0)) },
+      conti: quadratura.map(q => ({ nome: nomeConto(q.bank_account_id), stato: q.stato, differenza: q.differenza })),
+      contante: quadContante.cassa ? { fondoNoto: quadContante.cassa.fondo_iniziale != null, differenza: quadContante.cassa.differenza, nChiusure: quadContante.cassa.n_chiusure } : null,
+      carte: {
+        estratti: carteTot.n, addebitiAttesi: carteTot.addebitiAttesi, addebitiTrovati: carteTot.addebitiTrovati,
+        spese: carteTot.speseN + carteTot.debitoN, speseConFattura: carteTot.fattureAgganciate + carteTot.debitoFatture,
+      },
+      incassi: { n: incassi.length, senzaNegozio: senzaNeg.length, importoSenzaNegozio: r2(senzaNeg.reduce((t, x) => t + Number(x.m.amount), 0)) },
+      stipendi: { flussi: stipendi.n_flussi, flussiSenzaBuste: stipendi.flussi_non_abbinati.length, busteSenzaPagamento: stipendi.n_buste_non_abbinate },
+      pagamenti: { n: pagamentiVisibili.length, senzaRiscontro },
+    })
+  }, [movements, bankAccounts, incassi, quadratura, quadContante, carteTot, stipendi, pagamentiVisibili, senzaRiscontro])
+  const esitoStudio = useMemo(() => esitoPronta(controlliStudio), [controlliStudio])
+  const [studioAperto, setStudioAperto] = useState(false)
+  const vaiAlControllo = (d: DestinazioneControllo) => {
+    if (d.vista === 'quadratura') {
+      document.getElementById('pn-quadratura')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+      return
+    }
+    const tipo = d.vista === 'banca' ? d.tipo ?? null : null
+    if (view === d.vista) { if (tipo) setKindFilter(tipo) }
+    else { kindDopoCambio.current = tipo; setView(d.vista) }
+  }
   const quadPeriodo = useMemo(() => ({ giornoPrima: fmtDate(prevDay(dateStart)), ultimoGiorno: fmtDate(dateEnd) }), [dateStart, dateEnd])
   const sumRows = (rows: PnTxSnapshot[]) => rows.reduce((s, r) => s + r.amount, 0)
   // «anticipati»: movimenti che la banca aveva già contato nel saldo dello scarico e ha consegnato dopo (pagamenti con carta)
@@ -1698,6 +1737,43 @@ export default function PrimaNota() {
         </Tooltip>
       </div>
 
+      {/* Pronto per lo studio? Le voci che mancano prima di mandare il file
+          (Patrizio, 09/12/2026). Chiuso mostra solo l'esito; aperto, una riga
+          per voce con cosa fare e il collegamento alla scheda giusta. */}
+      {!loading && !error && (
+        <div className={`rounded-xl border mb-4 overflow-hidden ${esitoStudio.pronto ? 'border-emerald-200 bg-emerald-50' : 'border-orange-200 bg-orange-50'}`}>
+          <button onClick={() => setStudioAperto(v => !v)} aria-expanded={studioAperto}
+            className="w-full px-3 py-2 flex items-center gap-2 text-left text-sm">
+            {esitoStudio.pronto ? <CheckCircle2 size={16} className="text-emerald-600 shrink-0" /> : <AlertTriangle size={16} className="text-orange-600 shrink-0" />}
+            <span className="font-semibold text-slate-800">Pronto per lo studio?</span>
+            <span className={esitoStudio.pronto ? 'text-emerald-800' : 'text-orange-900'}>
+              {esitoStudio.pronto
+                ? `Sì, si può mandare${esitoStudio.avvisi > 0 ? ` (${esitoStudio.avvisi} ${esitoStudio.avvisi === 1 ? 'cosa' : 'cose'} da sapere)` : ''}`
+                : `Non ancora: ${esitoStudio.daFare} ${esitoStudio.daFare === 1 ? 'cosa' : 'cose'} da sistemare${esitoStudio.avvisi > 0 ? `, ${esitoStudio.avvisi} da sapere` : ''}`}
+            </span>
+            <ChevronDown size={14} className={`ml-auto text-slate-500 transition-transform ${studioAperto ? 'rotate-180' : ''}`} />
+          </button>
+          {studioAperto && (
+            <ul className="bg-white border-t border-slate-100 divide-y divide-slate-100">
+              {controlliStudio.map(c => (
+                <li key={c.chiave} className="px-3 py-2 flex items-start gap-2 text-sm">
+                  <span className={`mt-0.5 shrink-0 text-[11px] font-medium px-1.5 py-0.5 rounded ${c.stato === 'ok' ? 'bg-emerald-100 text-emerald-700' : c.stato === 'da_fare' ? 'bg-orange-100 text-orange-800' : 'bg-slate-100 text-slate-600'}`}>
+                    {c.stato === 'ok' ? 'a posto' : c.stato === 'da_fare' ? 'da sistemare' : 'da sapere'}
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <div><span className="font-medium text-slate-800">{c.titolo}</span> <span className="text-slate-600">{c.dettaglio}</span></div>
+                    {c.cosaFare && <div className="text-xs text-slate-500 mt-0.5">{c.cosaFare}</div>}
+                  </div>
+                  {c.vai && c.stato !== 'ok' && (
+                    <button onClick={() => vaiAlControllo(c.vai!)} className="shrink-0 text-xs text-blue-600 hover:underline">guarda</button>
+                  )}
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
+
       {/* File mandati fuori. Nasce il 16/11/2026: dei diciannove file del pacco
           di ottobre l'unico non archiviato era proprio il nostro Excel, e a
           settimane di distanza non si poteva dire cosa avesse lo studio. Ora
@@ -1910,7 +1986,7 @@ export default function PrimaNota() {
       {/* Quadratura con l'estratto conto: saldo iniziale banca + movimenti nostri = saldo finale banca.
           I saldi vengono dallo scarico A-Cube, non dai movimenti: se quadra, l'export è completo. */}
       {!loading && movements.length > 0 && (
-        <div className="bg-white rounded-xl border border-slate-200 mb-4 overflow-hidden">
+        <div id="pn-quadratura" className="bg-white rounded-xl border border-slate-200 mb-4 overflow-hidden scroll-mt-4">
           <div className="px-3 py-2 border-b border-slate-100 flex items-center gap-2 text-sm font-semibold text-slate-800">
             <Scale size={14} /> Quadratura con l'estratto conto
             {quadratura.every(q => q.stato === 'quadra') && <span className="ml-auto text-xs font-medium px-2 py-0.5 rounded bg-emerald-100 text-emerald-700">tutti i conti quadrano</span>}
