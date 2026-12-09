@@ -417,7 +417,8 @@ export function costruisciRelazione(c: Cruscotto, raw: DatiRelazioneRaw, proiezi
     negozi, mesiSenzaRicavi: negozi.filter(n => n.mesiSenzaRicavi.length).map(n => ({ nome: n.nome, mesi: n.mesiSenzaRicavi })),
     mesiDaCaricare: [...new Set(negozi.flatMap(n => n.mesiSenzaRicavi))].sort((a, b) => a - b),
     mesi, bilancioPrima, bilancioOra, stima, adOggi: contoAdOggi(c),
-    primaNumeri, proiezione: bilancioOra ? null : proiezione,
+    // senza ricavi proiettati non c'è un risultato da raccontare: vale la stima, ovunque (revisore, 09/12/2026)
+    primaNumeri, proiezione: bilancioOra || !proiezione || !(proiezione.ricavi > 0) ? null : proiezione,
   }
 }
 
@@ -426,7 +427,7 @@ export function costruisciRelazione(c: Cruscotto, raw: DatiRelazioneRaw, proiezi
  * che conta, Patrizio 09/12/2026), altrimenti la stima dai costi delle fatture.
  */
 export function risultatoAnno(r: Relazione): { ricavi: number; risultato: number; fonte: 'budget' | 'stima' } | null {
-  if (r.proiezione && r.proiezione.ricavi > 0) return { ricavi: r.proiezione.ricavi, risultato: r.proiezione.risultato, fonte: 'budget' }
+  if (r.proiezione) return { ricavi: r.proiezione.ricavi, risultato: r.proiezione.risultato, fonte: 'budget' }
   if (r.stima) return { ricavi: r.stima.ricavi, risultato: r.stima.risultato, fonte: 'stima' }
   return null
 }

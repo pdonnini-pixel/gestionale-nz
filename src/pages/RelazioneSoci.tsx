@@ -9,7 +9,6 @@ import { supabase } from '../lib/supabase'
 import { getCurrentTenant } from '../lib/tenants'
 import { useAuth } from '../hooks/useAuth'
 import { usePeriod } from '../hooks/usePeriod'
-import { useCompany } from '../hooks/useCompany'
 import { useRole } from '../hooks/useRole'
 import { caricaAnnoProiettato } from '../lib/annoProiettatoDb'
 import { costruisciCruscotto, somma, type DatiCruscottoRaw } from '../lib/cruscotto'
@@ -68,8 +67,8 @@ function Classifica({ titolo, righe, formato }: { titolo: string; righe: { nome:
 
 export default function RelazioneSoci() {
   const { profile } = useAuth()
+  const companyId = profile?.company_id ?? null
   const { year } = usePeriod()
-  const { company } = useCompany()
   const { hasRole } = useRole()
   // come in Budget & Controllo: chi non approva i budget vede solo i centri non in bozza
   const soloApprovati = !hasRole('budget_approver')
@@ -83,12 +82,12 @@ export default function RelazioneSoci() {
 
   useEffect(() => {
     if (!ammesso) { setCaricamento(false); return }
-    if (!company?.id) return
+    if (!companyId) { setErrore('Profilo senza azienda: non riesco a leggere i dati.'); setCaricamento(false); return }
     let vivo = true
     setCaricamento(true); setErrore(null); setAvvisoBudget(null)
     // Tutto si legge a ogni apertura (Patrizio, 09/12/2026: «se la chiedo domani mi dà i numeri aggiornati»).
     // Il risultato dell'anno viene da Budget & Controllo; se non si legge, la pagina lo dice e usa la stima.
-    const budget = caricaAnnoProiettato(company.id, year, soloApprovati)
+    const budget = caricaAnnoProiettato(companyId, year, soloApprovati)
       .then(p => ({ p, errore: null as string | null }))
       .catch((e: unknown) => ({ p: null, errore: e instanceof Error ? e.message : String(e) }))
     Promise.all([
@@ -105,7 +104,7 @@ export default function RelazioneSoci() {
       setCaricamento(false)
     })
     return () => { vivo = false }
-  }, [year, ammesso, company?.id, soloApprovati])
+  }, [year, ammesso, companyId, soloApprovati])
 
   const frasi = useMemo(() => (rel ? frasiAssemblea(rel) : []), [rel])
 
