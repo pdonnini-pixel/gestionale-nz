@@ -156,12 +156,16 @@ export function includePagamento(
   p: PnPagamento & { is_placeholder?: boolean | null; is_forecast?: boolean | null },
   lk: PnLookups,
   bankAccountId: string | 'all',
+  /** Conti tenuti fuori dalla Prima Nota (bank_accounts.escluso_prima_nota): i loro pagamenti non entrano. */
+  contiEsclusi?: Set<string>,
 ): boolean {
   if (p.is_placeholder || p.is_forecast) return false
   if (!p.payment_date) return false
-  if (bankAccountId === 'all') return true
   const tx = p.bank_transaction_id ? lk.bankTx.get(p.bank_transaction_id) : undefined
-  return (tx?.bank_account_id ?? p.payment_bank_account_id) === bankAccountId
+  const conto = tx?.bank_account_id ?? p.payment_bank_account_id
+  if (conto && contiEsclusi?.has(conto)) return false
+  if (bankAccountId === 'all') return true
+  return conto === bankAccountId
 }
 
 // Ordine: data pagamento, poi fornitore, poi numero fattura (stabile per l'export).

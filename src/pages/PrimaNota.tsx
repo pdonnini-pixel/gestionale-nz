@@ -274,6 +274,7 @@ export default function PrimaNota() {
   const { toast } = useToast()
   const [outletFilter, setOutletFilter] = useState<string | null>(null)
   const [bankAccounts, setBankAccounts] = useState<BankAccount[]>([])
+  const [contiEsclusi, setContiEsclusi] = useState<Set<string>>(new Set())
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
@@ -310,6 +311,7 @@ export default function PrimaNota() {
       contiEsclusiPrimaNota(companyId),
     ])
     setBankAccounts(((data ?? []) as BankAccount[]).filter(a => !esclusi.has(a.id)))
+    setContiEsclusi(esclusi)
   }, [companyId])
 
   const loadMovements = useCallback(async () => {
@@ -815,8 +817,8 @@ export default function PrimaNota() {
 
   // Fatture pagate visibili con il filtro conto corrente
   const pagamentiVisibili = useMemo(
-    () => pagamenti.filter(p => includePagamento(p, lookups, bankAccountId)),
-    [pagamenti, lookups, bankAccountId],
+    () => pagamenti.filter(p => includePagamento(p, lookups, bankAccountId, contiEsclusi)),
+    [pagamenti, lookups, bankAccountId, contiEsclusi],
   )
   const pagRows = useMemo(() => pagamentiVisibili.map(p => buildPagamentoRow(p, lookups, fmtDate)), [pagamentiVisibili, lookups])
   const pagByFonte = useMemo(() => summarizePagamenti(pagamentiVisibili), [pagamentiVisibili])
