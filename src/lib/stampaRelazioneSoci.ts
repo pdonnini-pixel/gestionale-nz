@@ -172,10 +172,10 @@ export async function creaPdfRelazione(r: Relazione, frasi: string[], o: Opzioni
   })
 
   // ───── il risultato ─────
-  const s = r.stima, bp = r.bilancioPrima, bo = r.bilancioOra
+  const s = r.stima, bp = r.bilancioPrima, bo = r.bilancioOra, pr = r.proiezione
   doc.addPage(); testata()
-  y = titolo(bo ? `Il risultato: bilancio ${anno} e ${anno0}` : `Il risultato dai numeri: ${anno0} e stima ${anno}`,
-    bo ? 'Tutti e due gli anni dal bilancio.' : `Tutti e due gli anni con lo stesso metro: la merce al costo dei report MODA, senza la sistemazione di magazzino del bilancio. Il ${anno} è una stima, spiegata in fondo alla pagina.`, 30)
+  y = titolo(bo ? `Il risultato: bilancio ${anno} e ${anno0}` : pr ? `Il risultato: ${anno0} dai numeri e ${anno} da Budget & Controllo` : `Il risultato dai numeri: ${anno0} e stima ${anno}`,
+    bo ? 'Tutti e due gli anni dal bilancio.' : pr ? `Il ${anno0} con la merce al costo dei report MODA, senza la sistemazione di magazzino del bilancio. Il ${anno} è l'anno proiettato di Budget & Controllo alla data della stampa.` : `Tutti e due gli anni con lo stesso metro: la merce al costo dei report MODA, senza la sistemazione di magazzino del bilancio. Il ${anno} è una stima, spiegata in fondo alla pagina.`, 30)
   if (bo) {
     at(doc, {
       ...stileTabella, startY: y, head: [bp ? ['', String(anno), String(anno0)] : ['', String(anno)]],
@@ -183,7 +183,7 @@ export async function creaPdfRelazione(r: Relazione, frasi: string[], o: Opzioni
       columnStyles: { 1: { fontStyle: 'bold' }, 2: { textColor: GRIGIO } },
       didParseCell: celle([1, 2]),
     })
-  } else if (!s) {
+  } else if (!s && !pr) {
     font(9.5); colore(GRIGIO); doc.text(`Per la stima del ${anno} servono le paghe e il report MODA con gli importi dell'anno.`, M, y + 2)
   }
   if (!bo && r.adOggi) {
@@ -206,14 +206,7 @@ export async function creaPdfRelazione(r: Relazione, frasi: string[], o: Opzioni
     })
     y = fineY() + 6
   }
-  if (!bo && s) {
-    const pn = s.prima
-    const resa = risultatoStessaResa(pn, s.ricavi)
-    const pareggio = puntoPareggio(s)
-    const tre: { t: string; v: string; n: string; blu?: boolean }[] = []
-    if (pn) tre.push({ t: `${anno0} dai numeri`, v: euroPdf(pn.risultato), n: pulito(`su ${euroPdf(pn.ricavi)} di ricavi (${nf1.format(pn.risultato / pn.ricavi * 100)}%)`) })
-    tre.push({ t: `Stima ${anno}`, v: euroPdf(s.risultato), n: pulito(`su ${euroPdf(s.ricavi)} di ricavi stimati (${nf1.format(s.risultato / (s.ricavi || 1) * 100)}%)`), blu: true })
-    if (resa) tre.push({ t: `Con la resa del ${anno0}`, v: euroPdf(resa.atteso), n: pulito(`ricavi stimati con il ${nf1.format(resa.pct)}% dell'anno prima`) })
+  const riquadri = (tre: { t: string; v: string; n: string; blu?: boolean }[]) => {
     const w3 = (L - 2 * M - 2 * 5) / 3
     tre.forEach((b, i) => {
       const x = M + i * (w3 + 5)
@@ -224,8 +217,49 @@ export async function creaPdfRelazione(r: Relazione, frasi: string[], o: Opzioni
       font(6.8); colore(GRIGIO); doc.text(doc.splitTextToSize(b.n, w3 - 8).slice(0, 2), x + 4, y + 19)
     })
     y += 30
-    const frase = frasi.find(f => f.startsWith('Con ricavi stimati') || f.startsWith('La stima del risultato'))
+  }
+  const fraseRisultato = () => {
+    const frase = frasi.find(f => f.startsWith('Con ricavi ') || f.startsWith('La stima del risultato') || f.startsWith('Il risultato '))
     if (frase) { font(9.5); colore(SCURO); const t = doc.splitTextToSize(pulito(frase), L - 2 * M); doc.text(t, M, y); y += t.length * 4.5 + 3 }
+  }
+  if (!bo && pr) {
+    // il risultato di Budget & Controllo, letto al momento della stampa (Patrizio, 09/12/2026)
+    const pn = r.primaNumeri
+    const resa = risultatoStessaResa(pn, pr.ricavi)
+    const tre: { t: string; v: string; n: string; blu?: boolean }[] = []
+    if (pn) tre.push({ t: `${anno0} dai numeri`, v: euroPdf(pn.risultato), n: pulito(`su ${euroPdf(pn.ricavi)} di ricavi (${nf1.format(pn.risultato / pn.ricavi * 100)}%)`) })
+    tre.push({ t: `${anno}, Budget & Controllo`, v: euroPdf(pr.risultato), n: pulito(`su ${euroPdf(pr.ricavi)} di ricavi proiettati (${nf1.format(pr.risultato / (pr.ricavi || 1) * 100)}%)`), blu: true })
+    if (resa) tre.push({ t: `Con la resa del ${anno0}`, v: euroPdf(resa.atteso), n: pulito(`gli stessi ricavi con il ${nf1.format(resa.pct)}% dell'anno prima`) })
+    riquadri(tre)
+    fraseRisultato()
+    at(doc, {
+      ...stileTabella, startY: y,
+      styles: { ...stileTabella.styles, fontSize: 8.5, cellPadding: { top: 1.3, bottom: 1.3, left: 1.5, right: 1.5 } },
+      body: [
+        [pulito(`Ricavi${pr.meseConsuntivo ? `: incassi fino a ${MESI[pr.meseConsuntivo - 1]}, poi preventivo` : ', da preventivo'}`), euroPdf(pr.ricavi)],
+        ["Costi: consuntivo dove c'è, preventivo nei mesi che mancano, più le rettifiche", euroPdf(-pr.costi)],
+        [{ content: 'Risultato prima delle imposte', styles: { fontStyle: 'bold' } }, { content: euroPdf(pr.anteImposte), styles: { fontStyle: 'bold' } }],
+        ["Imposte dell'anno", euroPdf(-pr.imposte)],
+        [{ content: "Risultato dell'anno proiettato", styles: { fontStyle: 'bold' } }, { content: euroPdf(pr.risultato), styles: { fontStyle: 'bold' } }],
+      ],
+      didParseCell: celle([1]),
+    })
+    const metodo = [
+      `Sono i numeri della casella «Anno proiettato» del Confronto di Budget & Controllo, con tutti i negozi e la Sede, alla data della stampa.`,
+      ...(pn ? [`Il ${anno0} dai numeri è il bilancio con la merce al costo MODA (${nf1.format(pn.mercePct * 100)}% dei ricavi, ${euroPdf(pn.merce)}) al posto di acquisti e variazione delle rimanenze (${euroPdf(pn.merceBilancio)}); il bilancio depositato chiude con ${euroPdf(pn.bilancio)}, la differenza è la valutazione del magazzino di fine anno.`] : []),
+    ]
+    y = fineY() + 6
+    for (const p of metodo) { font(7.8); const t = doc.splitTextToSize(pulito(p), L - 2 * M); y = spazio(y, t.length * 3.5); font(7.8); colore(GRIGIO); doc.text(t, M, y); y += t.length * 3.5 + 1.5 }
+  } else if (!bo && s) {
+    const pn = s.prima
+    const resa = risultatoStessaResa(pn, s.ricavi)
+    const pareggio = puntoPareggio(s)
+    const tre: { t: string; v: string; n: string; blu?: boolean }[] = []
+    if (pn) tre.push({ t: `${anno0} dai numeri`, v: euroPdf(pn.risultato), n: pulito(`su ${euroPdf(pn.ricavi)} di ricavi (${nf1.format(pn.risultato / pn.ricavi * 100)}%)`) })
+    tre.push({ t: `Stima ${anno}`, v: euroPdf(s.risultato), n: pulito(`su ${euroPdf(s.ricavi)} di ricavi stimati (${nf1.format(s.risultato / (s.ricavi || 1) * 100)}%)`), blu: true })
+    if (resa) tre.push({ t: `Con la resa del ${anno0}`, v: euroPdf(resa.atteso), n: pulito(`ricavi stimati con il ${nf1.format(resa.pct)}% dell'anno prima`) })
+    riquadri(tre)
+    fraseRisultato()
     const meseC = MESI[s.meseConto - 1]
     at(doc, {
       ...stileTabella, startY: y,

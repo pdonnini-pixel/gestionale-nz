@@ -128,7 +128,7 @@ export const PAGE_GUIDES: PageGuide[] = [
       },
       {
         "heading": "Il risultato",
-        "body": "Il risultato si legge dai numeri del gestionale, non dal bilancio sistemato a fine anno. In alto il conto da inizio anno all'ultimo mese con le paghe, uguale al conto a scalare della Dashboard: ricavi, merce al costo dei report MODA, personale, affitti di competenza, spese; poi gli allestimenti una tantum. Sotto, la stima dell'anno intero accanto all'anno prima rifatto con lo stesso metro: il bilancio dell'anno prima con la merce al costo MODA al posto di acquisti e variazione delle rimanenze (il bilancio depositato è scritto nella nota, con la differenza dovuta al magazzino). La stima: ricavi come la chiusura stimata della Dashboard; merce al costo MODA dell'anno; costi registrati fino all'ultimo mese con le paghe e, per i mesi che mancano, la media degli ultimi tre mesi; affitti di competenza, senza contare due volte il trimestre pagato in anticipo; allestimenti e lavori dei negozi tutti nell'anno, quelli registrati; ammortamenti dei beni già in uso e imposte dell'anno prima. Accanto: il risultato con la stessa percentuale di utile o perdita dell'anno prima e il punto di pareggio. Per l'anno già chiuso con il bilancio caricato, la pagina mostra il bilancio."
+        "body": "Il risultato dell'anno in corso è quello dell'«Anno proiettato» di Budget & Controllo, nel Confronto con tutti i negozi e la Sede: incassi veri dei mesi chiusi, preventivo nei mesi che mancano, più le rettifiche, meno le imposte dell'anno. Si legge ogni volta che apri la pagina o scarichi il PDF: se in Budget & Controllo cambiano incassi, preventivi, rettifiche o imposte, la relazione cambia da sola. Accanto c'è l'anno prima rifatto «dai numeri»: il bilancio con la merce al costo dei report MODA al posto di acquisti e variazione delle rimanenze (il bilancio depositato è scritto nella nota, con la differenza dovuta al magazzino), e il risultato che gli stessi ricavi avrebbero dato con la percentuale di perdita dell'anno prima. In alto resta il conto da inizio anno all'ultimo mese con le paghe, uguale al conto a scalare della Dashboard. Sotto, chiusa, c'è per controllo la stima dai costi delle fatture: costi registrati fino all'ultimo mese con le paghe e media degli ultimi tre mesi per quelli che mancano, merce al costo MODA, allestimenti tutti nell'anno, ammortamenti e imposte dell'anno prima, con il punto di pareggio. Se Budget & Controllo non ha un preventivo dell'anno, o non si riesce a leggere, la pagina lo dice e usa quella stima. Per l'anno già chiuso con il bilancio caricato, la pagina mostra il bilancio."
       },
       {
         "heading": "Classifiche e mese per mese",
@@ -136,7 +136,7 @@ export const PAGE_GUIDES: PageGuide[] = [
       },
       {
         "heading": "PDF per l'assemblea",
-        "body": "Il pulsante «PDF per l'assemblea», in alto a destra, scarica la relazione in un file A4 da stampare o da mandare ai soci, con il logo dell'azienda. Contiene gli stessi numeri della pagina: in copertina i sei numeri e le frasi, poi come cresciamo, le regioni, il risultato con la spiegazione della stima, la tabella dei negozi e il mese per mese. Se mancano i ricavi di qualche mese, il PDF lo scrive in una nota. Il file si crea sul momento con i dati di quel giorno: per una versione aggiornata basta scaricarlo di nuovo."
+        "body": "Il pulsante «PDF per l'assemblea», in alto a destra, scarica la relazione in un file A4 da stampare o da mandare ai soci, con il logo dell'azienda. Contiene gli stessi numeri della pagina: in copertina i sei numeri e le frasi, poi come cresciamo, le regioni, il risultato di Budget & Controllo con l'anno prima, la tabella dei negozi e il mese per mese. Se mancano i ricavi di qualche mese, il PDF lo scrive in una nota. Il file si crea sul momento con i dati di quel giorno: per una versione aggiornata basta scaricarlo di nuovo."
       }
     ],
     "faq": [
@@ -145,8 +145,8 @@ export const PAGE_GUIDES: PageGuide[] = [
         "a": "È riservata al Super Advisor e all'amministratore, che deve avere il profilo CEO. Il profilo lo assegna il Super Advisor in Impostazioni."
       },
       {
-        "q": "La stima del risultato è affidabile?",
-        "a": "È una stima e la pagina lo scrive. Usa il costo della merce dei report MODA per tutti e due gli anni, senza la valutazione del magazzino che il bilancio fa a fine anno: così i due anni si confrontano con lo stesso metro. Il conto da inizio anno, sopra la stima, mostra i numeri già registrati."
+        "q": "Da dove viene il risultato dell'anno?",
+        "a": "Dall'«Anno proiettato» di Budget & Controllo, vista con tutti i negozi e la Sede: è lo stesso numero, letto al momento. Finché l'anno non è chiuso è una proiezione: nei mesi senza consuntivo valgono i costi e i ricavi del preventivo. L'anno prima usa il costo della merce dei report MODA, senza la valutazione del magazzino che il bilancio fa a fine anno."
       },
       {
         "q": "Perché i capi venduti si fermano a un mese prima dei ricavi?",
