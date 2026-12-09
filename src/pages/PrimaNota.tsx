@@ -239,6 +239,7 @@ export default function PrimaNota() {
   const [pagamenti, setPagamenti] = useState<Pagamento[]>([])
   const [lookups, setLookups] = useState<PnLookups>({ bankAccounts: new Map(), bankTx: new Map(), categories: new Map(), outlets: new Map() })
   const [loadingPag, setLoadingPag] = useState(false)
+  const [loadingCarte, setLoadingCarte] = useState(false)
   // Filtro a clic dalle card e dalle etichette: «Da chiarire» deve portare
   // SUBITO alle righe da sistemare, non a un numero da interpretare.
   const [kindFilter, setKindFilter] = useState<MovementKind | null>(null)
@@ -685,6 +686,7 @@ export default function PrimaNota() {
   // movimenti banca che possono saldare gli estratti (fino a 75 giorni dopo).
   const loadCarte = useCallback(async () => {
     if (!companyId) return
+    setLoadingCarte(true)
     try {
       let q = supabase.from('bank_statements')
         .select('id, filename, file_type, source_label, card_last4, statement_total, closing_balance, settled_bank_transaction_id, period_year, period_month, transaction_count, file_url')
@@ -747,6 +749,8 @@ export default function PrimaNota() {
       console.error('[PrimaNota] carte:', e)
       setCardStmts([]); setCardTx([])
       setError(msgErrore('carte', e))
+    } finally {
+      setLoadingCarte(false)
     }
   }, [companyId, year, month, dateStart, dateEnd, loadCardPayables, loadCardBankMovs, leggiRigheCarta])
 
@@ -1237,9 +1241,18 @@ export default function PrimaNota() {
   }, [movements, bankAccounts, incassi, quadratura, quadContante, carteTot, stipendi, pagamentiVisibili, senzaRiscontro])
   const esitoStudio = useMemo(() => esitoPronta(controlliStudio), [controlliStudio])
   const [studioAperto, setStudioAperto] = useState(false)
+  const scorriAQuadratura = useRef(false)
+  useEffect(() => {
+    if (view !== 'banca' || !scorriAQuadratura.current) return
+    scorriAQuadratura.current = false
+    requestAnimationFrame(() => document.getElementById('pn-quadratura')?.scrollIntoView({ behavior: 'smooth', block: 'start' }))
+  }, [view])
   const vaiAlControllo = (d: DestinazioneControllo) => {
     if (d.vista === 'quadratura') {
-      document.getElementById('pn-quadratura')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+      // La quadratura sta nella scheda Banca: da un'altra scheda prima si
+      // cambia scheda, poi si scorre quando il riquadro è a video.
+      if (view === 'banca') document.getElementById('pn-quadratura')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+      else { scorriAQuadratura.current = true; setView('banca') }
       return
     }
     const tipo = d.vista === 'banca' ? d.tipo ?? null : null
@@ -1740,7 +1753,12 @@ export default function PrimaNota() {
       {/* Pronto per lo studio? Le voci che mancano prima di mandare il file
           (Patrizio, 09/12/2026). Chiuso mostra solo l'esito; aperto, una riga
           per voce con cosa fare e il collegamento alla scheda giusta. */}
-      {!loading && !error && (
+      {!loading && !error && (loadingPag || loadingCarte) && (
+        <div className="rounded-xl border border-slate-200 bg-slate-50 mb-4 px-3 py-2 text-sm text-slate-600 flex items-center gap-2">
+          <Loader2 size={14} className="animate-spin" /> Pronto per lo studio? Controllo in corso: si stanno caricando pagamenti e carte.
+        </div>
+      )}
+      {!loading && !error && !loadingPag && !loadingCarte && (
         <div className={`rounded-xl border mb-4 overflow-hidden ${esitoStudio.pronto ? 'border-emerald-200 bg-emerald-50' : 'border-orange-200 bg-orange-50'}`}>
           <button onClick={() => setStudioAperto(v => !v)} aria-expanded={studioAperto}
             className="w-full px-3 py-2 flex items-center gap-2 text-left text-sm">
