@@ -12,6 +12,7 @@
 //   dichiarata come stima (vedi stimaRisultato).
 
 import { confrontoMese, contoNegozio, fino, mesePieno, paritaInsieme, parita, somma, stimaChiusura, type Cruscotto, type Negozio } from './cruscotto'
+import type { AnnoProiettato } from './annoProiettato'
 
 /** Chi vede la relazione: Super Advisor e CEO (il profilo dell'amministratore). Lo stesso elenco è nella funzione SQL (533). */
 export const RUOLI_RELAZIONE_SOCI = ['super_advisor', 'ceo']
@@ -139,6 +140,13 @@ export interface Relazione {
   bilancioOra: Record<string, number> | null
   stima: StimaRisultato | null
   adOggi: ContoAdOggi | null
+  /** l'anno prima «dai numeri» (merce MODA), anche quando la stima dalle fatture non si può fare */
+  primaNumeri: AnnoPrimaNumeri | null
+  /**
+   * Il risultato dell'anno come l'«Anno proiettato» di Budget & Controllo (vista «Tutti»), letto a ogni
+   * apertura: è il numero che conta (Patrizio, 09/12/2026). null se il Confronto non ha centri.
+   */
+  proiezione: AnnoProiettato | null
 }
 
 const Z = () => Array(12).fill(0) as number[]
@@ -291,7 +299,7 @@ function affittiDiCompetenza(c: Cruscotto): number[] {
 }
 
 /** Mettere insieme la relazione dai dati del cruscotto e di relazione_soci. */
-export function costruisciRelazione(c: Cruscotto, raw: DatiRelazioneRaw): Relazione {
+export function costruisciRelazione(c: Cruscotto, raw: DatiRelazioneRaw, proiezione: AnnoProiettato | null = null): Relazione {
   const anno = c.anno, anno0 = anno - 1
   const geo = new Map((raw.negozi || []).map(g => [g.id, g]))
   const meseModa = c.meseModa
@@ -391,6 +399,8 @@ export function costruisciRelazione(c: Cruscotto, raw: DatiRelazioneRaw): Relazi
     modaPrima: modaPrima ? { vendite: Number(modaPrima.vendite) || 0, costo: Number(modaPrima.costo) || 0 } : null,
     bilancioPrima,
   })
+  const primaNumeri = annoPrimaDaiNumeri(bilancioPrima,
+    modaPrima ? { vendite: Number(modaPrima.vendite) || 0, costo: Number(modaPrima.costo) || 0 } : null)
 
   return {
     anno, oggi: raw.oggi || c.oggi, riferimento: raw.riferimento,
@@ -407,7 +417,18 @@ export function costruisciRelazione(c: Cruscotto, raw: DatiRelazioneRaw): Relazi
     negozi, mesiSenzaRicavi: negozi.filter(n => n.mesiSenzaRicavi.length).map(n => ({ nome: n.nome, mesi: n.mesiSenzaRicavi })),
     mesiDaCaricare: [...new Set(negozi.flatMap(n => n.mesiSenzaRicavi))].sort((a, b) => a - b),
     mesi, bilancioPrima, bilancioOra, stima, adOggi: contoAdOggi(c),
+    primaNumeri, proiezione: bilancioOra ? null : proiezione,
   }
+}
+
+/**
+ * Il risultato dell'anno da raccontare: l'anno proiettato di Budget & Controllo quando c'è (il numero
+ * che conta, Patrizio 09/12/2026), altrimenti la stima dai costi delle fatture.
+ */
+export function risultatoAnno(r: Relazione): { ricavi: number; risultato: number; fonte: 'budget' | 'stima' } | null {
+  if (r.proiezione && r.proiezione.ricavi > 0) return { ricavi: r.proiezione.ricavi, risultato: r.proiezione.risultato, fonte: 'budget' }
+  if (r.stima) return { ricavi: r.stima.ricavi, risultato: r.stima.risultato, fonte: 'stima' }
+  return null
 }
 
 /** Risultato «a parità di resa»: con la stessa percentuale di utile o perdita dell'anno prima (dai numeri) sui ricavi di quest'anno. */
@@ -461,15 +482,16 @@ export function frasiAssemblea(r: Relazione): string[] {
   if (r.conversione && r.conversione.ora > r.conversione.prima) out.push(`Su 100 persone che entrano, ${nf1.format(r.conversione.ora)} comprano: l'anno prima erano ${nf1.format(r.conversione.prima)}.`)
   const top = [...r.negozi].filter(n => n.pezzi.ora > 0).sort((a, b) => b.pezzi.ora - a.pezzi.ora)[0]
   if (top) out.push(`Il negozio che vende più capi è ${top.nome}, con ${nf0.format(top.pezzi.ora)} capi ${pf}.`)
-  const s = r.stima, p = s?.prima
-  if (s && p) {
+  const ra = risultatoAnno(r), p = r.primaNumeri
+  if (ra && p) {
     const ris = (v: number) => (v >= 0 ? `un utile di ${euro(v)}` : `una perdita di ${euro(-v)}`)
-    const pctOra = s.risultato / (s.ricavi || 1) * 100, pctPrima = p.risultato / p.ricavi * 100
-    const crescita = variazione({ ora: s.ricavi, prima: p.ricavi })
-    const resa = risultatoStessaResa(p, s.ricavi)
-    if (s.risultato < 0 && p.risultato < 0 && crescita != null && crescita >= 30 && pctOra > pctPrima)
-      out.push(`Con ricavi stimati per ${euro(s.ricavi)} contro ${euro(p.ricavi)} del ${r.anno - 1} (+${nf1.format(crescita)}%), la stima del risultato è ${ris(s.risultato)}, contro ${ris(p.risultato)} dell'anno prima: la perdita sui ricavi scende dal ${nf1.format(-pctPrima)}% al ${nf1.format(-pctOra)}%.${resa && resa.atteso < s.risultato ? ` Con la resa del ${r.anno - 1}, gli stessi ricavi avrebbero portato una perdita di ${euro(-resa.atteso)}.` : ''}`)
-    else if (s.risultato > p.risultato) out.push(`La stima del risultato ${r.anno} è ${ris(s.risultato)}, contro ${ris(p.risultato)} del ${r.anno - 1}, su ricavi per ${euro(s.ricavi)} contro ${euro(p.ricavi)}.`)
+    const pctOra = ra.risultato / (ra.ricavi || 1) * 100, pctPrima = p.risultato / p.ricavi * 100
+    const crescita = variazione({ ora: ra.ricavi, prima: p.ricavi })
+    const resa = risultatoStessaResa(p, ra.ricavi)
+    const cosa = ra.fonte === 'budget' ? `il risultato dell'anno proiettato in Budget & Controllo è` : 'la stima del risultato è'
+    if (ra.risultato < 0 && p.risultato < 0 && crescita != null && crescita >= 30 && pctOra > pctPrima)
+      out.push(`Con ricavi ${ra.fonte === 'budget' ? 'proiettati' : 'stimati'} per ${euro(ra.ricavi)} contro ${euro(p.ricavi)} del ${r.anno - 1} (+${nf1.format(crescita)}%), ${cosa} ${ris(ra.risultato)}, contro ${ris(p.risultato)} dell'anno prima: la perdita sui ricavi scende dal ${nf1.format(-pctPrima)}% al ${nf1.format(-pctOra)}%.${resa && resa.atteso < ra.risultato ? ` Con la resa del ${r.anno - 1}, gli stessi ricavi avrebbero portato una perdita di ${euro(-resa.atteso)}.` : ''}`)
+    else if (ra.risultato > p.risultato) out.push(`${ra.fonte === 'budget' ? `Il risultato ${r.anno} proiettato in Budget & Controllo` : `La stima del risultato ${r.anno}`} è ${ris(ra.risultato)}, contro ${ris(p.risultato)} del ${r.anno - 1}, su ricavi per ${euro(ra.ricavi)} contro ${euro(p.ricavi)}.`)
   }
   return out
 }
