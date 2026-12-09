@@ -126,6 +126,16 @@ type Movement = MovementRaw & PnMovement
 type DateBasis = 'contabile' | 'operazione'
 type WinRow = { id: string; bank_account_id: string | null; transaction_date: string; posting_date: string | null; amount: number; fetched_at: string | null; snapshot: number | null }
 const addDays = (ymd: string, n: number): string => { const d = new Date(`${ymd}T00:00:00`); d.setDate(d.getDate() + n); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}` }
+/**
+ * Conti tenuti fuori dalla Prima Nota (bank_accounts.escluso_prima_nota,
+ * migration 566). Si legge con select('*') così sui tenant senza la colonna
+ * non si rompe niente: nessun conto escluso, come prima.
+ */
+async function contiEsclusiPrimaNota(companyId: string): Promise<Set<string>> {
+  const { data, error } = await supabase.from('bank_accounts').select('*').eq('company_id', companyId)
+  if (error) { console.warn('[PrimaNota] conti esclusi:', error); return new Set() }
+  return new Set(((data ?? []) as Array<{ id: string; escluso_prima_nota?: boolean | null }>).filter(a => a.escluso_prima_nota === true).map(a => a.id))
+}
 /** Nome foglio Excel valido (max 31 caratteri, senza : \ / ? * [ ]) e unico. */
 const sheetName = (name: string, used: Set<string>): string => {
   const base = name.replace(/[:\\/?*\[\]]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 28) || 'Conto'
@@ -291,12 +301,15 @@ export default function PrimaNota() {
 
   const loadBankAccounts = useCallback(async () => {
     if (!companyId) return
-    const { data } = await supabase
-      .from('bank_accounts')
-      .select('id, bank_name, account_name, iban')
-      .eq('company_id', companyId)
-      .order('bank_name')
-    setBankAccounts((data ?? []) as BankAccount[])
+    const [{ data }, esclusi] = await Promise.all([
+      supabase
+        .from('bank_accounts')
+        .select('id, bank_name, account_name, iban')
+        .eq('company_id', companyId)
+        .order('bank_name'),
+      contiEsclusiPrimaNota(companyId),
+    ])
+    setBankAccounts(((data ?? []) as BankAccount[]).filter(a => !esclusi.has(a.id)))
   }, [companyId])
 
   const loadMovements = useCallback(async () => {
@@ -388,7 +401,8 @@ export default function PrimaNota() {
           fdMap.set(f.bank_transaction_id, list)
         }
       }
-      const mapped = baseMovs.map(m => ({
+      const esclusi = await contiEsclusiPrimaNota(companyId)
+      const mapped = baseMovs.filter(m => !m.bank_account_id || !esclusi.has(m.bank_account_id)).map(m => ({
         ...m,
         supplier: m.suppliers ? { name: m.suppliers.ragione_sociale ?? m.suppliers.name, partita_iva: m.suppliers.partita_iva } : null,
         payables: payMap.get(m.id) ?? [],
@@ -548,7 +562,8 @@ export default function PrimaNota() {
       if (prevRes.error) console.warn('[PrimaNota] chiusure prima del periodo:', prevRes.error)
       setClosingsPrima((prevRes.data ?? []) as PnClosingPrima[])
       type PreRow = { id: string; bank_account_id: string | null; transaction_date: string; posting_date: string | null; amount: number; fetched_at: string | null; snapshot: string | number | null }
-      setWinRaw(((preRes.data ?? []) as unknown as PreRow[]).map(r => ({
+      const esclusi = await contiEsclusiPrimaNota(companyId)
+      setWinRaw(((preRes.data ?? []) as unknown as PreRow[]).filter(r => !r.bank_account_id || !esclusi.has(r.bank_account_id)).map(r => ({
         id: r.id, bank_account_id: r.bank_account_id, transaction_date: r.transaction_date, posting_date: r.posting_date || null, amount: Number(r.amount),
         fetched_at: r.fetched_at, snapshot: r.snapshot == null || r.snapshot === '' ? null : Number(r.snapshot),
       })))
