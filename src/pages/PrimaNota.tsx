@@ -1241,6 +1241,9 @@ export default function PrimaNota() {
   }, [movements, bankAccounts, incassi, quadratura, quadContante, carteTot, stipendi, pagamentiVisibili, senzaRiscontro])
   const esitoStudio = useMemo(() => esitoPronta(controlliStudio), [controlliStudio])
   const [studioAperto, setStudioAperto] = useState(false)
+  const [confermaForza, setConfermaForza] = useState(false)
+  // Finché pagamenti e carte caricano il controllo non è completo: il blocco non scatta.
+  const studioPronto = esitoStudio.pronto || loadingPag || loadingCarte
   const scorriAQuadratura = useRef(false)
   useEffect(() => {
     if (view !== 'banca' || !scorriAQuadratura.current) return
@@ -1298,7 +1301,10 @@ export default function PrimaNota() {
   const nomeFile = (cosa: string, ext: string): string =>
     nomeFileExport(company?.name, cosa, month ? `${MONTHS.find(m => m.v === month)?.l ?? ''} ${year}` : `Anno ${year}`, new Date(), ext)
 
-  const exportXlsx = async () => {
+  // forzato: il file esce anche se il riquadro «Pronto per lo studio?» ha
+  // voci da sistemare (Patrizio, 09/12/2026: Sabrina può volerlo mandare
+  // subito e completare dopo). Le voci aperte finiscono in testa alla Guida.
+  const exportXlsx = async (forzato = false) => {
     if (rows.length === 0) return
     // ExcelJS caricata on-demand (solo all'export): serve per la grafica del file
     // (neretti, colori, riga bloccata, filtri), che la SheetJS community non scrive.
@@ -1545,7 +1551,19 @@ export default function PrimaNota() {
       addStyledSheet(wb, { name, rows: drows, widths: [30, 16, 50, 12, 11, 7, 30, 18, 30, 12, 34], moneyHeaders: ['Importo', 'Commissioni'], tabColor: 'ED7D31' })
     })
     // Foglio Guida in testa: cosa c'è in ogni foglio e come si cerca
-    addStyledSheet(wb, { name: 'Guida', rows: buildGuidaRows({ periodo: periodoLabel, dataUsata, conti: nomiConti, carte: nomiCarte, carteDebito: nomiCarteDebito, flussiSenzaBuste: stipendi.flussi_non_abbinati.length })
+    const guida = buildGuidaRows({ periodo: periodoLabel, dataUsata, conti: nomiConti, carte: nomiCarte, carteDebito: nomiCarteDebito, flussiSenzaBuste: stipendi.flussi_non_abbinati.length })
+    const aperte = controlliStudio.filter(c => c.stato === 'da_fare')
+    if (forzato && aperte.length > 0) {
+      // Subito sotto titolo e periodo: chi apre il file vede per prima cosa che è da completare.
+      const dove = Math.min(guida.length, Math.max(1, guida.findIndex(r => r.kind === 'blank')))
+      guida.splice(dove, 0,
+        { kind: 'blank', cells: [] },
+        { kind: 'section', cells: ['Da completare: il file è stato mandato prima che fosse pronto'] },
+        ...aperte.map(c => ({ kind: 'warn' as const, cells: [c.titolo, c.dettaglio] })),
+        { kind: 'text', cells: ['Queste voci si sistemano nel gestionale; seguirà un file aggiornato.'] },
+      )
+    }
+    addStyledSheet(wb, { name: 'Guida', rows: guida
       // Le righe con i nomi veri di conti e carte non si adattano: un nome con «outlet» resta com'è.
       .map(r => (['Fogli per conto', 'Fogli per carta', 'Fogli per carta di debito'].includes(String(r.cells[0]))
         ? r
@@ -1742,8 +1760,8 @@ export default function PrimaNota() {
             <Download size={14} /> CSV
           </button>
         </Tooltip>
-        <Tooltip content={loading || loadingPag ? 'Attendi: i movimenti del periodo si stanno ancora caricando' : error ? `Non si scarica: ${error}. Ricarica con il pulsante qui accanto.` : 'Scarica tutto il periodo in un file Excel'}>
-          <button onClick={exportXlsx} disabled={loading || loadingPag || !!error || (rows.length === 0 && pagRows.length === 0)}
+        <Tooltip content={loading || loadingPag ? 'Attendi: i movimenti del periodo si stanno ancora caricando' : error ? `Non si scarica: ${error}. Ricarica con il pulsante qui accanto.` : !studioPronto ? 'Il file per lo studio non è ancora pronto: ti chiedo conferma prima di scaricarlo' : 'Scarica tutto il periodo in un file Excel'}>
+          <button onClick={() => { if (studioPronto) void exportXlsx(); else setConfermaForza(true) }} disabled={loading || loadingPag || !!error || (rows.length === 0 && pagRows.length === 0)}
             className="inline-flex items-center gap-2 px-3 py-2 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white rounded-lg text-sm font-medium">
             <FileSpreadsheet size={14} /> Excel
           </button>
@@ -1771,6 +1789,14 @@ export default function PrimaNota() {
             </span>
             <ChevronDown size={14} className={`ml-auto text-slate-500 transition-transform ${studioAperto ? 'rotate-180' : ''}`} />
           </button>
+          {!esitoStudio.pronto && (
+            <div className="px-3 pb-2 -mt-1 flex justify-end">
+              <button onClick={() => setConfermaForza(true)} disabled={rows.length === 0}
+                className="text-xs px-2 py-1 rounded border border-orange-300 text-orange-900 bg-white hover:bg-orange-100 disabled:opacity-50">
+                Forza e scarica il file
+              </button>
+            </div>
+          )}
           {studioAperto && (
             <ul className="bg-white border-t border-slate-100 divide-y divide-slate-100">
               {controlliStudio.map(c => (
@@ -1861,6 +1887,30 @@ export default function PrimaNota() {
           </ul>
         )}
       </div>
+
+      {confermaForza && (
+        <Modal open onClose={() => setConfermaForza(false)} title="Il file per lo studio non è ancora pronto">
+          <div className="space-y-3 text-sm">
+            <p className="text-slate-600">Mancano ancora queste cose:</p>
+            <ul className="space-y-1">
+              {controlliStudio.filter(c => c.stato === 'da_fare').map(c => (
+                <li key={c.chiave}><span className="font-medium text-slate-800">{c.titolo}</span> <span className="text-slate-600">{c.dettaglio}</span></li>
+              ))}
+            </ul>
+            <p className="text-slate-600">Se lo scarichi lo stesso, l'elenco va in testa al foglio Guida, così lo studio sa che arriverà un file aggiornato.</p>
+            <div className="flex justify-end gap-2 pt-1">
+              <button onClick={() => { setConfermaForza(false); setStudioAperto(true) }}
+                className="px-3 py-2 text-sm rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-50">
+                Sistemo prima
+              </button>
+              <button onClick={() => { setConfermaForza(false); void exportXlsx(true) }}
+                className="px-3 py-2 text-sm rounded-lg bg-orange-600 hover:bg-orange-700 text-white font-medium">
+                Forza e scarica il file
+              </button>
+            </div>
+          </div>
+        </Modal>
+      )}
 
       {registraPer && (
         <Modal open onClose={() => setRegistraPer(null)} title="Segna il file come mandato">
