@@ -178,6 +178,27 @@ describe('quadraturaContante', () => {
     expect(q.cassa?.fondo_finale_calcolato).toBeNull()
     expect(q.cassa?.differenza).toBeNull()
   })
+  it('senza fondo d\'apertura usa il fondo lasciato dalla chiusura del giorno prima del periodo (NZ, novembre 2026)', () => {
+    const closings = [
+      cl({ outlet_id: 'A', closing_date: '2026-11-01', cash_float_opening: null, cash_pending_opening: null, contanti: 100, cash_float_declared: 500, cash_pending_declared: 150 }),
+      cl({ outlet_id: 'B', closing_date: '2026-11-01', cash_float_opening: 300, cash_pending_opening: 0, contanti: 0, cash_float_declared: 300, cash_pending_declared: 0 }),
+    ]
+    const prima = [
+      { outlet_id: 'A', closing_date: '2026-10-30', cash_float_declared: 999, cash_pending_declared: 0 },
+      { outlet_id: 'A', closing_date: '2026-10-31', cash_float_declared: 500, cash_pending_declared: 50 },
+    ]
+    const q = quadraturaContante(bank, closings, prima)
+    expect(q.cassa).toMatchObject({ fondo_iniziale: 850, fondo_da_chiusura_prima: 1, fondo_finale: 950, fondo_finale_calcolato: 950, differenza: 0 })
+  })
+  it('se anche la chiusura del giorno prima manca o non ha il fondo, resta null', () => {
+    const closings = [cl({ outlet_id: 'A', closing_date: '2026-11-01', cash_float_opening: null, cash_pending_opening: null })]
+    expect(quadraturaContante(bank, closings, []).cassa?.fondo_iniziale).toBeNull()
+    expect(quadraturaContante(bank, closings, [{ outlet_id: 'A', closing_date: '2026-10-31', cash_float_declared: null, cash_pending_declared: 20 }]).cassa?.fondo_iniziale).toBeNull()
+    expect(quadraturaContante(bank, closings, [{ outlet_id: 'B', closing_date: '2026-10-31', cash_float_declared: 400, cash_pending_declared: 0 }]).cassa?.fondo_iniziale).toBeNull()
+    // chiusura troppo lontana (più di 7 giorni prima della prima del periodo)
+    expect(quadraturaContante(bank, closings, [{ outlet_id: 'A', closing_date: '2026-10-24', cash_float_declared: 400, cash_pending_declared: 0 }]).cassa?.fondo_iniziale).toBeNull()
+    expect(quadraturaContante(bank, closings, [{ outlet_id: 'A', closing_date: '2026-10-25', cash_float_declared: 400, cash_pending_declared: 0 }]).cassa?.fondo_iniziale).toBe(400)
+  })
 })
 
 describe('quadraturaConto: movimenti già nel saldo della banca ma consegnati dopo (BCC, fine ottobre 2026)', () => {

@@ -53,6 +53,12 @@ export type PnMovement = {
   supplier?: { name: string | null; partita_iva: string | null } | null
   payables: PnPayable[]
   fiscal_deadlines: PnFiscalDeadline[]
+  /**
+   * Entrata che è un netto restituito e subito rinviato con una nuova
+   * disposizione di emolumenti (id del flusso di rinvio): vedi
+   * `stipendiRientrati` in primaNotaStipendi.ts. La scrive la pagina.
+   */
+  stipendio_rientrato?: string | null
 }
 
 export type MovementKind =
@@ -261,6 +267,7 @@ export function classifyMovement(m: PnMovement): MovementKind {
   if (isCardSettlement(m)) return 'carta'
   if (m.payables.length > 0) return 'fornitore'
   if (m.fiscal_deadlines.length > 0) return 'f24'
+  if (m.stipendio_rientrato && m.amount > 0) return 'stipendi'
   const d = String(m.description || '')
   if (RE_F24.test(d)) return 'f24'
   if (RE_STIPENDI.test(d)) return 'stipendi'

@@ -351,6 +351,8 @@ export type QuadraturaContante = {
     al: string
     /** Fondo + da versare della prima chiusura di ogni outlet; null se almeno un outlet parte senza fondo noto. */
     fondo_iniziale: number | null
+    /** Negozi il cui fondo iniziale viene dall'ultima chiusura prima del periodo, al massimo 7 giorni prima (la prima chiusura non lo scrive). */
+    fondo_da_chiusura_prima: number
     contanti_incassati: number
     spese: number
     rimborsi: number
@@ -364,9 +366,25 @@ export type QuadraturaContante = {
   }
 }
 
+// Oltre una settimana senza chiusure il fondo lasciato allora non è più una
+// base affidabile (contante nel frattempo non registrato): meglio «n.d.».
+const GIORNI_MAX_CHIUSURA_PRIMA = 7
+const giorniFra = (a: string, b: string): number =>
+  Math.round((new Date(`${b}T00:00:00`).getTime() - new Date(`${a}T00:00:00`).getTime()) / 86400000)
+
+/** Ultima chiusura prima del periodo, per negozio: serve il fondo che ha lasciato in cassa. */
+export type PnClosingPrima = Pick<PnClosingLite, 'outlet_id' | 'closing_date' | 'cash_float_declared' | 'cash_pending_declared'>
+
+// Il fondo d'apertura (cash_float_opening) è quasi sempre vuoto: le chiusure
+// lo scrivono di rado (NZ, novembre 2026: 7 negozi su 8 senza). Il fondo con
+// cui un negozio apre è quello che ha lasciato in cassa la sera prima, che la
+// chiusura scrive sempre (cash_float_declared + cash_pending_declared). Misura
+// sui negozi di NZ, novembre 2026, con la chiusura del 31/10: differenza 0 in
+// 6 negozi, Franciacorta -4,00. Prima il riquadro non calcolava niente.
 export function quadraturaContante(
   bankMovements: Array<{ amount: number; description: string | null | undefined; isVersamento: boolean }>,
   closings: PnClosingLite[],
+  precedenti: PnClosingPrima[] = [],
 ): QuadraturaContante {
   const vers = bankMovements.filter(m => m.isVersamento && m.amount > 0)
   const prel = bankMovements.filter(isPrelievo)
@@ -386,12 +404,21 @@ export function quadraturaContante(
   }
   let fondo_iniziale: number | null = 0
   let fondo_finale: number | null = 0
+  let fondo_da_chiusura_prima = 0
   for (const list of byOutlet.values()) {
     list.sort((a, b) => a.closing_date.localeCompare(b.closing_date))
     const first = list[0]
     const last = list[list.length - 1]
-    if (first.cash_float_opening == null || fondo_iniziale == null) fondo_iniziale = null
-    else fondo_iniziale += num(first.cash_float_opening) + num(first.cash_pending_opening)
+    if (first.cash_float_opening != null) {
+      if (fondo_iniziale != null) fondo_iniziale += num(first.cash_float_opening) + num(first.cash_pending_opening)
+    } else {
+      const prima = precedenti
+        .filter(p => p.outlet_id === first.outlet_id && p.closing_date < first.closing_date
+          && giorniFra(p.closing_date, first.closing_date) <= GIORNI_MAX_CHIUSURA_PRIMA)
+        .sort((a, b) => b.closing_date.localeCompare(a.closing_date))[0]
+      if (!prima || prima.cash_float_declared == null || fondo_iniziale == null) fondo_iniziale = null
+      else { fondo_iniziale += num(prima.cash_float_declared) + num(prima.cash_pending_declared); fondo_da_chiusura_prima++ }
+    }
     if (last.cash_float_declared == null || fondo_finale == null) fondo_finale = null
     else fondo_finale += num(last.cash_float_declared) + num(last.cash_pending_declared)
   }
@@ -410,6 +437,7 @@ export function quadraturaContante(
     cassa: {
       n_chiusure: closings.length, outlets: byOutlet.size, dal: dates[0], al: dates[dates.length - 1],
       fondo_iniziale: fondo_iniziale == null ? null : r2(fondo_iniziale),
+      fondo_da_chiusura_prima,
       contanti_incassati, spese, rimborsi,
       versamenti_dichiarati, n_versamenti_dichiarati: dep.length,
       versamenti_trovati_in_banca, n_versamenti_trovati: trovati.length,
