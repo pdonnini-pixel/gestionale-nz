@@ -78,7 +78,13 @@ type ImportSalvato = {
   persone_agganciate: number;
   quadratura_ok: boolean | null;
   created_at: string;
+  /** Persone con il contratto chiuso e riaperto nello stesso tabulato: non vanno abbinate. */
+  chiusi?: number;
 };
+
+/** Nota scritta da segnaContrattiChiusi: la riga è un contratto chiuso, non va abbinata. */
+const NOTA_CONTRATTO_CHIUSO = 'Contratto chiuso il ';
+const eContrattoChiuso = (nota: string | null | undefined) => (nota ?? '').startsWith(NOTA_CONTRATTO_CHIUSO);
 
 /** Una riga salvata, come torna dal database quando si riapre un tabulato. */
 type RigaSalvata = {
@@ -135,7 +141,25 @@ export default function RateiFerieImport({ companyId, userId, inArrivo }: Props)
       .eq('attivo', true)
       .order('periodo_anno', { ascending: false })
       .order('periodo_mese', { ascending: false });
-    setStorico((data as ImportSalvato[]) ?? []);
+    const imp = (data as ImportSalvato[]) ?? [];
+    // Le righe dei contratti chiusi restano senza dipendente di proposito: si contano a parte
+    // per non mostrarle come «da abbinare».
+    if (imp.length) {
+      const { data: chiuse } = await supabase
+        .from('leave_accrual_rows')
+        .select('import_id, nominativo, matricola')
+        .in('import_id', imp.map((i) => i.id))
+        .is('employee_id', null)
+        .like('match_note', `${NOTA_CONTRATTO_CHIUSO}%`);
+      const perImport = new Map<string, Set<string>>();
+      for (const r of (chiuse as { import_id: string; nominativo: string; matricola: string | null }[]) ?? []) {
+        const set = perImport.get(r.import_id) ?? new Set<string>();
+        set.add(`${r.matricola ?? ''}|${r.nominativo}`);
+        perImport.set(r.import_id, set);
+      }
+      for (const i of imp) i.chiusi = perImport.get(i.id)?.size ?? 0;
+    }
+    setStorico(imp);
   }, [companyId]);
 
   useEffect(() => { void caricaStorico(); }, [caricaStorico]);
@@ -721,7 +745,8 @@ export default function RateiFerieImport({ companyId, userId, inArrivo }: Props)
           <div className="divide-y divide-slate-100">
             {storico.map((s) => {
               const aperto = apertoId === s.id;
-              const senzaNome = s.persone - s.persone_agganciate;
+              const chiusi = s.chiusi ?? 0;
+              const senzaNome = Math.max(0, s.persone - s.persone_agganciate - chiusi);
               return (
                 <div key={s.id}>
                   <div className="px-5 py-4 flex flex-wrap items-start gap-x-6 gap-y-3">
@@ -749,6 +774,11 @@ export default function RateiFerieImport({ companyId, userId, inArrivo }: Props)
                       {senzaNome > 0
                         ? <span className="text-amber-700">, di cui {senzaNome} da abbinare a un dipendente</span>
                         : <span className="text-slate-500">, tutte riconosciute in anagrafica</span>}
+                      {chiusi > 0 && (
+                        <span className="text-slate-500">
+                          {' '}({chiusi} {chiusi === 1 ? 'contratto chiuso' : 'contratti chiusi'} e riapert{chiusi === 1 ? 'o' : 'i'} nel mese, restano nello storico)
+                        </span>
+                      )}
                     </div>
 
                     <div className="text-sm">
@@ -810,8 +840,9 @@ export default function RateiFerieImport({ companyId, userId, inArrivo }: Props)
                                 const oreSett = oreSettimanaliDaRateo(f01?.rateo_annuo ?? null);
                                 const oreGg = oreGiornataDaRateo(f01?.rateo_annuo ?? null);
                                 const legata = righe.some((r) => r.employee_id);
+                                const chiusa = !legata && righe.some((r) => eContrattoChiuso(r.match_note));
                                 return (
-                                  <tr key={k} className={legata ? undefined : 'bg-amber-50/60'}>
+                                  <tr key={k} className={legata || chiusa ? undefined : 'bg-amber-50/60'}>
                                     <td className="px-4 py-2.5">
                                       <div className="font-medium text-slate-800">{righe[0].nominativo}</div>
                                       <div className="text-xs text-slate-400">
@@ -834,6 +865,8 @@ export default function RateiFerieImport({ companyId, userId, inArrivo }: Props)
                                     <td className="px-4 py-2.5 text-xs">
                                       {legata
                                         ? <span className="inline-flex items-center gap-1 text-emerald-700"><CheckCircle2 size={13} /> abbinata</span>
+                                        : chiusa
+                                        ? <span className="text-slate-500">contratto chiuso: la persona è nella riga con la matricola nuova, non va abbinata</span>
                                         : <span className="text-amber-700">nessun dipendente abbinato: ricarica il tabulato e scegli la persona</span>}
                                     </td>
                                   </tr>
