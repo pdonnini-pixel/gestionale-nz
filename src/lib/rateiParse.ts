@@ -439,6 +439,12 @@ export type Abbinamento = {
   nota: string;
   /** true quando serve l'occhio di una persona prima di salvare. */
   daConfermare: boolean;
+  /**
+   * Riga di un contratto già chiuso di una persona che nello stesso tabulato
+   * compare anche con il contratto nuovo (altra matricola): si salva nello
+   * storico senza agganciarla a nessuno, e non si chiede niente.
+   */
+  contrattoChiuso?: boolean;
 };
 
 /** Toglie accenti, apostrofi e doppi spazi: "D'ALESSANDRO  Nicolà" -> "DALESSANDRO NICOLA". */
@@ -486,7 +492,13 @@ export function abbinaDipendente(
   }
 
   if (candidati.length > 1) {
-    // Omonimia: si prova a distinguere con la data di assunzione.
+    // Omonimia (di solito la stessa persona con un contratto vecchio chiuso e
+    // uno nuovo): se una sola ha anche la stessa matricola, è lei, senza chiedere.
+    const perMatricola = riga.matricola ? candidati.filter((d) => d.matricola === riga.matricola) : [];
+    if (perMatricola.length === 1) {
+      return { nominativo: riga.nominativo, matricola: riga.matricola, employeeId: perMatricola[0].id, metodo: 'matricola_e_nome', nota: `Nome e matricola coincidono (in anagrafica ci sono ${candidati.length} schede con questo nome).`, daConfermare: false };
+    }
+    // Altrimenti si prova a distinguere con la data di assunzione.
     const perData = candidati.filter((d) => riga.dataAssunzione && d.dataAssunzione === riga.dataAssunzione);
     if (perData.length === 1) {
       return { nominativo: riga.nominativo, matricola: riga.matricola, employeeId: perData[0].id, metodo: 'nome_e_assunzione', nota: 'Due persone con lo stesso nome: scelta quella con la stessa data di assunzione.', daConfermare: true };
@@ -520,4 +532,44 @@ export function abbinaDipendente(
     nominativo: riga.nominativo, matricola: riga.matricola, employeeId: null, metodo: null,
     nota: 'Questa persona non è nell\'anagrafica del gestionale.', daConfermare: true,
   };
+}
+
+/**
+ * Riconosce le righe dei contratti già chiusi.
+ *
+ * Lo studio paghe, quando chiude un contratto e lo riapre (per esempio una
+ * persona assunta e cessata il 01/11/2026 e riassunta il 03/11/2026), elenca
+ * nello stesso tabulato tutte e due le matricole. In anagrafica la persona è
+ * una sola, con la matricola nuova: agganciarle anche la riga vecchia la
+ * segnerebbe cessata, le cambierebbe la matricola e l'orario. Quindi, se una
+ * riga è cessata e la stessa persona (stesso nome) ha nel tabulato un'altra
+ * riga assunta dopo quella cessazione, e la riga vecchia finirebbe sulla stessa
+ * scheda di quella nuova, la riga vecchia si salva senza persona.
+ * Novembre 2026 a NZ: Cafferata, Basile e Bianchi.
+ */
+export function segnaContrattiChiusi<T extends {
+  nominativo: string; matricola: string | null;
+  dataAssunzione: string | null; dataCessazione: string | null;
+  abbinamento: Abbinamento;
+}>(persone: T[]): T[] {
+  return persone.map((p) => {
+    if (!p.dataCessazione) return p;
+    const nuovo = persone.find((q) => q !== p
+      && normNome(q.nominativo) === normNome(p.nominativo)
+      && q.matricola !== p.matricola
+      && q.dataAssunzione != null && q.dataAssunzione >= p.dataCessazione!
+      // Solo se la riga vecchia finirebbe sulla stessa scheda del contratto nuovo
+      // (o su nessuna): se in anagrafica il contratto vecchio ha la sua scheda,
+      // la riga resta lì e la cessazione la chiude come sempre.
+      && (p.abbinamento.employeeId == null || p.abbinamento.employeeId === q.abbinamento.employeeId));
+    if (!nuovo) return p;
+    return {
+      ...p,
+      abbinamento: {
+        ...p.abbinamento,
+        employeeId: null, metodo: null, daConfermare: false, contrattoChiuso: true,
+        nota: `Contratto chiuso il ${p.dataCessazione.split('-').reverse().join('/')}: la stessa persona è nel tabulato con la matricola ${nuovo.matricola ?? 'nuova'}. La riga resta nello storico senza agganciarla.`,
+      },
+    };
+  });
 }
