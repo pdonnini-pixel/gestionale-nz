@@ -112,6 +112,21 @@ una somma, non una scadenza. Per questo l'etichetta e' passata da «Entro fine a
 anno»**: la prima faceva credere a un termine ultimo che non esiste. Un test lo tiene fermo: nessun
 avviso puo' contenere «entro fine anno», «scadono» o «scadenza».
 
+### Contratti chiusi e riaperti nello stesso tabulato (10/12/2026)
+
+Il tabulato di novembre 2026 si e' fermato su «5 persone non sono riconosciute». Nessuna era una persona
+nuova da censire:
+- **Focardi e Gentili** hanno due schede in anagrafica (contratto vecchio cessato e contratto nuovo).
+  L'omonimia chiedeva sempre conferma anche con nome e matricola uguali a una sola scheda. Ora nome +
+  matricola uguali a una sola scheda vale come abbinamento sicuro.
+- **Cafferata, Basile, Bianchi**: lo studio ha chiuso il contratto (28/10 o 01/11 - 01/11/2026) e l'ha
+  riaperto il 03/11 con una matricola nuova, e il tabulato elenca tutte e due le righe. In anagrafica la
+  persona e' una sola, con la matricola nuova. **Agganciare la riga vecchia sarebbe un danno**: il
+  salvataggio la segnerebbe cessata, le rimetterebbe la matricola vecchia e le scriverebbe l'orario dal
+  rateo pieno (168 = 38,84 h). `segnaContrattiChiusi` in `rateiParse.ts`: una riga cessata, quando la
+  stessa persona ha nel tabulato un'altra matricola assunta dal giorno della cessazione in poi, si salva
+  senza persona (`contrattoChiuso`) e non entra nelle conferme.
+
 ## Fase 2 — le richieste (migration 251)
 
 - `leave_requests` (la richiesta), `leave_request_days` (un giorno: data, voce, giornata/mezza/ore,

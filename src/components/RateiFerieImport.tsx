@@ -23,7 +23,7 @@ import { archiviaFile, avvisoArchiviazioneFallita, sostituisciPrecedenti, urlFil
 import { segnalaEsitoPaghe, type FileInArrivo } from './CaricaFilePaghe';
 import SceltaPersona from './SceltaPersona';
 import {
-  parseRatei, isTabulatoRatei, abbinaDipendente, oreSettimanaliDaRateo, oreGiornataDaRateo,
+  parseRatei, isTabulatoRatei, abbinaDipendente, segnaContrattiChiusi, oreSettimanaliDaRateo, oreGiornataDaRateo,
   eAChiamata, VOCI, type RateiParsed, type RateoRow, type Abbinamento, type DipendenteRif,
 } from '../lib/rateiParse';
 
@@ -190,7 +190,7 @@ export default function RateiFerieImport({ companyId, userId, inArrivo }: Props)
         if (!perPersona.has(k)) perPersona.set(k, []);
         perPersona.get(k)!.push(riga);
       }
-      setPersone([...perPersona.entries()].map(([chiave, righe]) => ({
+      setPersone(segnaContrattiChiusi([...perPersona.entries()].map(([chiave, righe]) => ({
         chiave,
         nominativo: righe[0].nominativo,
         matricola: righe[0].matricola,
@@ -199,7 +199,7 @@ export default function RateiFerieImport({ companyId, userId, inArrivo }: Props)
         righe,
         abbinamento: abbinaDipendente(righe[0], dipendenti),
         scelta: null,
-      })));
+      }))));
     } catch (e) {
       toast({ type: 'error', message: `Lettura del PDF non riuscita: ${(e as Error).message}` });
       rispondi('errore', `Lettura del PDF non riuscita: ${(e as Error).message}`);
@@ -209,7 +209,7 @@ export default function RateiFerieImport({ companyId, userId, inArrivo }: Props)
   };
 
   const daConfermare = useMemo(
-    () => persone.filter((p) => !p.scelta && (p.abbinamento.daConfermare || !p.abbinamento.employeeId)),
+    () => persone.filter((p) => !p.scelta && !p.abbinamento.contrattoChiuso && (p.abbinamento.daConfermare || !p.abbinamento.employeeId)),
     [persone],
   );
 
@@ -642,7 +642,7 @@ export default function RateiFerieImport({ companyId, userId, inArrivo }: Props)
                   const oreSett = oreSettimanaliDaRateo(f01?.rateoAnnuo ?? null);
                   const oreGg = oreGiornataDaRateo(f01?.rateoAnnuo ?? null);
                   const scelto = p.scelta ?? p.abbinamento.employeeId;
-                  const daFare = !scelto || (p.abbinamento.daConfermare && !p.scelta);
+                  const daFare = !p.abbinamento.contrattoChiuso && (!scelto || (p.abbinamento.daConfermare && !p.scelta));
                   return (
                     <tr key={p.chiave} className={daFare ? 'bg-amber-50/50' : undefined}>
                       <td className="px-4 py-2.5">
@@ -672,7 +672,9 @@ export default function RateiFerieImport({ companyId, userId, inArrivo }: Props)
                           </div>
                         ) : (
                           <div className="text-xs text-slate-500">
-                            <span className="inline-flex items-center gap-1 text-emerald-700"><CheckCircle2 size={13} /> riconosciuta</span>
+                            {p.abbinamento.contrattoChiuso
+                              ? <span className="inline-flex items-center gap-1 text-slate-500"><CheckCircle2 size={13} /> contratto chiuso</span>
+                              : <span className="inline-flex items-center gap-1 text-emerald-700"><CheckCircle2 size={13} /> riconosciuta</span>}
                             <div className="text-slate-400 mt-0.5">{p.scelta ? 'scelta a mano' : p.abbinamento.nota}</div>
                           </div>
                         )}
