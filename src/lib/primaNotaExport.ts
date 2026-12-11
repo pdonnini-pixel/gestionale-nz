@@ -384,10 +384,23 @@ export function notaConSpiegazione(note: string | null | undefined, testo: strin
   return tutti.length ? tutti.join(SEP_NOTA) : null
 }
 
-/** Nota con il negozio scelto a mano in testa (sostituisce quello di prima); codice vuoto lo toglie. */
+/**
+ * Nota con il negozio scelto a mano in testa (sostituisce quello di prima);
+ * codice vuoto lo toglie. Il testo scritto dopo il codice in una nota di prima
+ * («Outlet: BRB · corrispettivi Barberino agosto 2026») non si perde mai: resta
+ * dopo la firma nuova o, se il negozio si toglie, come pezzo a sé. Si toglie
+ * solo la firma che scrive questa funzione («scelto da … il gg/mm/aaaa»).
+ */
 export function notaConNegozio(note: string | null | undefined, codice: string | null, firma: string): string | null {
-  const altri = pezziNota(note).filter(x => !/^Outlet:/i.test(x))
-  const tutti = codice ? [`Outlet: ${codice.toUpperCase()} · ${firma}`.trim(), ...altri] : altri
+  const pezzi = pezziNota(note)
+  const vecchio = pezzi.find(x => /^Outlet:/i.test(x))
+  const altri = pezzi.filter(x => x !== vecchio)
+  const resto = vecchio
+    ? vecchio.replace(/^Outlet:\s*[A-Za-z0-9_-]*\s*(·\s*)?/i, '').replace(/^scelto da .*? il \d{2}\/\d{2}\/\d{4}\s*(·\s*)?/i, '').trim()
+    : ''
+  const tutti = codice
+    ? [[`Outlet: ${codice.toUpperCase()}`, firma.trim(), resto].filter(Boolean).join(' · '), ...altri]
+    : [...(resto ? [resto] : []), ...altri]
   return tutti.length ? tutti.join(SEP_NOTA) : null
 }
 

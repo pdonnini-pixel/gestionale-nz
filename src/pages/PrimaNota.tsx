@@ -1708,12 +1708,21 @@ export default function PrimaNota() {
     const chi = [profile?.first_name, profile?.last_name].filter(Boolean).join(' ') || profile?.email || 'gestionale'
     return `scelto da ${chi} il ${fmtDate(todayYMD())}`
   }
-  const salvaNota = async (m: Movement, nota: string | null): Promise<boolean> => {
+  // La nota si rilegge dal database prima di scrivere: se nel frattempo qualcuno
+  // (o la riconciliazione) ci ha aggiunto un pezzo, il pezzo resta. E la
+  // scrittura vale solo se la nota è ancora quella appena letta.
+  const salvaNota = async (m: Movement, cambia: (nota: string | null) => string | null): Promise<boolean> => {
     if (!companyId) return false
-    const { data, error: e } = await supabase.from('bank_transactions')
-      .update({ note: nota } as never).eq('id', m.id).eq('company_id', companyId).select('id')
+    const { data: fresca, error: eLet } = await supabase.from('bank_transactions')
+      .select('note').eq('id', m.id).eq('company_id', companyId).maybeSingle()
+    if (eLet || !fresca) { toast({ type: 'error', message: `Non salvato: ${eLet?.message ?? 'movimento non trovato.'}` }); return false }
+    const prima = (fresca as { note: string | null }).note ?? null
+    const nota = cambia(prima)
+    let q = supabase.from('bank_transactions').update({ note: nota } as never).eq('id', m.id).eq('company_id', companyId)
+    q = prima == null ? q.is('note', null) : q.eq('note', prima)
+    const { data, error: e } = await q.select('id')
     if (e || !data || data.length === 0) {
-      toast({ type: 'error', message: `Non salvato: ${e?.message ?? 'il tuo profilo non può modificare i movimenti.'}` })
+      toast({ type: 'error', message: `Non salvato: ${e?.message ?? 'il tuo profilo non può modificare i movimenti, oppure la nota è cambiata proprio ora: riprova.'}` })
       return false
     }
     setRawMovements(cur => cur.map(x => (x.id === m.id ? { ...x, note: nota } : x)))
@@ -1724,7 +1733,7 @@ export default function PrimaNota() {
   const apriSpiega = (m: Movement) => { setTestoSpiega(spiegazioneStudio(m.note) ?? ''); setSpiegaPer(m) }
   const salvaSpiega = async () => {
     if (!spiegaPer) return
-    if (await salvaNota(spiegaPer, notaConSpiegazione(spiegaPer.note, testoSpiega))) {
+    if (await salvaNota(spiegaPer, n => notaConSpiegazione(n, testoSpiega))) {
       toast({ type: 'success', message: testoSpiega.trim() ? 'Spiegazione salvata: va nel file per lo studio, nella causale.' : 'Spiegazione tolta.' })
       setSpiegaPer(null)
     }
@@ -1732,7 +1741,7 @@ export default function PrimaNota() {
   const scegliNegozio = async (m: Movement, outletId: string) => {
     const code = outletId ? incassiLk.outlets.get(outletId)?.code ?? null : null
     if (outletId && !code) { toast({ type: 'error', message: 'Questo negozio non ha un codice: si sceglie solo un negozio con il codice.' }); return }
-    if (await salvaNota(m, notaConNegozio(m.note, code, firma()))) {
+    if (await salvaNota(m, n => notaConNegozio(n, code, firma()))) {
       toast({ type: 'success', message: code ? `Incasso assegnato a ${outletLabel(outletId, incassiLk)}.` : 'Scelta del negozio tolta.' })
     }
   }

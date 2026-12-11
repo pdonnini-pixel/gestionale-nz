@@ -412,4 +412,12 @@ describe('note scritte dalla Prima Nota', () => {
     expect(spiegazioneStudio(n2)).toBe('x')
     expect(notaConNegozio(n2, null, '')).toBe('Per lo studio: x')
   })
+  it('negozio scelto a mano: il testo scritto dopo il codice non si perde', () => {
+    const vecchia = 'Outlet: BRB · corrispettivi Barberino agosto 2026 | Ignorato manualmente'
+    const n = notaConNegozio(vecchia, 'VLM', 'scelto da Sabrina il 11/12/2026')
+    expect(n).toBe('Outlet: VLM · scelto da Sabrina il 11/12/2026 · corrispettivi Barberino agosto 2026 | Ignorato manualmente')
+    const n2 = notaConNegozio(n, 'TRN', 'scelto da Lilian il 12/12/2026')
+    expect(n2).toBe('Outlet: TRN · scelto da Lilian il 12/12/2026 · corrispettivi Barberino agosto 2026 | Ignorato manualmente')
+    expect(notaConNegozio(n2, null, '')).toBe('corrispettivi Barberino agosto 2026 | Ignorato manualmente')
+  })
 })
