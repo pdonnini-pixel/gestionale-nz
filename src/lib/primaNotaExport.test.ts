@@ -6,6 +6,7 @@ import {
   quoteFattura, quoteMovimento, testoNegozio, type NegozioLookup,
   isRiba, ribaCountOf, tipoMovimentoOf, KIND_LABELS,
   invoicesTotalOf, nomeFileExport, acquirerDebitOutlet, type PnMovement, type PnPayable, type PnAcquirerContract,
+  spiegazioneStudio, notaConSpiegazione, notaConNegozio,
   isCardSettlement, fattureDelMovimento, fideiussioneDelPegno, fatturaEmessaDelBonifico, invoiceCountOf, type PnFatturaEmessa,
 } from './primaNotaExport'
 
@@ -389,5 +390,34 @@ describe('scheda anticipi di ottobre 2026: carte, pegno, fatture emesse', () => 
     expect(fatturaEmessaDelBonifico({ amount: 81, transaction_date: '2026-10-30', description: 'BON. SEPA ORD: BIANCHI LUCA INF:RI: Acquisto' }, fatture)).toBeNull()
     expect(fatturaEmessaDelBonifico({ amount: 82, transaction_date: '2026-10-30', description: 'BON. SEPA ORD: BECATTINI ALESSIA INF:RI: Pagamento fattura n.2' }, fatture)).toBeNull()
     expect(fatturaEmessaDelBonifico({ amount: -81, transaction_date: '2026-10-30', description: 'BONIFICO fattura n.2' }, fatture)).toBeNull()
+  })
+})
+
+describe('note scritte dalla Prima Nota', () => {
+  it('spiegazione per lo studio: scrive, legge, sostituisce e toglie', () => {
+    const n1 = notaConSpiegazione('Ignorato manualmente', 'effetti ritirati, li ripaghiamo a gennaio')
+    expect(n1).toBe('Ignorato manualmente | Per lo studio: effetti ritirati, li ripaghiamo a gennaio')
+    expect(spiegazioneStudio(n1)).toBe('effetti ritirati, li ripaghiamo a gennaio')
+    const n2 = notaConSpiegazione(n1, 'altro | testo')
+    expect(spiegazioneStudio(n2)).toBe('altro / testo')
+    expect(notaConSpiegazione(n2, '  ')).toBe('Ignorato manualmente')
+    expect(notaConSpiegazione(null, '')).toBeNull()
+  })
+  it('negozio scelto a mano: va in testa e lo legge outletCodeFromNote', () => {
+    const n = notaConNegozio('Per lo studio: x', 'vlm', 'scelto da Sabrina il 11/12/2026')
+    expect(n).toBe('Outlet: VLM · scelto da Sabrina il 11/12/2026 | Per lo studio: x')
+    expect(outletCodeFromNote(n)).toBe('VLM')
+    const n2 = notaConNegozio(n, 'BRB', 'scelto da Sabrina il 12/12/2026')
+    expect(outletCodeFromNote(n2)).toBe('BRB')
+    expect(spiegazioneStudio(n2)).toBe('x')
+    expect(notaConNegozio(n2, null, '')).toBe('Per lo studio: x')
+  })
+  it('negozio scelto a mano: il testo scritto dopo il codice non si perde', () => {
+    const vecchia = 'Outlet: BRB · corrispettivi Barberino agosto 2026 | Ignorato manualmente'
+    const n = notaConNegozio(vecchia, 'VLM', 'scelto da Sabrina il 11/12/2026')
+    expect(n).toBe('Outlet: VLM · scelto da Sabrina il 11/12/2026 · corrispettivi Barberino agosto 2026 | Ignorato manualmente')
+    const n2 = notaConNegozio(n, 'TRN', 'scelto da Lilian il 12/12/2026')
+    expect(n2).toBe('Outlet: TRN · scelto da Lilian il 12/12/2026 · corrispettivi Barberino agosto 2026 | Ignorato manualmente')
+    expect(notaConNegozio(n2, null, '')).toBe('corrispettivi Barberino agosto 2026 | Ignorato manualmente')
   })
 })

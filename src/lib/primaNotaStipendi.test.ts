@@ -205,3 +205,29 @@ describe('stipendiRientrati: netto restituito e rinviato', () => {
     expect(res.rinvii.map(x => [x.flusso.id, x.rientro.id])).toEqual([['R', 'E']])
   })
 })
+
+// Caso vero del 09/12/2026 (importi di novembre, nomi di prova): due assunte
+// provate qualche giorno nel negozio A e passate al negozio B; il cedolino le
+// lascia in A, la distinta le paga con B.
+describe('abbinaStipendi, distinta su due negozi', () => {
+  const a = [slip('UNO', 'A', 1759, 'A', 11), slip('DUE', 'A', 1580, 'A', 11), slip('TRE', 'A', 1378, 'A', 11), slip('QUATTRO', 'A', 1490, 'A', 11), slip('CINQUE', 'A', 1234, 'A', 11), slip('PROVA', 'UNO', 1625.09, 'A', 11), slip('PROVA', 'DUE', 1442.71, 'A', 11)]
+  const b = [slip('SEI', 'B', 1456, 'B', 11), slip('SETTE', 'B', 359.91, 'B', 11), slip('OTTO', 'B', 2011, 'B', 11)]
+  const fA = flusso('100', '7.441,00', 5, '2,50', -7443.5, '2026-12-09')
+  const fB = flusso('200', '6.894,71', 5, '2,50', -6897.21, '2026-12-09')
+  it('aggancia le due buste del negozio A alla distinta del negozio B', () => {
+    const r = abbinaStipendi([fB, fA], [...a, ...b])
+    expect(r.flussi_non_abbinati).toHaveLength(0)
+    expect(r.n_buste_non_abbinate).toBe(0)
+    const prova = r.rows.filter(x => x.slip.cognome === 'PROVA')
+    expect(prova.map(x => x.flusso?.id)).toEqual(['200', '200'])
+    expect(r.rows.filter(x => x.slip.outlet_code === 'A' && x.slip.cognome !== 'PROVA').every(x => x.flusso?.id === '100')).toBe(true)
+  })
+  it('se due combinazioni tornano non sceglie', () => {
+    const c = [slip('X', 'C', 100, 'C', 11), slip('Y', 'C', 60, 'C', 11)]
+    const d = [slip('Z', 'D', 70, 'D', 11), slip('W', 'D', 110, 'D', 11)]
+    // Più di 16 buste in tutto, come in un mese vero: la ricerca su tutte non parte.
+    const altre = Array.from({ length: 14 }, (_, i) => slip(`ALTRA${i}`, 'E', 5000 + i, `E${i % 3}`, 11))
+    const r = abbinaStipendi([flusso('300', '170,00', 2, '1,00', -171, '2026-12-09')], [...c, ...d, ...altre])
+    expect(r.flussi_non_abbinati).toHaveLength(1)
+  })
+})
