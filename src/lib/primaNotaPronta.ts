@@ -39,7 +39,8 @@ export type Controllo = {
 }
 
 export type InputPronta = {
-  daChiarire: { n: number; importo: number }
+  /** spiegati: quanti hanno già la spiegazione per lo studio scritta in Prima Nota. */
+  daChiarire: { n: number; importo: number; spiegati?: number }
   /** Quadratura di ogni conto: nome e stato. */
   conti: Array<{ nome: string; stato: 'quadra' | 'non_quadra' | 'senza_saldi'; differenza: number | null }>
   /** Quadratura del contante; null se nel periodo non c'è nessuna chiusura di cassa. */
@@ -61,14 +62,22 @@ const plur = (n: number, uno: string, tanti: string): string => `${n} ${n === 1 
 export function controlliPerLoStudio(x: InputPronta): Controllo[] {
   const out: Controllo[] = []
 
+  const spiegati = Math.min(x.daChiarire.spiegati ?? 0, x.daChiarire.n)
+  const aperti = x.daChiarire.n - spiegati
   out.push(x.daChiarire.n === 0
     ? { chiave: 'da_chiarire', titolo: 'Movimenti da chiarire', stato: 'ok', dettaglio: 'Ogni movimento ha il suo tipo.' }
-    : {
-        chiave: 'da_chiarire', titolo: 'Movimenti da chiarire', stato: 'da_fare',
-        dettaglio: `${plur(x.daChiarire.n, 'movimento', 'movimenti')} per ${eur(x.daChiarire.importo)} €.`,
-        cosaFare: 'Pagamenti a fornitore: agganciali in Riconciliazione. F24: in Scadenze fiscali. Il resto va spiegato allo studio.',
-        vai: { vista: 'banca', tipo: 'da_chiarire' },
-      })
+    : aperti === 0
+      ? {
+          chiave: 'da_chiarire', titolo: 'Movimenti da chiarire', stato: 'avviso',
+          dettaglio: `${plur(x.daChiarire.n, 'movimento', 'movimenti')} per ${eur(x.daChiarire.importo)} €, tutti con la spiegazione per lo studio: va nel file, nella causale.`,
+          vai: { vista: 'banca', tipo: 'da_chiarire' },
+        }
+      : {
+          chiave: 'da_chiarire', titolo: 'Movimenti da chiarire', stato: 'da_fare',
+          dettaglio: `${plur(aperti, 'movimento', 'movimenti')} senza spiegazione${spiegati > 0 ? ` (${spiegati} già ${spiegati === 1 ? 'spiegato' : 'spiegati'})` : ''}, ${eur(x.daChiarire.importo)} € in tutto.`,
+          cosaFare: 'Su ogni riga: «Aggancia» se è il pagamento di una fattura (si apre la Riconciliazione su quel movimento), altrimenti «Spiega» e scrivi cos\'è: la spiegazione va nel file per lo studio.',
+          vai: { vista: 'banca', tipo: 'da_chiarire' },
+        })
 
   const nonQuadra = x.conti.filter(c => c.stato === 'non_quadra')
   const senzaSaldi = x.conti.filter(c => c.stato === 'senza_saldi')
@@ -138,7 +147,7 @@ export function controlliPerLoStudio(x: InputPronta): Controllo[] {
     : {
         chiave: 'incassi', titolo: 'Incassi per negozio', stato: 'da_fare',
         dettaglio: `${plur(x.incassi.senzaNegozio, 'incasso', 'incassi')} senza negozio per ${eur(x.incassi.importoSenzaNegozio)} €.`,
-        cosaFare: 'Scegli il negozio nella scheda Incassi: lo studio registra ogni incasso al suo punto vendita.',
+        cosaFare: 'Nella scheda Incassi, sulle righe arancioni «Da attribuire», scegli il negozio dal menu: lo studio registra ogni incasso al suo punto vendita.',
         vai: { vista: 'incassi' },
       })
 

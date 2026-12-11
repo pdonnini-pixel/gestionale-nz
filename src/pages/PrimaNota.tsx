@@ -59,7 +59,7 @@ import {
   buildRow, classifyMovement, counterpartOf, acquirerDebitOutlet, causaleOf, pivaOf, invoiceCountOf, invoicesTotalOf,
   summarizeByKind, KIND_LABELS, isRiba, ribaCountOf, tipoMovimentoOf, nomeFileExport,
   isCardSettlement, fattureDelMovimento, fideiussioneDelPegno, fatturaEmessaDelBonifico, type PnFatturaEmessa,
-  outletCodeFromNote, quoteFattura, quoteMovimento, testoNegozio,
+  outletCodeFromNote, quoteFattura, quoteMovimento, testoNegozio, spiegazioneStudio, notaConSpiegazione, notaConNegozio,
   type PnPayable, type NegozioLookup, type QuotaNegozio, type PnFiscalDeadline, type PnMovement, type MovementKind,
 } from '../lib/primaNotaExport'
 import type { StyledRow } from '../lib/xlsxStyled'
@@ -95,6 +95,8 @@ import { controlliPerLoStudio, esitoPronta, type Controllo, type DestinazioneCon
 import { useToast } from '../components/Toast'
 import { Modal } from '../components/ui/Modal'
 import { useCompany } from '../hooks/useCompany'
+import { useAuth } from '../hooks/useAuth'
+import { useNavigate } from 'react-router-dom'
 import Tooltip from '../components/Tooltip'
 import TableScroll from '../components/ui/TableScroll'
 import AllegatiMovimento, { contaAllegatiMovimenti, TABELLA_MOVIMENTI, TABELLA_RIGHE_CARTA, type MovimentoLite, type TabellaAllegati } from '../components/AllegatiMovimento'
@@ -1227,7 +1229,7 @@ export default function PrimaNota() {
     }
     const senzaNeg = incassi.filter(x => !x.a.outlet_id)
     return controlliPerLoStudio({
-      daChiarire: { n: daCh.length, importo: r2(daCh.reduce((t, m) => t + Math.abs(Number(m.amount)), 0)) },
+      daChiarire: { n: daCh.length, importo: r2(daCh.reduce((t, m) => t + Math.abs(Number(m.amount)), 0)), spiegati: daCh.filter(m => spiegazioneStudio(m.note)).length },
       conti: quadratura.map(q => ({ nome: nomeConto(q.bank_account_id), stato: q.stato, differenza: q.differenza })),
       contante: quadContante.cassa ? { fondoNoto: quadContante.cassa.fondo_iniziale != null, differenza: quadContante.cassa.differenza, nChiusure: quadContante.cassa.n_chiusure } : null,
       carte: {
@@ -1693,6 +1695,85 @@ export default function PrimaNota() {
     )
   }
 
+  // ── Strumenti per sistemare dalla Prima Nota (Patrizio, 11/12/2026) ───────
+  // Sabrina vedeva «da chiarire» e «da attribuire» senza poter fare niente da
+  // qui. Le scelte si scrivono nella nota del movimento (primaNotaExport.ts:
+  // notaConNegozio, notaConSpiegazione): niente schema nuovo, e una nota già
+  // scritta non si perde. Scrivono solo i profili che possono modificare i
+  // movimenti (RLS di bank_transactions: super_advisor e contabile).
+  const { profile } = useAuth()
+  const navigate = useNavigate()
+  const puoSistemare = profile?.role === 'super_advisor' || profile?.role === 'contabile'
+  const firma = (): string => {
+    const chi = [profile?.first_name, profile?.last_name].filter(Boolean).join(' ') || profile?.email || 'gestionale'
+    return `scelto da ${chi} il ${fmtDate(todayYMD())}`
+  }
+  const salvaNota = async (m: Movement, nota: string | null): Promise<boolean> => {
+    if (!companyId) return false
+    const { data, error: e } = await supabase.from('bank_transactions')
+      .update({ note: nota } as never).eq('id', m.id).eq('company_id', companyId).select('id')
+    if (e || !data || data.length === 0) {
+      toast({ type: 'error', message: `Non salvato: ${e?.message ?? 'il tuo profilo non può modificare i movimenti.'}` })
+      return false
+    }
+    setRawMovements(cur => cur.map(x => (x.id === m.id ? { ...x, note: nota } : x)))
+    return true
+  }
+  const [spiegaPer, setSpiegaPer] = useState<Movement | null>(null)
+  const [testoSpiega, setTestoSpiega] = useState('')
+  const apriSpiega = (m: Movement) => { setTestoSpiega(spiegazioneStudio(m.note) ?? ''); setSpiegaPer(m) }
+  const salvaSpiega = async () => {
+    if (!spiegaPer) return
+    if (await salvaNota(spiegaPer, notaConSpiegazione(spiegaPer.note, testoSpiega))) {
+      toast({ type: 'success', message: testoSpiega.trim() ? 'Spiegazione salvata: va nel file per lo studio, nella causale.' : 'Spiegazione tolta.' })
+      setSpiegaPer(null)
+    }
+  }
+  const scegliNegozio = async (m: Movement, outletId: string) => {
+    const code = outletId ? incassiLk.outlets.get(outletId)?.code ?? null : null
+    if (outletId && !code) { toast({ type: 'error', message: 'Questo negozio non ha un codice: si sceglie solo un negozio con il codice.' }); return }
+    if (await salvaNota(m, notaConNegozio(m.note, code, firma()))) {
+      toast({ type: 'success', message: code ? `Incasso assegnato a ${outletLabel(outletId, incassiLk)}.` : 'Scelta del negozio tolta.' })
+    }
+  }
+  const negoziConCodice = useMemo(
+    () => [...incassiLk.outlets.entries()].filter(([, o]) => o.code).sort((a, b) => (a[1].name ?? '').localeCompare(b[1].name ?? '', 'it')),
+    [incassiLk],
+  )
+  const strumentiChiarire = (m: Movement) => {
+    if (classifyMovement(m) !== 'da_chiarire') return null
+    const sp = spiegazioneStudio(m.note)
+    return (
+      <div className="mt-1 flex flex-wrap justify-center gap-1">
+        {m.amount < 0 && (
+          <button type="button" onClick={() => navigate(`/banche?tab=riconciliazione&movimento=${m.id}`)}
+            title="Apre la Riconciliazione su questo movimento, per agganciarlo alla fattura che paga"
+            className="text-[11px] px-1.5 py-0.5 rounded border border-blue-200 text-blue-700 hover:bg-blue-50">Aggancia</button>
+        )}
+        <button type="button" onClick={() => apriSpiega(m)} disabled={!puoSistemare}
+          title={sp ? `Per lo studio: ${sp}` : 'Scrivi cos\'è questo movimento: va nel file per lo studio'}
+          className={`text-[11px] px-1.5 py-0.5 rounded border disabled:opacity-50 ${sp ? 'border-emerald-200 text-emerald-700 bg-emerald-50' : 'border-orange-200 text-orange-800 hover:bg-orange-50'}`}>
+          {sp ? 'Spiegato' : 'Spiega'}
+        </button>
+      </div>
+    )
+  }
+
+  // Menu del negozio sugli incassi che il gestionale non sa attribuire, e su
+  // quelli già scelti a mano (per correggerli). Gli altri non si toccano: il
+  // negozio lo dicono la chiusura di cassa, il terminale o la parola chiave.
+  const sceltaNegozio = (m: Movement, a: { outlet_id: string | null; attribuzione: string }) => {
+    if (!puoSistemare || (a.outlet_id && a.attribuzione !== 'nota')) return null
+    return (
+      <select value={a.attribuzione === 'nota' ? a.outlet_id ?? '' : ''} onChange={e => void scegliNegozio(m, e.target.value)}
+        aria-label="Scegli il negozio di questo incasso"
+        className="mt-1 block text-xs border border-orange-200 rounded px-1 py-0.5 bg-white text-slate-700 max-w-[200px]">
+        <option value="">{a.outlet_id ? 'Togli la scelta' : 'Scegli il negozio…'}</option>
+        {negoziConCodice.map(([id, o]) => <option key={id} value={id}>{formatOutletName(o.name)}</option>)}
+      </select>
+    )
+  }
+
   const KindBadge = ({ m }: { m: Movement }) => {
     const k = classifyMovement(m)
     return <span className={`inline-block px-2 py-0.5 rounded text-xs font-medium whitespace-nowrap ${KIND_BADGE[k]}`}>{tipoMovimentoOf(m)}</span>
@@ -1895,6 +1976,29 @@ export default function PrimaNota() {
           </ul>
         )}
       </div>
+
+      {spiegaPer && (
+        <Modal open onClose={() => setSpiegaPer(null)} title="Spiega questo movimento allo studio">
+          <div className="space-y-3 text-sm">
+            <p className="text-slate-600">
+              {fmtDate(spiegaPer.transaction_date)} · {spiegaPer.amount > 0 ? '+' : '−'} € {fmt(Math.abs(spiegaPer.amount))} · {contropartitaOf(spiegaPer) || causaleOf(spiegaPer) || 'movimento'}
+            </p>
+            <label className="block">
+              <span className="text-slate-700">Cos'è questo movimento? La frase va nel file per lo studio, nella causale.</span>
+              <textarea value={testoSpiega} onChange={e => setTestoSpiega(e.target.value)} rows={3} maxLength={300} autoFocus
+                placeholder="Per esempio: effetti ritirati Humatics, li ripaghiamo a gennaio"
+                className="mt-1 w-full border border-slate-200 rounded-lg px-3 py-2 text-sm" />
+            </label>
+            <p className="text-xs text-slate-500">Un movimento spiegato non blocca più il file. Se è il pagamento di una fattura, meglio «Aggancia»: lo studio vede la fattura.</p>
+            <div className="flex justify-end gap-2">
+              <button onClick={() => setSpiegaPer(null)} className="px-3 py-2 text-sm rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-50">Annulla</button>
+              <button onClick={() => void salvaSpiega()} className="px-3 py-2 text-sm rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-medium">
+                {testoSpiega.trim() ? 'Salva' : 'Togli la spiegazione'}
+              </button>
+            </div>
+          </div>
+        </Modal>
+      )}
 
       {confermaForza && (
         <Modal open onClose={() => setConfermaForza(false)} title="Il file per lo studio non è ancora pronto">
@@ -2387,6 +2491,7 @@ export default function PrimaNota() {
               <div className={`text-sm font-medium mt-0.5 ${a.outlet_id ? 'text-slate-800' : 'text-orange-800'}`}>
                 {r.Outlet || 'Da attribuire'}{r.Canale && <span className="text-slate-500 font-normal"> · {r.Canale}</span>}
               </div>
+              {sceltaNegozio(m, a)}
               <div className="text-xs text-slate-600 mt-0.5 break-words">{r.Causale}</div>
               <div className="flex items-center gap-2 mt-1.5 flex-wrap text-xs">
                 <span className={`inline-block px-1.5 py-0.5 rounded ${ATTRIBUZIONE_BADGE[a.attribuzione]}`}>{ATTRIBUZIONE_LABELS[a.attribuzione]}</span>
@@ -2433,6 +2538,7 @@ export default function PrimaNota() {
                     </td>
                     <td className={`px-3 py-2 ${a.outlet_id ? 'text-slate-800' : 'text-orange-800'}`}>
                       {r.Outlet || 'Da attribuire'}{r.Canale && <span className="block text-xs text-slate-400">{r.Canale}{r.Terminale ? ` · ${r.Terminale}` : ''}</span>}
+                      {sceltaNegozio(m, a)}
                     </td>
                     <td className="px-3 py-2 text-center"><span className={`inline-block px-2 py-0.5 rounded text-xs font-medium whitespace-nowrap ${INCASSO_BADGE[a.kind]}`}>{r.Tipo}</span></td>
                     <td className="px-3 py-2 text-right font-semibold tabular-nums whitespace-nowrap text-emerald-700">+ € {fmt(r.Importo)}</td>
@@ -2781,6 +2887,7 @@ export default function PrimaNota() {
               </div>
               <KindBadge m={m} />
             </div>
+            {strumentiChiarire(m)}
             <div className={`text-lg font-bold mt-1 ${m.amount > 0 ? 'text-emerald-700' : 'text-red-700'}`}>
               € {fmt(Math.abs(m.amount))}
               {!kindFilter && saldoById.get(m.id) != null && <span className="ml-2 text-xs font-normal text-slate-400">saldo {fmt(saldoById.get(m.id) as number)}</span>}
@@ -2883,7 +2990,7 @@ export default function PrimaNota() {
                       </div>
                     </Tooltip>
                   </td>
-                  <td className="px-3 py-2 text-center"><KindBadge m={m} /></td>
+                  <td className="px-3 py-2 text-center"><KindBadge m={m} />{strumentiChiarire(m)}</td>
                   <td className={`px-3 py-2 text-right font-semibold whitespace-nowrap ${m.amount > 0 ? 'text-emerald-700' : 'text-red-700'}`}>
                     {m.amount > 0 ? '+' : '−'} € {fmt(Math.abs(m.amount))}
                   </td>
@@ -2910,6 +3017,7 @@ export default function PrimaNota() {
                     <Tooltip content={causaleOf(m)}>
                       <div className="truncate cursor-help">{causaleOf(m) || '—'}</div>
                     </Tooltip>
+                    {spiegazioneStudio(m.note) && <div className="text-emerald-700 truncate" title={spiegazioneStudio(m.note) ?? ''}>Per lo studio: {spiegazioneStudio(m.note)}</div>}
                   </td>
                   <td className="px-3 py-2 text-slate-500 text-xs max-w-[160px]">
                     <Tooltip content={m.category ?? ''}>

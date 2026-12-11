@@ -33,7 +33,7 @@ describe('Pronto per lo studio?', () => {
     }
     const cs = controlliPerLoStudio(nz)
     expect(esitoPronta(cs)).toEqual({ pronto: false, daFare: 4, avvisi: 2 })
-    expect(stato(nz, 'da_chiarire')).toMatchObject({ stato: 'da_fare', dettaglio: '5 movimenti per 10.914,46 €.', vai: { vista: 'banca', tipo: 'da_chiarire' } })
+    expect(stato(nz, 'da_chiarire')).toMatchObject({ stato: 'da_fare', dettaglio: '5 movimenti senza spiegazione, 10.914,46 € in tutto.', vai: { vista: 'banca', tipo: 'da_chiarire' } })
     expect(stato(nz, 'quadratura').dettaglio).toBe('Non quadra: BCC Valdarno (75,91 €).')
     expect(stato(nz, 'contante')).toMatchObject({ stato: 'avviso', dettaglio: 'Differenza di cassa -1,59 € su 236 chiusure.' })
     expect(stato(nz, 'carte').dettaglio).toBe('14 spese su 20 senza fattura agganciata.')
@@ -77,5 +77,24 @@ describe('Pronto per lo studio?', () => {
   it('periodo vuoto: niente da sistemare', () => {
     const x: InputPronta = { ...tuttoOk, conti: [], contante: null, carte: { estratti: 0, addebitiAttesi: 0, addebitiTrovati: 0, spese: 0, speseConFattura: 0 }, incassi: { n: 0, senzaNegozio: 0, importoSenzaNegozio: 0 }, stipendi: { flussi: 0, flussiSenzaBuste: 0, busteSenzaPagamento: 0 }, pagamenti: { n: 0, senzaRiscontro: 0 } }
     expect(esitoPronta(controlliPerLoStudio(x)).daFare).toBe(0)
+  })
+})
+
+describe('Pronto per lo studio?, movimenti spiegati', () => {
+  const base = {
+    conti: [], contante: null,
+    carte: { estratti: 0, addebitiAttesi: 0, addebitiTrovati: 0, spese: 0, speseConFattura: 0 },
+    incassi: { n: 0, senzaNegozio: 0, importoSenzaNegozio: 0 },
+    stipendi: { flussi: 0, flussiSenzaBuste: 0, busteSenzaPagamento: 0 },
+    pagamenti: { n: 0, senzaRiscontro: 0 },
+  }
+  it('tutti spiegati: non blocca più', () => {
+    const c = controlliPerLoStudio({ ...base, daChiarire: { n: 2, importo: 11188.19, spiegati: 2 } }).find(x => x.chiave === 'da_chiarire')
+    expect(c?.stato).toBe('avviso')
+  })
+  it('uno spiegato su due: resta da fare e lo dice', () => {
+    const c = controlliPerLoStudio({ ...base, daChiarire: { n: 2, importo: 11188.19, spiegati: 1 } }).find(x => x.chiave === 'da_chiarire')
+    expect(c?.stato).toBe('da_fare')
+    expect(c?.dettaglio).toBe('1 movimento senza spiegazione (1 già spiegato), 11.188,19 € in tutto.')
   })
 })

@@ -356,6 +356,41 @@ export function outletCodeFromNote(note: string | null | undefined): string | nu
   return m ? m[1].toUpperCase() : null
 }
 
+// ── Le scelte di Sabrina sul movimento (Patrizio, 11/12/2026) ──────────────
+// La nota del movimento è fatta di pezzi separati da « | ». Due pezzi li scrive
+// la pagina Prima Nota, senza toccare lo schema:
+//  - «Outlet: CODICE · scelto da … il gg/mm/aaaa», sempre per primo: il negozio
+//    di un incasso che il gestionale non sa trovare da solo;
+//  - «Per lo studio: …»: la spiegazione di un movimento da chiarire, che va nel
+//    file nella colonna Causale.
+// Gli altri pezzi (per esempio «Ignorato manualmente») restano come sono.
+const SEP_NOTA = ' | '
+const pezziNota = (note: string | null | undefined): string[] =>
+  (note ?? '').split('|').map(x => x.trim()).filter(Boolean)
+const RE_PEZZO_STUDIO = /^Per lo studio:\s*/i
+
+/** La spiegazione per lo studio scritta sul movimento, o null. */
+export function spiegazioneStudio(note: string | null | undefined): string | null {
+  const p = pezziNota(note).find(x => RE_PEZZO_STUDIO.test(x))
+  const t = p ? p.replace(RE_PEZZO_STUDIO, '').trim() : ''
+  return t || null
+}
+
+/** Nota con la spiegazione nuova al posto della vecchia; testo vuoto la toglie. */
+export function notaConSpiegazione(note: string | null | undefined, testo: string): string | null {
+  const pulito = testo.replace(/\|/g, '/').replace(/\s+/g, ' ').trim()
+  const altri = pezziNota(note).filter(x => !RE_PEZZO_STUDIO.test(x))
+  const tutti = pulito ? [...altri, `Per lo studio: ${pulito}`] : altri
+  return tutti.length ? tutti.join(SEP_NOTA) : null
+}
+
+/** Nota con il negozio scelto a mano in testa (sostituisce quello di prima); codice vuoto lo toglie. */
+export function notaConNegozio(note: string | null | undefined, codice: string | null, firma: string): string | null {
+  const altri = pezziNota(note).filter(x => !/^Outlet:/i.test(x))
+  const tutti = codice ? [`Outlet: ${codice.toUpperCase()} · ${firma}`.trim(), ...altri] : altri
+  return tutti.length ? tutti.join(SEP_NOTA) : null
+}
+
 export type PnAcquirerContract = { outlet_id: string | null; acquirer: string; merchant_code: string; payment_contract: string | null }
 
 /**
@@ -492,7 +527,7 @@ export function buildRow(
     'P.IVA Contropartita': pivaOf(m),
     'N. fatture': n > 0 ? n : '',
     'Totale fatture': tot ?? '',
-    Causale: causaleOf(m),
+    Causale: [causaleOf(m), spiegazioneStudio(m.note) ? `Per lo studio: ${spiegazioneStudio(m.note)}` : ''].filter(Boolean).join(' · '),
     Categoria: m.category ?? '',
   }
 }
