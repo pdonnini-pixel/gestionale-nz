@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { assignPosReceipts, sameTerminalId, posReceiptsFrom, openPosTotal, posCarryOver, carryOverChannel, carryOverNote, type PosChannelLite } from './posScontrini'
+import { assignPosReceipts, sameTerminalId, posReceiptsFrom, openPosTotal, posCarryOver, carryOverChannel, carryOverNote, pendingReceiptNote, receiptFromPreviousDay, previousDayReceiptNote, type PosChannelLite } from './posScontrini'
 
 // Righe di Barberino come sono in anagrafica (06/11/2026)
 const BARBERINO: PosChannelLite[] = [
@@ -105,5 +105,23 @@ describe('carryOverChannel / carryOverNote', () => {
   })
   it('nota leggibile', () => {
     expect(carryOverNote(145.56, '2026-11-04')).toContain('145,56 € di vendite del 04/11/2026')
+  })
+})
+
+describe('scontrino emesso il giorno dopo (Roma Soratte 9-10/12/2026)', () => {
+  it('il giorno dopo riconosce lo scontrino di ieri', () => {
+    // 09/12: corrispettivo 343, POS 359,90 -> differenza -16,90; 10/12: +16,90
+    expect(receiptFromPreviousDay({ isClosedDay: false, receiptsDifference: 16.9, previousDifference: -16.9 })).toBe(16.9)
+  })
+  it('non lo riconosce se gli importi non coincidono o ieri quadrava', () => {
+    expect(receiptFromPreviousDay({ isClosedDay: false, receiptsDifference: 16.8, previousDifference: -16.9 })).toBeNull()
+    expect(receiptFromPreviousDay({ isClosedDay: false, receiptsDifference: 16.9, previousDifference: 0 })).toBeNull()
+    expect(receiptFromPreviousDay({ isClosedDay: false, receiptsDifference: 16.9, previousDifference: 16.9 })).toBeNull()
+    expect(receiptFromPreviousDay({ isClosedDay: false, receiptsDifference: 16.9, previousDifference: null })).toBeNull()
+    expect(receiptFromPreviousDay({ isClosedDay: true, receiptsDifference: 16.9, previousDifference: -16.9 })).toBeNull()
+  })
+  it('scrive le note con importo e giorno', () => {
+    expect(pendingReceiptNote(16.9)).toContain('16,90 €')
+    expect(previousDayReceiptNote(16.9, '2026-12-09')).toContain('16,90 € di uno scontrino pagato col POS il 09/12/2026')
   })
 })

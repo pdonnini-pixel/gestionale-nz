@@ -37,7 +37,7 @@ import { useToast } from '../components/Toast'
 import { Modal } from '../components/ui/Modal'
 import PageHeader from '../components/PageHeader'
 import type { Database } from '../types/database'
-import { assignPosReceipts, isPayByLink, posReceiptsFrom, openPosTotal, posCarryOver, carryOverChannel, carryOverNote, type CarryOver, type PosChannelAssignment } from '../lib/posScontrini'
+import { assignPosReceipts, isPayByLink, posReceiptsFrom, openPosTotal, posCarryOver, carryOverChannel, carryOverNote, pendingReceiptNote, receiptFromPreviousDay, previousDayReceiptNote, type CarryOver, type PosChannelAssignment } from '../lib/posScontrini'
 import {
   type PaymentChannel, type AttachmentTarget, type ExpenseKind, type ExtractedData, CLOSING_STATUS_LABELS, EXPENSE_KIND_LABELS, kindForTarget,
   parseAmount, formatAmount, formatEuro, computeQuadrature, todayIso, addDaysIso, monthDays,
@@ -177,6 +177,8 @@ export default function ChiusuraCassa() {
   const [cancelAccepted, setCancelAccepted] = useState(false)
   // POS non chiuso il giorno prima: scontrini «non chiusa» della chiusura precedente.
   const [prevOpenPos, setPrevOpenPos] = useState<{ total: number; tids: string[]; date: string | null }>({ total: 0, tids: [], date: null })
+  // Differenza corrispettivo − mezzi di pagamento della chiusura precedente (scontrino emesso il giorno dopo).
+  const [prevDifference, setPrevDifference] = useState<number | null>(null)
   const [carryWarn, setCarryWarn] = useState<CarryOver | null>(null)
   const [carryAccepted, setCarryAccepted] = useState(false)
   const fondoRef = useRef<HTMLElement>(null)
@@ -230,9 +232,10 @@ export default function ChiusuraCassa() {
     setChannels((chRes.data ?? []) as PaymentChannel[])
     // Chiusura precedente: c'era un POS che non ha chiuso (totali locali)?
     // Se sì, il suo scontrino di oggi comprende anche quelle vendite.
-    const { data: prevCl } = await supabase.from('outlet_daily_closings').select('id, closing_date')
+    const { data: prevCl } = await supabase.from('outlet_daily_closings').select('id, closing_date, receipts_difference')
       .eq('outlet_id', outletId).lt('closing_date', dateIso).neq('status', 'bozza').eq('is_closed_day', false)
       .order('closing_date', { ascending: false }).limit(1)
+    setPrevDifference(prevCl?.[0]?.receipts_difference == null ? null : Number(prevCl[0].receipts_difference))
     if (prevCl?.[0]) {
       // Solo l'ultima foto letta: se è stata rifatta, le vecchie non contano.
       const { data: prevAtt } = await supabase.from('outlet_daily_closing_attachments').select('extracted')
@@ -320,6 +323,19 @@ export default function ChiusuraCassa() {
   }), [form, channels, prevFloat, prevPending, expensesTotal, refundsTotal])
 
   const needsNote = quad.receiptsDifference !== 0 || (quad.cashDifference != null && quad.cashDifference !== 0)
+  // Il corrispettivo supera i pagamenti quanto ieri il POS superava il corrispettivo: è lo scontrino di ieri.
+  const prevReceipt = useMemo(() => receiptFromPreviousDay({ isClosedDay: form.isClosedDay, receiptsDifference: quad.receiptsDifference, previousDifference: prevDifference }),
+    [form.isClosedDay, quad.receiptsDifference, prevDifference])
+  const prevReceiptNote = prevReceipt != null ? previousDayReceiptNote(prevReceipt, prevOpenPos.date) : null
+  // Regola «niente da chiedere»: se la differenza è lo scontrino di ieri, la nota si scrive da sola
+  // (solo in bozza e solo se la cassiera non ha già scritto qualcosa).
+  useEffect(() => {
+    if (!editable || prevReceiptNote == null) return
+    if (form.notes.trim()) return
+    setForm((f) => (f.notes.trim() ? f : { ...f, notes: prevReceiptNote }))
+    setDirty(true)
+    // Dipende solo dal caso, non da ogni tasto nella nota.
+  }, [editable, prevReceiptNote])
 
   // Punti 4 e 5: senza questi due numeri la giornata non quadra e la sera dopo
   // il gestionale non sa da dove ripartire. La conferma si ferma finché mancano.
@@ -450,6 +466,14 @@ export default function ChiusuraCassa() {
   }), [photoPos, form.isClosedDay, posTypedByChannel, prevOpenPos.total])
   const carryChannelId = useMemo(() => carryHint ? carryOverChannel(photoPos.byChannel, prevOpenPos.tids, posTypedByChannel, carryHint.excess) : null,
     [carryHint, photoPos, prevOpenPos.tids, posTypedByChannel])
+  /** Il POS è giusto: uno scontrino pagato oggi lo emette il registratore domani. Solo la nota. */
+  const keepPending = (h: CarryOver) => {
+    const note = pendingReceiptNote(h.excess)
+    setForm((f) => ({ ...f, notes: f.notes.includes(note) ? f.notes : [f.notes.trim(), note].filter(Boolean).join('\n') }))
+    setDirty(true)
+    setCarryAccepted(true)
+    setCarryWarn(null)
+  }
   /** Toglie dalla riga POS la parte del giorno prima e lo scrive in nota. */
   const fixCarry = (h: CarryOver) => {
     if (!carryChannelId) { setCarryWarn(null); return }
@@ -1127,12 +1151,31 @@ export default function ChiusuraCassa() {
                     <p className="text-sm text-amber-900">
                       {carryHint.fromPreviousDay
                         ? <><strong>Il POS comprende anche ieri.</strong> Le righe POS superano il pagato elettronico del registratore ({formatEuro(photoPos.electronic)}) di <strong>{formatEuro(carryHint.excess)}</strong>, esattamente quanto il POS non chiuso del {prevOpenPos.date?.split('-').reverse().join('/')}. Quelle vendite sono già nella chiusura di quel giorno.</>
-                        : <><strong>Le righe POS superano il registratore.</strong> Il pagato elettronico dello scontrino di chiusura è {formatEuro(photoPos.electronic)}, le righe POS fanno {formatEuro(carryHint.excess)} in più. Se un POS non ha chiuso un giorno prima, la differenza sono vendite di quel giorno: vanno tolte da qui.</>}
+                        : <><strong>Le righe POS superano il registratore.</strong> Il pagato elettronico dello scontrino di chiusura è {formatEuro(photoPos.electronic)}, le righe POS fanno {formatEuro(carryHint.excess)} in più. Due casi: se un POS non ha chiuso un giorno prima, la differenza sono vendite di quel giorno e vanno tolte da qui; se invece oggi una cliente ha pagato col POS e il registratore non ha emesso lo scontrino, il POS è giusto e lo scontrino sarà nel corrispettivo di domani.</>}
                     </p>
                     {carryChannelId && (
                       <button type="button" onClick={() => fixCarry(carryHint)}
                         className="inline-flex items-center gap-2 px-3 py-2 rounded-lg bg-amber-600 text-white text-sm font-semibold">
                         <Check size={14} />Togli {formatEuro(carryHint.excess)} da {channels.find((c) => c.id === carryChannelId)?.label} e scrivilo in nota
+                      </button>
+                    )}
+                    {!carryHint.fromPreviousDay && (
+                      <button type="button" onClick={() => keepPending(carryHint)}
+                        className="inline-flex items-center gap-2 px-3 py-2 rounded-lg border border-amber-600 text-amber-800 bg-white text-sm font-semibold sm:ml-2">
+                        <Check size={14} />Lo scontrino si emette domani: lascia il POS e scrivilo in nota
+                      </button>
+                    )}
+                  </div>
+                )}
+                {prevReceiptNote != null && !readOnly && (
+                  <div className="rounded-lg border border-emerald-300 bg-emerald-50 px-3 py-2 space-y-2">
+                    <p className="text-sm text-emerald-900">
+                      <strong>È lo scontrino della chiusura precedente{prevOpenPos.date ? ` (${prevOpenPos.date.split('-').reverse().join('/')})` : ''}.</strong> Il corrispettivo supera i pagamenti di {formatEuro(prevReceipt)}, esattamente quanto quel giorno il POS superava il registratore: lo scontrino pagato allora col POS è stato emesso oggi. Non c'è niente da correggere.
+                    </p>
+                    {!form.notes.includes(prevReceiptNote) && (
+                      <button type="button" onClick={() => { setForm((f) => ({ ...f, notes: [f.notes.trim(), prevReceiptNote].filter(Boolean).join('\n') })); setDirty(true) }}
+                        className="inline-flex items-center gap-2 px-3 py-2 rounded-lg bg-emerald-600 text-white text-sm font-semibold">
+                        <Check size={14} />Scrivilo in nota
                       </button>
                     )}
                   </div>
@@ -1518,12 +1561,16 @@ export default function ChiusuraCassa() {
           Le righe POS fanno <strong>{formatEuro(carryWarn?.excess)}</strong> in più del pagato elettronico stampato dal registratore ({formatEuro(photoPos.electronic)}).
           {carryWarn?.fromPreviousDay
             ? <> È esattamente quanto il POS non chiuso del {prevOpenPos.date?.split('-').reverse().join('/')}: quelle vendite sono già contate in quel giorno.</>
-            : <> Succede quando un POS non ha chiuso il giorno prima: il suo scontrino di oggi comprende anche quelle vendite.</>}
+            : <> Succede quando un POS non ha chiuso il giorno prima (il suo scontrino di oggi comprende anche quelle vendite), oppure quando oggi una cliente ha pagato col POS ma il registratore non ha emesso lo scontrino, che si emetterà domani.</>}
         </p>
         <p className="text-sm text-slate-600 mb-4">Se i POS di oggi sono davvero questi, conferma pure e spiega in nota.</p>
         <div className="flex flex-wrap justify-end gap-2">
           <button onClick={() => { setCarryAccepted(true); setCarryWarn(null); void confirm(false, true, true, true, true) }}
             className="px-4 py-3 text-sm rounded-xl border border-slate-300 text-slate-700 font-medium">I POS sono giusti, conferma</button>
+          {carryWarn != null && !carryWarn.fromPreviousDay && (
+            <button onClick={() => keepPending(carryWarn)}
+              className="px-4 py-3 text-sm rounded-xl border border-amber-600 text-amber-800 font-semibold">Lo scontrino si emette domani</button>
+          )}
           {carryChannelId && (
             <button onClick={() => carryWarn != null && fixCarry(carryWarn)}
               className="px-4 py-3 text-sm rounded-xl bg-emerald-600 text-white font-semibold inline-flex items-center gap-2">
