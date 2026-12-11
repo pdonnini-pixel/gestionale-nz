@@ -72,6 +72,14 @@ describe('parser causale (copia delle funzioni SQL)', () => {
     expect(refDateOf(PAGOB)).toBe('2026-08-29')
     expect(refDateOf(VERS_GDO)).toBeNull()
   })
+  it('Amex del conto BCC: il giorno prima dell\'accredito, anche a cavallo del mese', () => {
+    const AMEX_BCC = 'Incassi American Express 09.12.2026 VICOLO 502715900004 American Express'
+    expect(circuitOf(AMEX_BCC)).toBe('amex')
+    expect(terminalCodeOf(AMEX_BCC)).toBe('00004')
+    expect(refDateOf(AMEX_BCC)).toBe('2026-12-08')
+    expect(refDateOf('Incassi American Express 01.12.2026 VICOLO 502715900003 American Express')).toBe('2026-11-30')
+    expect(refDateOf('Incassi American Express 01.01.2027 VICOLO 502715900003 American Express')).toBe('2026-12-31')
+  })
   it('riconosce i versamenti di contante e non i bonifici o giroconti', () => {
     expect(isDeposit(VERS_GDO)).toBe(true)
     expect(isDeposit(VERS_ATM)).toBe(true)
