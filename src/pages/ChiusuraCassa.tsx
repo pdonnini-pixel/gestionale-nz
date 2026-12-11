@@ -331,7 +331,10 @@ export default function ChiusuraCassa() {
   // (solo in bozza e solo se la cassiera non ha già scritto qualcosa).
   useEffect(() => {
     if (!editable || prevReceiptNote == null) return
+    if (form.notes.trim()) return
     setForm((f) => (f.notes.trim() ? f : { ...f, notes: prevReceiptNote }))
+    setDirty(true)
+    // Dipende solo dal caso, non da ogni tasto nella nota.
   }, [editable, prevReceiptNote])
 
   // Punti 4 e 5: senza questi due numeri la giornata non quadra e la sera dopo
@@ -1167,7 +1170,7 @@ export default function ChiusuraCassa() {
                 {prevReceiptNote != null && !readOnly && (
                   <div className="rounded-lg border border-emerald-300 bg-emerald-50 px-3 py-2 space-y-2">
                     <p className="text-sm text-emerald-900">
-                      <strong>È lo scontrino di ieri.</strong> Il corrispettivo supera i pagamenti di {formatEuro(prevReceipt)}, esattamente quanto ieri il POS superava il registratore: lo scontrino pagato ieri col POS è stato emesso oggi. Non c'è niente da correggere.
+                      <strong>È lo scontrino della chiusura precedente{prevOpenPos.date ? ` (${prevOpenPos.date.split('-').reverse().join('/')})` : ''}.</strong> Il corrispettivo supera i pagamenti di {formatEuro(prevReceipt)}, esattamente quanto quel giorno il POS superava il registratore: lo scontrino pagato allora col POS è stato emesso oggi. Non c'è niente da correggere.
                     </p>
                     {!form.notes.includes(prevReceiptNote) && (
                       <button type="button" onClick={() => { setForm((f) => ({ ...f, notes: [f.notes.trim(), prevReceiptNote].filter(Boolean).join('\n') })); setDirty(true) }}

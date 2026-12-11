@@ -10,7 +10,7 @@ UPDATE public.outlet_daily_closing_lines l
    AND ch.label = 'POS MPS' AND l.amount = 359.90;
 
 UPDATE public.outlet_daily_closings c
-   SET notes = NULLIF(regexp_replace(c.notes, ' \| 11/12/2026: riga POS MPS da 343,00.*?Richiesta di Patrizio\.', ''), '')
+   SET notes = NULLIF(regexp_replace(c.notes, '( \| )?11/12/2026: riga POS MPS da 343,00.*?Richiesta di Patrizio\.', ''), '')
   FROM public.outlets o
  WHERE c.outlet_id = o.id AND o.code = 'RSO' AND c.closing_date = DATE '2026-12-09'
    AND c.notes LIKE '%riga POS MPS da 343,00%';
