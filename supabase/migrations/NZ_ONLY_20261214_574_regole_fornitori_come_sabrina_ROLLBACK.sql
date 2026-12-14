@@ -1,4 +1,5 @@
 -- ROLLBACK di NZ_ONLY 574: rimette le regole di prima e toglie quelle «Come Sabrina».
+-- ORDINE: prima il ROLLBACK della 575, poi questo (il filtro sulla descrizione spegnerebbe anche le regole della 575).
 -- Le regole nuove si spengono (is_active=false), non si cancellano.
 BEGIN;
 UPDATE public.supplier_allocation_rules
