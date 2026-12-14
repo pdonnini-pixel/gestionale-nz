@@ -1,3 +1,130 @@
+## Controllo settimanale del 14/12/2026: motore pulito, un aggancio a mano sbagliato
+
+**Esito.** Sette giri del cron `reconcile-recurring-daily`, tutti riusciti, fra 46 e 52 secondi;
+in tutta la settimana nessun giro fallito, su nessun cron. 54 agganci applicati (52 automatici e
+2 a mano), 21 proposte sostituite da una migliore, 1 rifiutata. Controllo d'insieme sulle 54
+fatture toccate: nessuna pagata piu' del dovuto, nessun residuo negativo, nessuna «pagato» con
+residuo, nessuna aperta senza residuo. Parita' NZ/Zago identica: **486 funzioni, impronta
+`709e48cf5895c83bdd8a1e0eb63c90fe`** su tutti e due. L'impronta e' cambiata dalla settimana
+scorsa (`64c932c0...`) perche' le migration di dicembre hanno riscritto dei corpi; il numero di
+funzioni no, e i due tenant restano uguali fra loro, che e' l'unica cosa che conta.
+
+**Gli agganci automatici tengono tutti.** Nessuno su causale anonima. 47 nascono dalla distinta
+(`auto (distinta)`), uno per movimento, importo al centesimo, salvo quattro «DISPOSIZIONE» con
+0,50 di commissione; 4 hanno il fornitore o il numero della fattura scritto in causale (CNH,
+DWS, ARCO con «Per la fattura num.0075877», F&B con «SALDO FATTURA 808», UnipolTech col numero
+del mandato nel numero della fattura); 1 e' l'addebito diretto cumulativo di CNH. L'unica riga
+`rejected` e' una proposta vecchia archiviata quando il percorso dell'addebito cumulativo ha
+preso lo stesso movimento: coerente. Restano 6 proposte `to_confirm` ferme dal 30/11-04/12, dove
+gli importi non coincidono: giusto che aspettino.
+
+**Il caso da decidere: Humatics.** Il movimento del 01/12 da **2.674,03** e' l'effetto della
+distinta del 30/11, e la riga di distinta lo dice da se': `HUMATICS SRL`, «FATTURE 26103269 - 1,
+26102826 - 1, 26102792 - 1*», **2.673,63**, scadenza 01/12, `confirmed`, con
+`matched_payable_ids` sulle tre scadenze (976,00 + 1.467,15 + 230,48). 2.673,63 piu' 0,40 di
+commissione fa 2.674,03, al centesimo. Le tre fatture risultano gia' pagate dal percorso RiBa
+(`provisional_paid_at` 30/11, `payment_date` 01/12), ma senza `bank_transaction_id`.
+
+L'11/12 alle 09:17 un **aggancio a mano** (`abbinamento manuale via reconcile_movement`,
+`performed_by` NULL, quindi da service role, non dall'interfaccia con un utente) ha attaccato a
+quel movimento la fattura **26103688 da 1.231,88, scadenza 31/12**, che non e' in quell'effetto
+e non e' in nessuna distinta (`payable_in_distinta_for_movement` = false, nessuna riga di
+distinta, nessuna `payable_actions`). Conseguenze: una fattura non ancora scaduta risulta pagata
+il 01/12, e il movimento conta come riconciliato con 1.442,15 scoperti. Non e' un doppio
+pagamento al fornitore (paga la banca sulla distinta), e' il libro che attribuisce 1.231,88 al
+mese sbagliato e che al 31/12 non trovera' nessuna rata aperta per l'effetto vero.
+
+**Sistemato il 14/12/2026**, con il via libera di Patrizio, dalla
+`NZ_ONLY_20261214_572_humatics_aggancio_sbagliato` (backup delle quattro scadenze, della riga di
+log e del movimento prima di toccare niente, piu' quattro guardie che fermano tutto se lo stato
+di partenza non e' quello descritto). La 26103688 e' tornata scadenza aperta al 31/12 con
+residuo 1.231,88 e una nota datata in coda alle sue; la riga di log dell'aggancio a mano e'
+passata a `rejected` con il motivo; le tre fatture della riga di distinta sono agganciate al
+movimento come collegamento (`linked_only`), senza muovere un centesimo, perche' erano gia'
+pagate dal percorso RiBa. Verifica dopo: il movimento ha 3 scadenze per **2.673,63**, cioe'
+l'importo meno gli 0,40 di commissione, e la 26103688 e' `da_pagare`.
+
+**E qui e' uscito un difetto mio, piu' grave dell'aggancio.** Le tre tabelle `_bkp_` della 572
+sono nate con `SELECT` concesso ad **anon** e authenticated e **senza RLS**: con la chiave anon,
+che sta nel bundle del frontend, quelle righe (scadenze, log e un movimento bancario) si
+leggevano senza nemmeno un login. Causa: un `CREATE TABLE ... AS SELECT` in `public` eredita i
+permessi di default del progetto e non accende la RLS; le `_bkp_` piu' vecchie risultano chiuse
+perche' qualcuno le ha chiuse dopo, non perche' nascano chiuse. Chiuse subito dalla
+`NZ_ONLY_20261214_573_bkp_humatics_fuori_dall_api` (revoke ad anon e authenticated, RLS accesa,
+nessun rollback: tornare indietro vorrebbe dire riesporre dati di banca). **Regola per le
+prossime: ogni tabella `_bkp_` porta `REVOKE` e `ENABLE ROW LEVEL SECURITY` nella stessa
+migration che la crea**, e il controllo dopo non e' «esiste il backup» ma «chi lo puo' leggere»:
+
+```sql
+select c.relname, c.relrowsecurity,
+       has_table_privilege('anon', c.oid, 'select')          as anon_select,
+       has_table_privilege('authenticated', c.oid, 'select') as auth_select
+  from pg_class c join pg_namespace n on n.oid = c.relnamespace
+ where n.nspname = 'public' and c.relkind = 'r' and c.relname like '\_bkp\_%'
+ order by 1;
+```
+
+Senza il filtro su `relrowsecurity`: una tabella con la RLS accesa ma i GRANT ancora aperti non
+si vedrebbe (rilievo del revisore di sicurezza, 14/12). **La finestra di esposizione e' durata
+cinque minuti e nessuno l'ha sfruttata**: nei log dell'API di NZ, nella finestra fra le due
+migration, 520 richieste a `/rest/v1/` e **zero** verso una tabella `_bkp_`
+(`source = 'edge_logs'`, chiave `request.path`; la chiave giusta e' quella, non
+`request_path`, che risponde zero a tutto).
+
+**Cosa hanno trovato i revisori, e cosa ho cambiato.** Il revisore del database ha visto due
+cose vere nel **rollback** della 572, che non era ancora mai girato: rimetteva i valori dai
+backup senza controllare che quelle righe fossero ancora come la 572 le aveva lasciate (una nota
+o un pagamento arrivati dopo sarebbero spariti in silenzio), e non ripristinava
+`closed_manually` e `manual_close_reason`, che il trigger `trg_payable_zz_clear_stale_manual_close`
+spegne quando una scadenza torna senza pagato e senza movimento. Ora il rollback ha sei guardie
+(backup pieni, la 26103688 ancora aperta, le tre ancora agganciate, la riga di log ancora
+`rejected`) e ripristina anche quei due campi; nel backup erano comunque `false` e NULL per tutte
+e quattro. Il revisore di sicurezza ha chiesto di guardare i log dell'API nella finestra fra la
+572 e la 573: **cinque minuti, 520 richieste a `/rest/v1/`, zero verso una `_bkp_`**. Controllo
+esteso a tutte le tabelle di backup di NZ **e di Zago**: nessuna con la RLS spenta e i permessi
+aperti. Sulla 26103688 non c'erano proposte in sospeso da riaprire: l'unica riga di log sua e'
+quella dell'aggancio a mano, ora `rejected`.
+
+**La lezione.** Questa settimana il motore non ha sbagliato niente: l'unico aggancio storto
+arriva da un percorso **a mano** che non passa per il criterio documentale. Quando un effetto
+viene da una distinta, la riga di distinta dice gia' **quali** fatture contiene: un aggancio a
+mano su quel movimento va confrontato con `riba_distinta_lines.matched_payable_ids` prima di
+scriverlo, non con l'elenco delle scadenze aperte di quel fornitore. E nel controllo settimanale
+gli agganci `manual` vanno letti uno per uno come gli anonimi: hanno `performed_by` NULL quando
+passano dal service role, quindi non c'e' nemmeno una persona a cui chiedere perche'.
+
+## Controllo settimanale del 07/12/2026: pulito, e una trappola da non ripetere
+
+**Esito.** Otto giri del cron `reconcile-recurring-daily`, tutti riusciti, fra 48 e 53 secondi.
+202 agganci applicati, 7 proposte `to_confirm` lasciate in sospeso, 1 rifiutato, 2 manuali.
+Controllo d'insieme sulle 202 fatture toccate: nessuna pagata piu' del dovuto, nessun residuo
+negativo, nessuna «pagato» con residuo, nessuna aperta senza residuo. Parita' NZ/Zago identica:
+**486 funzioni, impronta `64c932c07440c743440271e226992efb`** su tutti e due.
+
+**Nessun aggancio su causale anonima**, questa settimana: 109 vengono dal recupero storico della
+`NZ_ONLY_20261204_564`, 3 da un estratto carta, 1 da una fattura citata in causale, 2 sono
+manuali. Gli altri hanno il nome o il numero nella causale.
+
+**La trappola, e vale per i prossimi controlli.** Guardando i 15 addebiti «EFFETTI RITIRATI»
+toccati dalla 564 si vede che in 8 casi le rate agganciate coprono molto meno dell'importo: un
+addebito da 26.123,00 con una sola rata da 274,16, uno da 51.162,64 con 16.110,83. Sembra un
+motore che chiude movimenti a vuoto. **Non lo e'**: quei 29 addebiti erano stati segnati
+`is_reconciled` il **04/09/2026**, ricostruiti dai PDF delle distinte, senza agganciare le
+scadenze, che restavano «chiuse a mano». La 564 ha agganciato solo le rate la cui composizione
+tornava entro due centesimi ed era unica; le altre restano fuori, con il motivo scritto in
+`_bkp_riba_aggancio_proposte_20261204`. Lo scarto esisteva gia' da settembre e non e' stato
+creato dagli agganci della settimana.
+
+**L'errore di metodo che ho fatto io, da non rifare.** Alla prima passata avevo classificato gli
+agganci con una `CASE` sulla causale e avevo concluso «124 con nome o numero, zero anonimi».
+Controllando davvero se il nome del fornitore comparisse nel testo, di quei 124 ne restavano
+**13**: gli altri 111 erano «EFFETTI RITIRATI», cioe' documentali, ma la mia etichetta li aveva
+messi nel posto giusto per il motivo sbagliato. **La classificazione va fatta sulla nota del
+log** (`reconciliation_log.notes`, che dice da dove nasce l'aggancio), non su una regexp della
+causale inventata al momento: e' lo stesso errore del 09/11 con la finestra -10/+3, in un'altra
+forma. Quando il giudizio dipende da un criterio, si usa il criterio del motore, non uno che gli
+somiglia.
+
 ## «EFFETTI RITIRATI»: i candidati sono gli effetti della distinta (01/12/2026)
 
 Migration `20261201_507` (NZ + Zago, impronta del corpo identica al byte fra repo e
