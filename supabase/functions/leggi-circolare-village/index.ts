@@ -167,7 +167,7 @@ Deno.serve(async (req: Request) => {
             role: "user",
             content: [
               { type: "document", source: { type: "base64", media_type: "application/pdf", data: pdf } },
-              { type: "text", text: "Leggi la circolare allegata." },
+              { type: "text", text: "Leggi il documento allegato (circolare o calendario commerciale)." },
             ],
           }],
         }),
