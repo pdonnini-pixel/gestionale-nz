@@ -1,3 +1,53 @@
+## Controllo settimanale del 14/12/2026: motore pulito, un aggancio a mano sbagliato
+
+**Esito.** Sette giri del cron `reconcile-recurring-daily`, tutti riusciti, fra 46 e 52 secondi;
+in tutta la settimana nessun giro fallito, su nessun cron. 54 agganci applicati (52 automatici e
+2 a mano), 21 proposte sostituite da una migliore, 1 rifiutata. Controllo d'insieme sulle 54
+fatture toccate: nessuna pagata piu' del dovuto, nessun residuo negativo, nessuna «pagato» con
+residuo, nessuna aperta senza residuo. Parita' NZ/Zago identica: **486 funzioni, impronta
+`709e48cf5895c83bdd8a1e0eb63c90fe`** su tutti e due. L'impronta e' cambiata dalla settimana
+scorsa (`64c932c0...`) perche' le migration di dicembre hanno riscritto dei corpi; il numero di
+funzioni no, e i due tenant restano uguali fra loro, che e' l'unica cosa che conta.
+
+**Gli agganci automatici tengono tutti.** Nessuno su causale anonima. 47 nascono dalla distinta
+(`auto (distinta)`), uno per movimento, importo al centesimo, salvo quattro «DISPOSIZIONE» con
+0,50 di commissione; 4 hanno il fornitore o il numero della fattura scritto in causale (CNH,
+DWS, ARCO con «Per la fattura num.0075877», F&B con «SALDO FATTURA 808», UnipolTech col numero
+del mandato nel numero della fattura); 1 e' l'addebito diretto cumulativo di CNH. L'unica riga
+`rejected` e' una proposta vecchia archiviata quando il percorso dell'addebito cumulativo ha
+preso lo stesso movimento: coerente. Restano 6 proposte `to_confirm` ferme dal 30/11-04/12, dove
+gli importi non coincidono: giusto che aspettino.
+
+**Il caso da decidere: Humatics.** Il movimento del 01/12 da **2.674,03** e' l'effetto della
+distinta del 30/11, e la riga di distinta lo dice da se': `HUMATICS SRL`, «FATTURE 26103269 - 1,
+26102826 - 1, 26102792 - 1*», **2.673,63**, scadenza 01/12, `confirmed`, con
+`matched_payable_ids` sulle tre scadenze (976,00 + 1.467,15 + 230,48). 2.673,63 piu' 0,40 di
+commissione fa 2.674,03, al centesimo. Le tre fatture risultano gia' pagate dal percorso RiBa
+(`provisional_paid_at` 30/11, `payment_date` 01/12), ma senza `bank_transaction_id`.
+
+L'11/12 alle 09:17 un **aggancio a mano** (`abbinamento manuale via reconcile_movement`,
+`performed_by` NULL, quindi da service role, non dall'interfaccia con un utente) ha attaccato a
+quel movimento la fattura **26103688 da 1.231,88, scadenza 31/12**, che non e' in quell'effetto
+e non e' in nessuna distinta (`payable_in_distinta_for_movement` = false, nessuna riga di
+distinta, nessuna `payable_actions`). Conseguenze: una fattura non ancora scaduta risulta pagata
+il 01/12, e il movimento conta come riconciliato con 1.442,15 scoperti. Non e' un doppio
+pagamento al fornitore (paga la banca sulla distinta), e' il libro che attribuisce 1.231,88 al
+mese sbagliato e che al 31/12 non trovera' nessuna rata aperta per l'effetto vero.
+
+**Come si sistema** (in attesa del via libera di Patrizio, nessun dato toccato): sulla 26103688
+si azzera `bank_transaction_id`, si riportano stato, `amount_paid` e `payment_date` a scadenza
+aperta, e la riga di log va a `rejected`; le tre fatture della riga di distinta si agganciano al
+movimento come collegamento (sono gia' pagate, non cambia nessun importo). Cosi' il movimento
+risulta coperto per 2.673,63 piu' commissione.
+
+**La lezione.** Questa settimana il motore non ha sbagliato niente: l'unico aggancio storto
+arriva da un percorso **a mano** che non passa per il criterio documentale. Quando un effetto
+viene da una distinta, la riga di distinta dice gia' **quali** fatture contiene: un aggancio a
+mano su quel movimento va confrontato con `riba_distinta_lines.matched_payable_ids` prima di
+scriverlo, non con l'elenco delle scadenze aperte di quel fornitore. E nel controllo settimanale
+gli agganci `manual` vanno letti uno per uno come gli anonimi: hanno `performed_by` NULL quando
+passano dal service role, quindi non c'e' nemmeno una persona a cui chiedere perche'.
+
 ## Controllo settimanale del 07/12/2026: pulito, e una trappola da non ripetere
 
 **Esito.** Otto giri del cron `reconcile-recurring-daily`, tutti riusciti, fra 48 e 53 secondi.
