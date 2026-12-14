@@ -52,7 +52,7 @@ export async function leggiCircolare(file: File): Promise<LetturaCircolare> {
     throw new CircolareErrore(msg);
   }
   const lettura = letturaDaRisposta((data as { data?: unknown } | null)?.data);
-  if (!lettura) throw new CircolareErrore('Nel PDF non trovo il village o il numero della circolare: è una circolare di un village?');
+  if (!lettura) throw new CircolareErrore('Nel PDF non trovo né il numero né il titolo: è una circolare o un calendario commerciale di un village?');
   return lettura;
 }
 

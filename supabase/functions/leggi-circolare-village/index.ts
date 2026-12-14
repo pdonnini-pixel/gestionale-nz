@@ -2,7 +2,9 @@
 //
 // Legge la circolare di un village (calendario promozionale e scadenze di
 // allestimento, Patrizio 02/12/2026, migration 525) e restituisce i dati in
-// JSON. Il gestionale decide poi cosa diventa ogni riga (src/lib/circolariVillage.ts)
+// JSON. Dal 14/12/2026 legge anche il calendario commerciale annuale a griglia
+// (Valmontone, «Marketing Retail Calendar 2027»): solo promozioni ed eventi con
+// date precise. Il gestionale decide poi cosa diventa ogni riga (src/lib/circolariVillage.ts)
 // e salva con la funzione circolare_village_carica.
 //
 // Il PDF passa intero al modello: le circolari arrivano anche come scansione
@@ -15,7 +17,7 @@
 // - Sola LETTURA: non tocca il database.
 //
 // Body POST: { "pdfBase64": "…" }
-// Response:  { data: { village, numero, data_circolare, oggetto,
+// Response:  { data: { village, numero, titolo, data_circolare, oggetto,
 //                      promozioni: [{ nome, descrizione, dal, al }],
 //                      allestimenti: [{ descrizione, scadenza }] } }
 
@@ -66,31 +68,41 @@ async function getSecret(supabase: SupabaseClient, rpcName: string, key: string)
 }
 
 function systemPrompt(oggi: string): string {
-  return `Leggi una circolare di un outlet village italiano (un «designer village» o «outlet village») indirizzata ai negozi. Contiene di solito il calendario delle iniziative promozionali e le scadenze di allestimento delle vetrine. Il documento può essere una scansione.
+  return `Leggi un documento di un outlet village italiano (un «designer village» o «outlet village») indirizzato ai negozi, e ricavane le promozioni e le scadenze. Il documento può essere una scansione. Può avere due forme:
+A) una CIRCOLARE: lettera con numero, data e oggetto, e un elenco di iniziative promozionali e di scadenze di allestimento;
+B) un CALENDARIO COMMERCIALE ANNUALE (per esempio «Marketing Retail Calendar 2027»): una griglia di settimane con più corsie (campagne, contenuti digitali, promozioni, eventi, contest, partnership, riunioni).
 
-Rispondi SOLO con un oggetto JSON, senza testo prima o dopo:
+Rispondi SEMPRE e SOLO con un oggetto JSON, senza testo prima o dopo, anche se il documento ti sembra insolito o incompleto:
 {
-  "village": string,          // il nome del village che MANDA la circolare (intestazione, logo, piè di pagina), es. "Valdichiana Designer Village"
-  "numero": string,           // numero della circolare nel formato "N/AAAA", es. "50/2026" (da "50/2026", "59.2026", "Circolare n° 59 del 2026")
-  "data_circolare": string|null, // data della circolare, YYYY-MM-DD
-  "oggetto": string|null,     // l'oggetto, in minuscolo con le maiuscole solo dove servono
-  "promozioni": [             // OGNI iniziativa promozionale elencata, nell'ordine del documento
-    { "nome": string,         // il nome dell'iniziativa come scritto, con le maiuscole normali (es. "Spring Black Days", non "SPRING BLACK DAYS")
+  "village": string|null,     // il nome del village che MANDA il documento (intestazione, logo, piè di pagina), es. "Valdichiana Designer Village"; null se non è scritto
+  "numero": string|null,      // numero della circolare nel formato "N/AAAA", es. "50/2026" (da "50/2026", "59.2026", "Circolare n° 59 del 2026"); null se il documento non ha un numero
+  "titolo": string|null,      // il titolo del documento, breve, es. "Marketing Retail Calendar 2027"
+  "data_circolare": string|null, // data del documento, YYYY-MM-DD; null se non c'è
+  "oggetto": string|null,     // l'oggetto o il titolo, in minuscolo con le maiuscole solo dove servono
+  "promozioni": [             // OGNI iniziativa promozionale o evento CON DATE PRECISE, nell'ordine del documento
+    { "nome": string,         // il nome come scritto, con le maiuscole normali (es. "Spring Black Days", non "SPRING BLACK DAYS")
       "descrizione": string|null, // lo sconto o la dinamica, breve (es. "Sconti fino al 50% sulla collezione P-E")
       "dal": string,          // primo giorno, YYYY-MM-DD
       "al": string }          // ultimo giorno, YYYY-MM-DD (uguale a dal se è un giorno solo)
   ],
-  "allestimenti": [           // OGNI scadenza di allestimento (corner, vetrine, termine saldi)
-    { "descrizione": string,  // breve, es. "Corner interno P-E", "Almeno una vetrina P-E", "Tutte le vetrine P-E e termine saldi A-I"
+  "allestimenti": [           // OGNI scadenza di allestimento di vetrine o corner (solo nelle circolari)
+    { "descrizione": string,  // breve, es. "Corner interno P-E", "Almeno una vetrina P-E", "Tutte le vetrine P-E"
       "scadenza": string }    // YYYY-MM-DD
   ]
 }
 
-Regole:
-- L'anno delle date: quello del periodo dichiarato nell'oggetto (es. «1° semestre 2027» → 2027). Se manca, il primo anno che rende la data successiva alla data della circolare. Oggi è ${oggi}.
+Regole comuni:
+- L'anno delle date: quello del periodo dichiarato nell'oggetto o nel titolo (es. «1° semestre 2027», «Calendar 2027» → 2027). Se manca, il primo anno che rende la data successiva alla data del documento. Oggi è ${oggi}.
 - Controlla che il giorno della settimana scritto (es. «Giovedì 28 Gennaio») torni con la data che scrivi. Se non torna, scegli l'anno in cui torna.
 - «da Giovedì 28 a Domenica 31 Gennaio» → dal 28/01 al 31/01. «Sabato 24 e Domenica 25 Aprile» → dal 24/04 al 25/04. «da Venerdì 28 Maggio a Mercoledì 2 Giugno» → dal 28/05 al 02/06.
-- Non inventare niente: se un campo non c'è, null (o [] per le liste). Non mettere nomi di persone, telefoni o email.`;
+- Giorni non consecutivi sono righe diverse, una per ogni blocco di giorni consecutivi: «25-26-27-29/03» → dal 25/03 al 27/03 e poi il 29/03; «08-15-22-29/07» → quattro righe di un giorno.
+- Non inventare niente: se un campo non c'è, null (o [] per le liste). Non mettere nomi di persone, telefoni o email.
+
+Solo per il CALENDARIO ANNUALE:
+- Prendi SOLO le corsie delle promozioni («Promotions») e degli eventi («Events»), e solo le voci con un giorno o un intervallo di giorni preciso.
+- Lascia fuori: le voci con la sola settimana, «TBD» o «da definire»; i saldi e la fine dei saldi; le campagne gift card e le ricorrenze (San Valentino, festa della donna, del papà, della mamma); i contenuti digitali, i lookbook, i contest, le iniziative solidali, le partnership e le riunioni dei responsabili.
+- Le voci che dicono «+ Black Weekend» o simili: il weekend è quello che segue la data scritta (es. venerdì 26/11 + Black Weekend → dal 26/11 al 28/11).
+- Gli allestimenti nel calendario annuale non ci sono: lascia la lista vuota.`;
 }
 
 function extractJson(text: string): string | null {
@@ -149,7 +161,7 @@ Deno.serve(async (req: Request) => {
         headers: { "x-api-key": anthropicKey, "anthropic-version": "2023-06-01", "content-type": "application/json" },
         body: JSON.stringify({
           model,
-          max_tokens: 2048,
+          max_tokens: 4096,
           system: sistema,
           messages: [{
             role: "user",
@@ -189,6 +201,7 @@ Deno.serve(async (req: Request) => {
     const out = {
       village: str(parsed.village, 120),
       numero: str(parsed.numero, 30),
+      titolo: str(parsed.titolo, 80),
       data_circolare: data(parsed.data_circolare),
       oggetto: str(parsed.oggetto, 300),
       promozioni: lista(parsed.promozioni)

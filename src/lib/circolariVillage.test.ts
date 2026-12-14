@@ -207,7 +207,10 @@ describe('il piano di una circolare', () => {
 
 describe('risposta della lettura', () => {
   it('si tiene solo quello che ha la forma giusta; senza village o numero niente', () => {
-    expect(letturaDaRisposta({ numero: '50/2026' })).toBeNull();
+    expect(letturaDaRisposta({ village: 'Valdichiana' })).toBeNull();
+    // calendario annuale senza numero né village: il titolo fa da numero, il negozio lo dà la pagina
+    expect(letturaDaRisposta({ numero: null, titolo: 'Marketing Retail Calendar 2027', promozioni: [] }))
+      .toMatchObject({ village: '', numero: 'Marketing Retail Calendar 2027' });
     const l = letturaDaRisposta({ village: ' Valdichiana Designer Village ', numero: '50/2026', promozioni: [{ nome: 'Flash Day', dal: '2027-05-08' }, { dal: 'x' }], allestimenti: 'no' });
     expect(l).toEqual({ village: 'Valdichiana Designer Village', numero: '50/2026', data_circolare: null, oggetto: null,
       promozioni: [{ nome: 'Flash Day', descrizione: null, dal: '2027-05-08', al: '2027-05-08' }], allestimenti: [] });
@@ -220,5 +223,17 @@ describe('allestimenti con date fuori misura', () => {
     const r = pianoCircolare(ingresso({ lettura }));
     expect(r.carico.allestimenti).toEqual([]);
     expect(r.riepilogo[0].tipo).toBe('avviso');
+  });
+});
+
+describe('calendario commerciale annuale (Valmontone, 14/12/2026)', () => {
+  it('giorni non consecutivi diventano eventi separati, senza allestimenti', () => {
+    const lettura = { village: 'Valmontone', numero: 'Marketing Retail Calendar 2027', data_circolare: null, oggetto: null, allestimenti: [], promozioni: [
+      { nome: 'Special Shopping Days', descrizione: '-50% su metà assortimento per VVC', dal: '2027-03-25', al: '2027-03-27' },
+      { nome: 'Special Shopping Days', descrizione: '-50% su metà assortimento per VVC', dal: '2027-03-29', al: '2027-03-29' },
+    ] };
+    const { carico } = pianoCircolare(ingresso({ outletId: 'vlm', lettura }));
+    expect(carico.promozioni.map((p) => [p.esito, p.nuovi[0]?.tipo])).toEqual([['creata', 'periodo'], ['creata', 'giorno']]);
+    expect(carico.allestimenti).toEqual([]);
   });
 });
