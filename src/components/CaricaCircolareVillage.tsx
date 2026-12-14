@@ -105,11 +105,22 @@ export default function CaricaCircolareVillage({ companyId, outletId, nomeNegozi
   const lavora = useCallback(async (v: Voce) => {
     try {
       cambia(v.id, { stato: 'leggo', messaggio: null });
-      const lettura = await leggiCircolare(v.file);
-      const negozio = negozioDelVillage(lettura.village, negozi);
+      const letta = await leggiCircolare(v.file);
+      // Il calendario annuale (Valmontone) può non scrivere il village: vale il negozio della pagina.
+      const senzaVillage = !letta.village.trim();
+      const lettura = senzaVillage ? { ...letta, village: nomeNegozio } : letta;
+      const negozio = senzaVillage ? { id: outletId, nome: nomeNegozio } : negozioDelVillage(lettura.village, negozi);
       if (!negozio) throw new CircolareErrore(`Non riconosco «${lettura.village}» fra i negozi: la circolare non è stata caricata.`);
       const piano = await calcolaPiano(lettura, negozio, v.file.name);
       // conferma solo se cambia le date di qualcosa che c'è già (nato da una circolare di prima)
+      if (senzaVillage) piano.riepilogo.unshift({ tipo: 'ok', testo: `Il documento non scrive il nome del village: l’ho caricato su ${nomeNegozio}, il negozio della pagina.` });
+      // Una circolare vera (numero «N/AAAA») ha sempre il village in intestazione: se non si legge,
+      // prima di metterla sul negozio della pagina si chiede (revisore sicurezza, 14/12/2026).
+      const circolareSenzaVillage = senzaVillage && /^\d+\s*\/\s*\d{4}$/.test(lettura.numero.trim());
+      if (circolareSenzaVillage) {
+        cambia(v.id, { stato: 'conferma', lettura, negozio, messaggio: `Circolare ${lettura.numero}: non leggo il nome del village. La carico su ${nomeNegozio}?`, righe: piano.riepilogo });
+        return;
+      }
       const cambiaQualcosa = piano.carico.promozioni.some((p) => p.aggiorna.length > 0) || piano.carico.allestimenti.some((a) => a.aggiorna_id);
       if (cambiaQualcosa) {
         cambia(v.id, { stato: 'conferma', lettura, negozio, messaggio: `Circolare ${lettura.numero} di ${lettura.village}: cambia le date di eventi caricati con una circolare di prima.`, righe: piano.riepilogo });
@@ -119,7 +130,7 @@ export default function CaricaCircolareVillage({ companyId, outletId, nomeNegozi
     } catch (e) {
       cambia(v.id, { stato: 'errore', messaggio: e instanceof Error ? e.message : 'Errore' });
     }
-  }, [calcolaPiano, negozi, salva]);
+  }, [calcolaPiano, negozi, nomeNegozio, outletId, salva]);
 
   const avanti = useCallback(async () => {
     if (lavoro.current) return;
@@ -175,7 +186,7 @@ export default function CaricaCircolareVillage({ companyId, outletId, nomeNegozi
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="max-w-2xl">
               <p className="font-semibold text-slate-800 flex items-center gap-1.5"><FileText size={16} /> Circolare del village</p>
-              <p className="text-xs text-slate-500 mt-0.5">Trascina qui il PDF del calendario promozionale (anche una scansione). Le promozioni diventano eventi del negozio del village, il giorno prima di ogni scadenza di allestimento c’è una persona in più per 4 ore. Gli eventi che ci sono già non cambiano.</p>
+              <p className="text-xs text-slate-500 mt-0.5">Trascina qui il PDF della circolare o del calendario commerciale annuale (anche una scansione). Le promozioni diventano eventi del negozio del village, il giorno prima di ogni scadenza di allestimento c’è una persona in più per 4 ore. Gli eventi che ci sono già non cambiano.</p>
             </div>
             <button type="button" onClick={() => input.current?.click()} className="inline-flex items-center gap-1.5 min-h-[40px] px-3.5 rounded-lg border border-slate-300 bg-white text-sm font-medium hover:bg-slate-50">
               <Upload size={15} /> Scegli il PDF
@@ -222,7 +233,7 @@ export default function CaricaCircolareVillage({ companyId, outletId, nomeNegozi
             <div role="status" className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900 space-y-1">
               <p className="font-semibold">Finito, ma resta qualcosa da guardare:</p>
               <ul className="text-xs list-disc pl-5">
-                {daFare.filter((v) => v.stato === 'conferma').map((v) => <li key={v.id}>{v.file.name}: da confermare (cambia date già caricate).</li>)}
+                {daFare.filter((v) => v.stato === 'conferma').map((v) => <li key={v.id}>{v.file.name}: da confermare. {v.messaggio}</li>)}
                 {daFare.filter((v) => v.stato === 'errore').map((v) => <li key={v.id}>{v.file.name}: non caricata. {v.messaggio}</li>)}
                 {avvisi.length > 0 && <li>{avvisi.length === 1 ? 'Una riga' : `${avvisi.length} righe`} con l’avviso ⚠ qui sopra: dicono perché e cosa fare.</li>}
               </ul>

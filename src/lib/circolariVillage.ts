@@ -366,15 +366,18 @@ export function pianoCircolare(ing: IngressoPiano): PianoCircolare {
 
 /**
  * La lettura che arriva dalla Edge Function, controllata campo per campo: si tiene solo quello
- * che ha la forma giusta. Null se mancano village o numero (senza, non si sa a chi appartiene).
+ * che ha la forma giusta. Il calendario commerciale annuale (Valmontone, 14/12/2026) non ha un
+ * numero: vale il titolo («Marketing Retail Calendar 2027»), che serve anche a non caricarlo due
+ * volte. Il village può mancare (village = ''): chi carica usa il negozio della pagina.
+ * Null se mancano sia il numero sia il titolo.
  */
 export function letturaDaRisposta(x: unknown): LetturaCircolare | null {
   if (!x || typeof x !== 'object') return null;
   const o = x as Record<string, unknown>;
   const s = (v: unknown, max = 300): string | null => (typeof v === 'string' && v.trim() ? v.trim().slice(0, max) : null);
-  const village = s(o.village, 120);
-  const numero = s(o.numero, 30);
-  if (!village || !numero) return null;
+  const village = s(o.village, 120) ?? '';
+  const numero = s(o.numero, 30) ?? s(o.titolo, 30);
+  if (!numero) return null;
   const promozioni = (Array.isArray(o.promozioni) ? o.promozioni : [])
     .map((p) => (p && typeof p === 'object' ? (p as Record<string, unknown>) : {}))
     .map((p) => ({ nome: s(p.nome, 120) ?? '', descrizione: s(p.descrizione), dal: s(p.dal, 10) ?? '', al: s(p.al, 10) ?? s(p.dal, 10) ?? '' }))
