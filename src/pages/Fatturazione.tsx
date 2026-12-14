@@ -21,6 +21,7 @@ import Tooltip from '../components/Tooltip'
 import SyncStatusBadge from '../components/SyncStatusBadge'
 import PaymentAnomaliesPanel from '../components/PaymentAnomaliesPanel'
 import NotuleDuplicatePanel from '../components/NotuleDuplicatePanel'
+import ElencoFattureStudio from '../components/ElencoFattureStudio'
 import { pivaPulita } from '../lib/stessaAzienda'
 import { archiviaFile } from '../lib/archivioFile'
 import { processImport } from '../lib/parsers/importEngine'
@@ -536,6 +537,9 @@ function FatturePassive() {
       {/* Segnalazioni: notule/proforma inserite a mano che potrebbero essere già
           arrivate come fattura elettronica (possibile doppione da agganciare) */}
       <NotuleDuplicatePanel />
+
+      {/* Elenco fatture d'acquisto del mese con il negozio, per lo studio (file di Sabrina) */}
+      <ElencoFattureStudio />
 
       {/* Toolbar */}
       <div className="flex flex-wrap items-center gap-3">
