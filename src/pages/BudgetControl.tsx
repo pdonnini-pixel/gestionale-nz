@@ -25,6 +25,7 @@ import { PlaceholderDot, PlaceholderLegend } from '../components/PlaceholderMark
 import ExportBilancioDialog from '../components/ExportBilancioDialog'
 import { getCurrentTenant } from '../lib/tenants'
 import { RICAVI_SOURCE_LABEL, sedeQuota } from '../lib/outletRevenue'
+import { getCodeLevel, buildTree, leafCodes, splitMonthly, proiezioneCentri, type TreeRow, type TreeNodeT, type FonteProiezione } from '../lib/annoProiettato'
 import {
   Calculator, ChevronDown, ChevronUp,
   Store, Building2, Trash2,
@@ -298,99 +299,6 @@ function fmtRelativeTime(date: Date | null | undefined): string {
   return date.toLocaleDateString('it-IT')
 }
 
-function getCodeLevel(code: string | null | undefined) {
-  if (!code) return 0
-  const len = code.replace(/\s/g, '').length
-  if (len <= 2) return 0; if (len <= 4) return 1; if (len <= 6) return 2; return 3
-}
-
-type TreeRow = { code: string; description?: string; amount?: number; level: number; [key: string]: unknown }
-type TreeNodeT = TreeRow & { children: TreeNodeT[] }
-
-function buildTree(rows: TreeRow[] | null | undefined): TreeNodeT[] {
-  if (!rows || !rows.length) return []
-  // Gerarchia PREFIX-BASED (non piu adiacenza per livello).
-  // Bug fix (ticket 01/06/2026): con sort_order non perfettamente ordinato i
-  // sottoconti finivano sotto il conto sbagliato (es. 630336 del mastro 6303
-  // assegnato a "Viaggi e Trasferte" 6305), gonfiando il totale. Ora ogni nodo
-  // viene agganciato al nodo esistente il cui codice e il prefisso piu lungo,
-  // a prescindere dall'ordine: 6305 contiene SOLO i codici che iniziano per 6305.
-  const norm = (c: string | null | undefined) => (c || '').replace(/\s/g, '')
-  const nodes: TreeNodeT[] = rows.map(row => ({ ...row, children: [] }))
-  const byCode = new Map<string, TreeNodeT>()
-  nodes.forEach(n => { const k = norm(n.code); if (k && !byCode.has(k)) byCode.set(k, n) })
-  const tree: TreeNodeT[] = []
-  for (const node of nodes) {
-    const nc = norm(node.code)
-    let parent: TreeNodeT | null = null
-    for (let l = nc.length - 1; l >= 1; l--) {
-      const cand = byCode.get(nc.slice(0, l))
-      if (cand && cand !== node) { parent = cand; break }
-    }
-    if (parent) parent.children.push(node); else tree.push(node)
-  }
-  return tree
-}
-
-// ─── ANNO PROIETTATO PER VOCE (Patrizio, 20/11/2026) ───
-// Mese per mese: il consuntivo dove c'è (diverso da zero), il preventivo dove manca.
-// Se una voce non ha nessun consuntivo mensile vale il consuntivo annuale, se c'è, altrimenti
-// il preventivo annuale. Se ha consuntivi mensili ma non il preventivo del mese, il preventivo
-// annuale si divide in dodici (splitMonthly). Le rettifiche si sommano a parte.
-function proiezionePerVoce(
-  codes: string[],
-  prevAnnual: Record<string, number>,
-  prevMonthly: Record<string, number[]> | undefined,
-  consMonthly: Record<string, number[]> | undefined,
-  consAnnual: Record<string, number>,
-): Record<string, number> {
-  const out: Record<string, number> = {}
-  for (const code of codes) {
-    const cm = consMonthly?.[code]
-    const haMesi = !!cm && cm.some(v => typeof v === 'number' && v !== 0)
-    if (!haMesi) {
-      const ca = consAnnual[code]
-      out[code] = (typeof ca === 'number' && ca !== 0) ? ca : (prevAnnual[code] || 0)
-      continue
-    }
-    const pmRaw = prevMonthly?.[code]
-    // Una riga mensile tutta a zero vale come assente (la tabella in quel caso mostra
-    // il preventivo annuale): si spalma l'annuale.
-    const pm = pmRaw && pmRaw.some(v => typeof v === 'number' && v !== 0) ? pmRaw : undefined
-    const spalmato = pm ? null : splitMonthly(prevAnnual[code] || 0)
-    let t = 0
-    for (let i = 0; i < 12; i++) {
-      const c = cm![i]
-      t += (typeof c === 'number' && c !== 0) ? c : (pm ? (pm[i] || 0) : spalmato![i])
-    }
-    out[code] = t
-  }
-  return out
-}
-// Dati di un centro per l'anno proiettato. Nella vista «Tutti» la proiezione si fa centro per
-// centro e poi si somma: sommando prima i mesi, il consuntivo di un negozio nascondeva il
-// preventivo di un altro sulla stessa voce (revisore, 20/11/2026).
-type FonteProiezione = {
-  prevAnnual: Record<string, number>
-  prevMonthly: Record<string, number[]>
-  consMonthly: Record<string, number[]>
-  consAnnual: Record<string, number>
-}
-function proiezioneCentri(codes: string[], fonti: FonteProiezione[]): Record<string, number> {
-  const out: Record<string, number> = {}
-  for (const f of fonti) {
-    const p = proiezionePerVoce(codes, f.prevAnnual, f.prevMonthly, f.consMonthly, f.consAnnual)
-    for (const [k, v] of Object.entries(p)) if (v !== 0) out[k] = (out[k] || 0) + v
-  }
-  return out
-}
-function leafCodes(tree: TreeNodeT[]): string[] {
-  const out: string[] = []
-  const walk = (ns: TreeNodeT[]) => ns.forEach(n => { if (n.children?.length) walk(n.children); else out.push(n.code) })
-  walk(tree)
-  return out
-}
-
 function sumMacros(tree: TreeNodeT[]): number { return tree.reduce<number>((s, n) => s + (n.amount || 0), 0) }
 
 // Apply edits to a tree, recomputing parent sums from edited children
@@ -444,22 +352,6 @@ function flattenLeaves(tree: TreeNodeT[]): Record<string, number> {
 // Mostra il draft raw quando l'utente sta digitando.
 // Patrizio (29/05/2026): "nei campi che popolo non mi fa mettere la , !!!
 // e ricorda che se sono migliaia devi mettere il punto esempio 9.000,00 ecc".
-/**
- * Distribuisce un importo annuale su 12 mesi in modo che la SOMMA dei 12 mesi
- * sia ESATTAMENTE uguale all'annuale (al centesimo). Risolve il bug di
- * arrotondamento: 149.000 / 12 = 12.416,67 → ×12 = 149.004.
- * Lavora in centesimi (la colonna budget_amount è numeric(14,2)) e assegna il
- * resto ai primi mesi, gestendo anche importi negativi (rettifiche).
- * (Patrizio 01/06/2026)
- */
-function splitMonthly(annual: number): number[] {
-  const cents = Math.round((annual || 0) * 100)
-  const base = Math.trunc(cents / 12)
-  const rem = cents - base * 12 // può essere negativo
-  const step = rem >= 0 ? 1 : -1
-  const r = Math.abs(rem)
-  return Array.from({ length: 12 }, (_, i) => (base + (i < r ? step : 0)) / 100)
-}
 
 // rettifica_pct è numeric(5,2): oltre ±999,99 il database rifiuta la riga. In quel caso
 // si salva solo l'importo e la percentuale resta vuota (si ricalcola a video).

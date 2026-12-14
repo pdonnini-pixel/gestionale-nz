@@ -53,6 +53,12 @@ export type PnMovement = {
   supplier?: { name: string | null; partita_iva: string | null } | null
   payables: PnPayable[]
   fiscal_deadlines: PnFiscalDeadline[]
+  /**
+   * Entrata che è un netto restituito e subito rinviato con una nuova
+   * disposizione di emolumenti (id del flusso di rinvio): vedi
+   * `stipendiRientrati` in primaNotaStipendi.ts. La scrive la pagina.
+   */
+  stipendio_rientrato?: string | null
 }
 
 export type MovementKind =
@@ -261,6 +267,7 @@ export function classifyMovement(m: PnMovement): MovementKind {
   if (isCardSettlement(m)) return 'carta'
   if (m.payables.length > 0) return 'fornitore'
   if (m.fiscal_deadlines.length > 0) return 'f24'
+  if (m.stipendio_rientrato && m.amount > 0) return 'stipendi'
   const d = String(m.description || '')
   if (RE_F24.test(d)) return 'f24'
   if (RE_STIPENDI.test(d)) return 'stipendi'
@@ -347,6 +354,54 @@ export function counterpartOf(m: PnMovement): string {
 export function outletCodeFromNote(note: string | null | undefined): string | null {
   const m = /^\s*Outlet:\s*([A-Za-z0-9_-]+)/i.exec(note ?? '')
   return m ? m[1].toUpperCase() : null
+}
+
+// ── Le scelte di Sabrina sul movimento (Patrizio, 11/12/2026) ──────────────
+// La nota del movimento è fatta di pezzi separati da « | ». Due pezzi li scrive
+// la pagina Prima Nota, senza toccare lo schema:
+//  - «Outlet: CODICE · scelto da … il gg/mm/aaaa», sempre per primo: il negozio
+//    di un incasso che il gestionale non sa trovare da solo;
+//  - «Per lo studio: …»: la spiegazione di un movimento da chiarire, che va nel
+//    file nella colonna Causale.
+// Gli altri pezzi (per esempio «Ignorato manualmente») restano come sono.
+const SEP_NOTA = ' | '
+const pezziNota = (note: string | null | undefined): string[] =>
+  (note ?? '').split('|').map(x => x.trim()).filter(Boolean)
+const RE_PEZZO_STUDIO = /^Per lo studio:\s*/i
+
+/** La spiegazione per lo studio scritta sul movimento, o null. */
+export function spiegazioneStudio(note: string | null | undefined): string | null {
+  const p = pezziNota(note).find(x => RE_PEZZO_STUDIO.test(x))
+  const t = p ? p.replace(RE_PEZZO_STUDIO, '').trim() : ''
+  return t || null
+}
+
+/** Nota con la spiegazione nuova al posto della vecchia; testo vuoto la toglie. */
+export function notaConSpiegazione(note: string | null | undefined, testo: string): string | null {
+  const pulito = testo.replace(/\|/g, '/').replace(/\s+/g, ' ').trim()
+  const altri = pezziNota(note).filter(x => !RE_PEZZO_STUDIO.test(x))
+  const tutti = pulito ? [...altri, `Per lo studio: ${pulito}`] : altri
+  return tutti.length ? tutti.join(SEP_NOTA) : null
+}
+
+/**
+ * Nota con il negozio scelto a mano in testa (sostituisce quello di prima);
+ * codice vuoto lo toglie. Il testo scritto dopo il codice in una nota di prima
+ * («Outlet: BRB · corrispettivi Barberino agosto 2026») non si perde mai: resta
+ * dopo la firma nuova o, se il negozio si toglie, come pezzo a sé. Si toglie
+ * solo la firma che scrive questa funzione («scelto da … il gg/mm/aaaa»).
+ */
+export function notaConNegozio(note: string | null | undefined, codice: string | null, firma: string): string | null {
+  const pezzi = pezziNota(note)
+  const vecchio = pezzi.find(x => /^Outlet:/i.test(x))
+  const altri = pezzi.filter(x => x !== vecchio)
+  const resto = vecchio
+    ? vecchio.replace(/^Outlet:\s*[A-Za-z0-9_-]*\s*(·\s*)?/i, '').replace(/^scelto da .*? il \d{2}\/\d{2}\/\d{4}\s*(·\s*)?/i, '').trim()
+    : ''
+  const tutti = codice
+    ? [[`Outlet: ${codice.toUpperCase()}`, firma.trim(), resto].filter(Boolean).join(' · '), ...altri]
+    : [...(resto ? [resto] : []), ...altri]
+  return tutti.length ? tutti.join(SEP_NOTA) : null
 }
 
 export type PnAcquirerContract = { outlet_id: string | null; acquirer: string; merchant_code: string; payment_contract: string | null }
@@ -485,7 +540,7 @@ export function buildRow(
     'P.IVA Contropartita': pivaOf(m),
     'N. fatture': n > 0 ? n : '',
     'Totale fatture': tot ?? '',
-    Causale: causaleOf(m),
+    Causale: [causaleOf(m), spiegazioneStudio(m.note) ? `Per lo studio: ${spiegazioneStudio(m.note)}` : ''].filter(Boolean).join(' · '),
     Categoria: m.category ?? '',
   }
 }

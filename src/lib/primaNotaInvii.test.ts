@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { statoInvio, destinatarioProposto, periodoInChiaro, type InvioPrimaNota } from './primaNotaInvii';
+import { statoInvio, destinatarioProposto, periodoInChiaro, eIncompleto, NOTA_INCOMPLETO, type InvioPrimaNota } from './primaNotaInvii';
 
 const invio = (p: Partial<InvioPrimaNota> & { document_id: string; inviato_il: string }): InvioPrimaNota => ({
   id: `${p.document_id}-${p.inviato_il}`,
@@ -64,5 +64,17 @@ describe('periodoInChiaro', () => {
   });
   it('senza periodo', () => {
     expect(periodoInChiaro(null, 10)).toBe('senza periodo');
+  });
+});
+
+describe('eIncompleto', () => {
+  it('riconosce il file forzato dalla nota', () => {
+    expect(eIncompleto({ note: `${NOTA_INCOMPLETO} Mancava: carte.`, file_name: 'x.xlsx' })).toBe(true);
+  });
+  it('riconosce il file forzato dal nome', () => {
+    expect(eIncompleto({ note: null, file_name: 'NZ Prima nota INCOMPLETO Novembre 2026 - esportato il 09-12-2026.xlsx' })).toBe(true);
+  });
+  it('un file normale non è incompleto', () => {
+    expect(eIncompleto({ note: null, file_name: 'NZ Prima nota Novembre 2026 - esportato il 09-12-2026.xlsx' })).toBe(false);
   });
 });

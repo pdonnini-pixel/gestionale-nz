@@ -50,7 +50,7 @@ import ZonaTrascina from '../components/ui/ZonaTrascina'
 import { useCompanyLabels } from '../hooks/useCompanyLabels'
 import { adattaTermini } from '../lib/terminiPdv'
 import { useState, useEffect, useMemo, useCallback, useRef } from 'react'
-import { Download, FileSpreadsheet, Calendar, Filter, RefreshCw, Loader2, Landmark, Receipt, Store, Scale, Users, CreditCard, Upload, Paperclip } from 'lucide-react'
+import { Download, FileSpreadsheet, Calendar, Filter, RefreshCw, Loader2, Landmark, Receipt, Store, Scale, Users, CreditCard, Upload, Paperclip, CheckCircle2, AlertTriangle, ChevronDown } from 'lucide-react'
 import { supabase } from '../lib/supabase'
 import { fetchAllPaged } from '../lib/fetchAllPaged'
 import { formatOutletName } from '../lib/formatters'
@@ -59,7 +59,7 @@ import {
   buildRow, classifyMovement, counterpartOf, acquirerDebitOutlet, causaleOf, pivaOf, invoiceCountOf, invoicesTotalOf,
   summarizeByKind, KIND_LABELS, isRiba, ribaCountOf, tipoMovimentoOf, nomeFileExport,
   isCardSettlement, fattureDelMovimento, fideiussioneDelPegno, fatturaEmessaDelBonifico, type PnFatturaEmessa,
-  outletCodeFromNote, quoteFattura, quoteMovimento, testoNegozio,
+  outletCodeFromNote, quoteFattura, quoteMovimento, testoNegozio, spiegazioneStudio, notaConSpiegazione, notaConNegozio,
   type PnPayable, type NegozioLookup, type QuotaNegozio, type PnFiscalDeadline, type PnMovement, type MovementKind,
 } from '../lib/primaNotaExport'
 import type { StyledRow } from '../lib/xlsxStyled'
@@ -75,10 +75,10 @@ import { isIncassoKind,
 } from '../lib/primaNotaIncassi'
 import {
   quadraturaConti, quadraturaContante, saldiProgressivi, prevDay,
-  type PnTxSnapshot, type PnClosingLite, type QuadraturaConto, type QuadraturaContante,
+  type PnTxSnapshot, type PnClosingLite, type PnClosingPrima, type QuadraturaConto, type QuadraturaContante,
 } from '../lib/primaNotaQuadratura'
 import {
-  abbinaStipendi, buildStipendioRow, nomeDipendente, competenzaLabel, competenzeCandidate, STIPENDI_COLUMN_WIDTHS, addebitoBanca,
+  abbinaStipendi, stipendiRientrati, buildStipendioRow, nomeDipendente, competenzaLabel, competenzeCandidate, STIPENDI_COLUMN_WIDTHS, addebitoBanca,
   type PnSlip, type PnFlusso,
 } from '../lib/primaNotaStipendi'
 import { prepaidBalances, nettoCarta, conSaldoProgressivo, type PrepaidBalance, debitCardsFromMovements, debitCardLabel, bankShortName,
@@ -87,13 +87,16 @@ import { prepaidBalances, nettoCarta, conSaldoProgressivo, type PrepaidBalance, 
 } from '../lib/cartaEstratto'
 import { archiviaFile, urlFileArchiviato } from '../lib/archivioFile'
 import {
-  archiviaExportPrimaNota, caricaDocumentiPrimaNota, caricaInvii, registraInvio, annullaInvio,
+  archiviaExportPrimaNota, eIncompleto, NOTA_INCOMPLETO, caricaDocumentiPrimaNota, caricaInvii, registraInvio, annullaInvio,
   statoInvio, destinatarioProposto, periodoInChiaro,
   type DocumentoPrimaNota, type InvioPrimaNota,
 } from '../lib/primaNotaInvii'
+import { controlliPerLoStudio, esitoPronta, type Controllo, type DestinazioneControllo } from '../lib/primaNotaPronta'
 import { useToast } from '../components/Toast'
 import { Modal } from '../components/ui/Modal'
 import { useCompany } from '../hooks/useCompany'
+import { useAuth } from '../hooks/useAuth'
+import { useNavigate } from 'react-router-dom'
 import Tooltip from '../components/Tooltip'
 import TableScroll from '../components/ui/TableScroll'
 import AllegatiMovimento, { contaAllegatiMovimenti, TABELLA_MOVIMENTI, TABELLA_RIGHE_CARTA, type MovimentoLite, type TabellaAllegati } from '../components/AllegatiMovimento'
@@ -126,6 +129,16 @@ type Movement = MovementRaw & PnMovement
 type DateBasis = 'contabile' | 'operazione'
 type WinRow = { id: string; bank_account_id: string | null; transaction_date: string; posting_date: string | null; amount: number; fetched_at: string | null; snapshot: number | null }
 const addDays = (ymd: string, n: number): string => { const d = new Date(`${ymd}T00:00:00`); d.setDate(d.getDate() + n); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}` }
+/**
+ * Conti tenuti fuori dalla Prima Nota (bank_accounts.escluso_prima_nota,
+ * migration 566). Si legge con select('*') così sui tenant senza la colonna
+ * non si rompe niente: nessun conto escluso, come prima.
+ */
+async function contiEsclusiPrimaNota(companyId: string): Promise<Set<string>> {
+  const { data, error } = await supabase.from('bank_accounts').select('*').eq('company_id', companyId)
+  if (error) { console.warn('[PrimaNota] conti esclusi:', error); return new Set() }
+  return new Set(((data ?? []) as Array<{ id: string; escluso_prima_nota?: boolean | null }>).filter(a => a.escluso_prima_nota === true).map(a => a.id))
+}
 /** Nome foglio Excel valido (max 31 caratteri, senza : \ / ? * [ ]) e unico. */
 const sheetName = (name: string, used: Set<string>): string => {
   const base = name.replace(/[:\\/?*\[\]]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 28) || 'Conto'
@@ -228,6 +241,7 @@ export default function PrimaNota() {
   const [pagamenti, setPagamenti] = useState<Pagamento[]>([])
   const [lookups, setLookups] = useState<PnLookups>({ bankAccounts: new Map(), bankTx: new Map(), categories: new Map(), outlets: new Map() })
   const [loadingPag, setLoadingPag] = useState(false)
+  const [loadingCarte, setLoadingCarte] = useState(false)
   // Filtro a clic dalle card e dalle etichette: «Da chiarire» deve portare
   // SUBITO alle righe da sistemare, non a un numero da interpretare.
   const [kindFilter, setKindFilter] = useState<MovementKind | null>(null)
@@ -242,6 +256,7 @@ export default function PrimaNota() {
   // Quadratura: movimenti di una finestra larga intorno al periodo (per i saldi della banca) e chiusure di cassa del periodo
   const [winRaw, setWinRaw] = useState<WinRow[]>([])
   const [closings, setClosings] = useState<PnClosingLite[]>([])
+  const [closingsPrima, setClosingsPrima] = useState<PnClosingPrima[]>([])
   // Spiegazione della differenza di quadratura (si apre dal riquadro rosso)
   const [quadSpiega, setQuadSpiega] = useState(false)
   // Dipendenti: buste paga dei mesi candidati (mese prima e mese del pagamento)
@@ -263,6 +278,7 @@ export default function PrimaNota() {
   const { toast } = useToast()
   const [outletFilter, setOutletFilter] = useState<string | null>(null)
   const [bankAccounts, setBankAccounts] = useState<BankAccount[]>([])
+  const [contiEsclusi, setContiEsclusi] = useState<Set<string>>(new Set())
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
@@ -290,12 +306,16 @@ export default function PrimaNota() {
 
   const loadBankAccounts = useCallback(async () => {
     if (!companyId) return
-    const { data } = await supabase
-      .from('bank_accounts')
-      .select('id, bank_name, account_name, iban')
-      .eq('company_id', companyId)
-      .order('bank_name')
-    setBankAccounts((data ?? []) as BankAccount[])
+    const [{ data }, esclusi] = await Promise.all([
+      supabase
+        .from('bank_accounts')
+        .select('id, bank_name, account_name, iban')
+        .eq('company_id', companyId)
+        .order('bank_name'),
+      contiEsclusiPrimaNota(companyId),
+    ])
+    setBankAccounts(((data ?? []) as BankAccount[]).filter(a => !esclusi.has(a.id)))
+    setContiEsclusi(esclusi)
   }, [companyId])
 
   const loadMovements = useCallback(async () => {
@@ -387,12 +407,20 @@ export default function PrimaNota() {
           fdMap.set(f.bank_transaction_id, list)
         }
       }
-      setRawMovements(baseMovs.map(m => ({
+      const esclusi = await contiEsclusiPrimaNota(companyId)
+      const mapped = baseMovs.filter(m => !m.bank_account_id || !esclusi.has(m.bank_account_id)).map(m => ({
         ...m,
         supplier: m.suppliers ? { name: m.suppliers.ragione_sociale ?? m.suppliers.name, partita_iva: m.suppliers.partita_iva } : null,
         payables: payMap.get(m.id) ?? [],
         fiscal_deadlines: fdMap.get(m.id) ?? [],
+      }))
+      // Netto restituito e rinviato: l'entrata diventa «Stipendi» e la
+      // disposizione di rinvio non resta fra quelle senza buste.
+      const rientri = stipendiRientrati(mapped.map(m => ({
+        id: m.id, transaction_date: m.transaction_date, amount: Number(m.amount), description: m.description,
+        bank_account_id: m.bank_account_id, kind: classifyMovement(m),
       })))
+      setRawMovements(mapped.map(m => (rientri.has(m.id) ? { ...m, stipendio_rientrato: rientri.get(m.id) ?? null } : m)))
     } catch (e) {
       // Estrae messaggio leggibile da Error, oggetti Supabase ({message,details,code}), o stringifica
       let msg: string
@@ -516,7 +544,7 @@ export default function PrimaNota() {
         .gte('transaction_date', addDays(dateStart, -45))
         .lte('transaction_date', addDays(dateEnd, 15))
       if (bankAccountId !== 'all') winQ = winQ.eq('bank_account_id', bankAccountId)
-      const [preRes, clRes] = await Promise.all([
+      const [preRes, clRes, prevRes] = await Promise.all([
         winQ.limit(10000),
         supabase
           .from('outlet_daily_closings')
@@ -526,9 +554,22 @@ export default function PrimaNota() {
           .lte('closing_date', dateEnd)
           .neq('status', 'bozza')
           .limit(5000),
+        // Ultime chiusure prima del periodo: il fondo che hanno lasciato in
+        // cassa è il fondo d'apertura quando la prima chiusura non lo scrive.
+        supabase
+          .from('outlet_daily_closings')
+          .select('outlet_id, closing_date, cash_float_declared, cash_pending_declared')
+          .eq('company_id', companyId)
+          .gte('closing_date', addDays(dateStart, -31))
+          .lt('closing_date', dateStart)
+          .neq('status', 'bozza')
+          .limit(5000),
       ])
+      if (prevRes.error) console.warn('[PrimaNota] chiusure prima del periodo:', prevRes.error)
+      setClosingsPrima((prevRes.data ?? []) as PnClosingPrima[])
       type PreRow = { id: string; bank_account_id: string | null; transaction_date: string; posting_date: string | null; amount: number; fetched_at: string | null; snapshot: string | number | null }
-      setWinRaw(((preRes.data ?? []) as unknown as PreRow[]).map(r => ({
+      const esclusi = await contiEsclusiPrimaNota(companyId)
+      setWinRaw(((preRes.data ?? []) as unknown as PreRow[]).filter(r => !r.bank_account_id || !esclusi.has(r.bank_account_id)).map(r => ({
         id: r.id, bank_account_id: r.bank_account_id, transaction_date: r.transaction_date, posting_date: r.posting_date || null, amount: Number(r.amount),
         fetched_at: r.fetched_at, snapshot: r.snapshot == null || r.snapshot === '' ? null : Number(r.snapshot),
       })))
@@ -554,7 +595,7 @@ export default function PrimaNota() {
       })))
     } catch (e) {
       console.error('[PrimaNota] quadratura:', e)
-      setWinRaw([]); setClosings([])
+      setWinRaw([]); setClosings([]); setClosingsPrima([])
       setError(msgErrore('quadratura', e))
     }
   }, [companyId, dateStart, dateEnd, bankAccountId])
@@ -647,6 +688,7 @@ export default function PrimaNota() {
   // movimenti banca che possono saldare gli estratti (fino a 75 giorni dopo).
   const loadCarte = useCallback(async () => {
     if (!companyId) return
+    setLoadingCarte(true)
     try {
       let q = supabase.from('bank_statements')
         .select('id, filename, file_type, source_label, card_last4, statement_total, closing_balance, settled_bank_transaction_id, period_year, period_month, transaction_count, file_url')
@@ -709,6 +751,8 @@ export default function PrimaNota() {
       console.error('[PrimaNota] carte:', e)
       setCardStmts([]); setCardTx([])
       setError(msgErrore('carte', e))
+    } finally {
+      setLoadingCarte(false)
     }
   }, [companyId, year, month, dateStart, dateEnd, loadCardPayables, loadCardBankMovs, leggiRigheCarta])
 
@@ -780,8 +824,8 @@ export default function PrimaNota() {
 
   // Fatture pagate visibili con il filtro conto corrente
   const pagamentiVisibili = useMemo(
-    () => pagamenti.filter(p => includePagamento(p, lookups, bankAccountId)),
-    [pagamenti, lookups, bankAccountId],
+    () => pagamenti.filter(p => includePagamento(p, lookups, bankAccountId, contiEsclusi)),
+    [pagamenti, lookups, bankAccountId, contiEsclusi],
   )
   const pagRows = useMemo(() => pagamentiVisibili.map(p => buildPagamentoRow(p, lookups, fmtDate)), [pagamentiVisibili, lookups])
   const pagByFonte = useMemo(() => summarizePagamenti(pagamentiVisibili), [pagamentiVisibili])
@@ -886,8 +930,20 @@ export default function PrimaNota() {
   // Dipendenti ed emolumenti: le disposizioni «stipendi» del periodo abbinate
   // alle buste paga, una riga per dipendente con il collegamento al flusso.
   const stipendiFlussi = useMemo<PnFlusso[]>(
-    () => movements.filter(m => classifyMovement(m) === 'stipendi').map(m => ({ id: m.id, transaction_date: basisDate(m), amount: Number(m.amount), description: m.description, bank_account_id: m.bank_account_id })),
-    [movements, basisDate],
+    () => {
+      // Le entrate dei netti rientrati sono «Stipendi» ma non sono disposizioni:
+      // restano fuori dai flussi e si legano alla disposizione che le rinvia.
+      const rientroDi = new Map<string, Movement>()
+      for (const m of rawMovements) if (m.stipendio_rientrato) rientroDi.set(m.stipendio_rientrato, m)
+      return movements.filter(m => classifyMovement(m) === 'stipendi' && Number(m.amount) < 0).map(m => {
+        const e = rientroDi.get(m.id)
+        return {
+          id: m.id, transaction_date: basisDate(m), amount: Number(m.amount), description: m.description, bank_account_id: m.bank_account_id,
+          rientro: e ? { id: e.id, transaction_date: basisDate(e), amount: Number(e.amount), description: e.description } : null,
+        }
+      })
+    },
+    [movements, rawMovements, basisDate],
   )
   const stipendi = useMemo(() => abbinaStipendi(stipendiFlussi, slips), [stipendiFlussi, slips])
   const bankNameOf = useCallback((id: string | null) => (id ? bankAccounts.find(b => b.id === id)?.bank_name ?? '—' : ''), [bankAccounts])
@@ -1125,7 +1181,11 @@ export default function PrimaNota() {
   }
   const toggleOutlet = (id: string) => setOutletFilter(cur => (cur === id ? null : id))
   // Cambiando periodo, conto o vista il filtro a clic si azzera
-  useEffect(() => { setKindFilter(null); setFonteFilter(null); setOutletFilter(null) }, [year, month, bankAccountId, view])
+  // Filtro per tipo chiesto dal riquadro «Pronto per lo studio?» insieme al
+  // cambio di scheda: l'effetto qui sotto azzera i filtri a ogni cambio di
+  // scheda, quindi il filtro chiesto si applica dopo l'azzeramento.
+  const kindDopoCambio = useRef<MovementKind | null>(null)
+  useEffect(() => { setKindFilter(kindDopoCambio.current); kindDopoCambio.current = null; setFonteFilter(null); setOutletFilter(null) }, [year, month, bankAccountId, view])
 
   const totals = useMemo(() => {
     const dare = movements.filter(m => m.amount > 0).reduce((s, m) => s + m.amount, 0)
@@ -1152,12 +1212,58 @@ export default function PrimaNota() {
     return map
   }, [quadratura])
   const quadContante = useMemo<QuadraturaContante>(
-    () => quadraturaContante(movements.map(m => ({ amount: Number(m.amount), description: m.description, isVersamento: classifyMovement(m) === 'versamento' })), closings),
-    [movements, closings],
+    () => quadraturaContante(movements.map(m => ({ amount: Number(m.amount), description: m.description, isVersamento: classifyMovement(m) === 'versamento' })), closings, closingsPrima),
+    [movements, closings, closingsPrima],
   )
   const accountName = (id: string) => bankAccounts.find(b => b.id === id)?.bank_name ?? '—'
   const fmtDateTime = (iso: string | null) => (iso ? new Date(iso).toLocaleString('it-IT', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '—')
   // Confini del periodo per data operazione: il saldo iniziale è al giorno prima, quello finale all'ultimo giorno
+  // Riquadro «Pronto per lo studio?»: le voci che mancano prima di mandare il
+  // file, con gli stessi numeri delle schede (logica in primaNotaPronta.ts).
+  const controlliStudio = useMemo<Controllo[]>(() => {
+    const daCh = movements.filter(m => classifyMovement(m) === 'da_chiarire')
+    const nomeConto = (id: string): string => {
+      const a = bankAccounts.find(b => b.id === id)
+      const fin = (a?.iban ?? a?.account_name ?? '').replace(/\s/g, '').slice(-4)
+      return a ? `${bankShortName(a.bank_name)}${fin ? ` ${fin}` : ''}` : '—'
+    }
+    const senzaNeg = incassi.filter(x => !x.a.outlet_id)
+    return controlliPerLoStudio({
+      daChiarire: { n: daCh.length, importo: r2(daCh.reduce((t, m) => t + Math.abs(Number(m.amount)), 0)), spiegati: daCh.filter(m => spiegazioneStudio(m.note)).length },
+      conti: quadratura.map(q => ({ nome: nomeConto(q.bank_account_id), stato: q.stato, differenza: q.differenza })),
+      contante: quadContante.cassa ? { fondoNoto: quadContante.cassa.fondo_iniziale != null, differenza: quadContante.cassa.differenza, nChiusure: quadContante.cassa.n_chiusure } : null,
+      carte: {
+        estratti: carteTot.n, addebitiAttesi: carteTot.addebitiAttesi, addebitiTrovati: carteTot.addebitiTrovati,
+        spese: carteTot.speseN + carteTot.debitoN, speseConFattura: carteTot.fattureAgganciate + carteTot.debitoFatture,
+      },
+      incassi: { n: incassi.length, senzaNegozio: senzaNeg.length, importoSenzaNegozio: r2(senzaNeg.reduce((t, x) => t + Number(x.m.amount), 0)) },
+      stipendi: { flussi: stipendi.n_flussi, flussiSenzaBuste: stipendi.flussi_non_abbinati.length, busteSenzaPagamento: stipendi.n_buste_non_abbinate },
+      pagamenti: { n: pagamentiVisibili.length, senzaRiscontro },
+    })
+  }, [movements, bankAccounts, incassi, quadratura, quadContante, carteTot, stipendi, pagamentiVisibili, senzaRiscontro])
+  const esitoStudio = useMemo(() => esitoPronta(controlliStudio), [controlliStudio])
+  const [studioAperto, setStudioAperto] = useState(false)
+  const [confermaForza, setConfermaForza] = useState(false)
+  // Finché pagamenti e carte caricano il controllo non è completo: il blocco non scatta.
+  const studioPronto = esitoStudio.pronto || loadingPag || loadingCarte
+  const scorriAQuadratura = useRef(false)
+  useEffect(() => {
+    if (view !== 'banca' || !scorriAQuadratura.current) return
+    scorriAQuadratura.current = false
+    requestAnimationFrame(() => document.getElementById('pn-quadratura')?.scrollIntoView({ behavior: 'smooth', block: 'start' }))
+  }, [view])
+  const vaiAlControllo = (d: DestinazioneControllo) => {
+    if (d.vista === 'quadratura') {
+      // La quadratura sta nella scheda Banca: da un'altra scheda prima si
+      // cambia scheda, poi si scorre quando il riquadro è a video.
+      if (view === 'banca') document.getElementById('pn-quadratura')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+      else { scorriAQuadratura.current = true; setView('banca') }
+      return
+    }
+    const tipo = d.vista === 'banca' ? d.tipo ?? null : null
+    if (view === d.vista) { if (tipo) setKindFilter(tipo) }
+    else { kindDopoCambio.current = tipo; setView(d.vista) }
+  }
   const quadPeriodo = useMemo(() => ({ giornoPrima: fmtDate(prevDay(dateStart)), ultimoGiorno: fmtDate(dateEnd) }), [dateStart, dateEnd])
   const sumRows = (rows: PnTxSnapshot[]) => rows.reduce((s, r) => s + r.amount, 0)
   // «anticipati»: movimenti che la banca aveva già contato nel saldo dello scarico e ha consegnato dopo (pagamenti con carta)
@@ -1197,7 +1303,10 @@ export default function PrimaNota() {
   const nomeFile = (cosa: string, ext: string): string =>
     nomeFileExport(company?.name, cosa, month ? `${MONTHS.find(m => m.v === month)?.l ?? ''} ${year}` : `Anno ${year}`, new Date(), ext)
 
-  const exportXlsx = async () => {
+  // forzato: il file esce anche se il riquadro «Pronto per lo studio?» ha
+  // voci da sistemare (Patrizio, 09/12/2026: Sabrina può volerlo mandare
+  // subito e completare dopo). Le voci aperte finiscono in testa alla Guida.
+  const exportXlsx = async (forzato = false) => {
     if (rows.length === 0) return
     // ExcelJS caricata on-demand (solo all'export): serve per la grafica del file
     // (neretti, colori, riga bloccata, filtri), che la SheetJS community non scrive.
@@ -1358,6 +1467,18 @@ export default function PrimaNota() {
         ] })),
       )
     }
+    if (stipendi.rinvii.length > 0) {
+      dipRows.push(
+        { kind: 'blank', cells: [] },
+        { kind: 'section', cells: ['Netti restituiti e rinviati'] },
+        { kind: 'header', cells: ['', 'Rientrato il', 'Importo rientrato', 'Rinviato il', 'Conto Banca', 'ID flusso', 'Addebito in banca', 'Causale del rientro'] },
+        ...stipendi.rinvii.map((x): StyledRow => ({ kind: 'data', cells: [
+          '', fmtDate(x.rientro.transaction_date), Math.round(x.rientro.amount * 100) / 100, fmtDate(x.flusso.transaction_date), bankNameOf(x.flusso.bank_account_id),
+          x.info.id_flusso ?? '', addebitoBanca(x.flusso, x.info), x.rientro.description ?? '',
+        ] })),
+        { kind: 'text', cells: ['Il netto era già pagato con la disposizione del mese: la banca lo ha riportato indietro (entrata dello stesso importo) e la nuova disposizione lo ha pagato di nuovo. Le due righe si annullano, la busta resta una.'] },
+      )
+    }
     addStyledSheet(wb, { name: 'Dipendenti ed emolumenti', rows: dipRows, widths: STIPENDI_COLUMN_WIDTHS, moneyHeaders: ['Netto', 'Importo flusso', 'Commissioni flusso', 'Addebito in banca'], tabColor: '7030A0' })
     // Un foglio per carta, come per i conti: intestazione, righe, totale letto e dichiarato, addebito in banca, differenza
     carte.forEach((c, ci) => {
@@ -1432,7 +1553,19 @@ export default function PrimaNota() {
       addStyledSheet(wb, { name, rows: drows, widths: [30, 16, 50, 12, 11, 7, 30, 18, 30, 12, 34], moneyHeaders: ['Importo', 'Commissioni'], tabColor: 'ED7D31' })
     })
     // Foglio Guida in testa: cosa c'è in ogni foglio e come si cerca
-    addStyledSheet(wb, { name: 'Guida', rows: buildGuidaRows({ periodo: periodoLabel, dataUsata, conti: nomiConti, carte: nomiCarte, carteDebito: nomiCarteDebito, flussiSenzaBuste: stipendi.flussi_non_abbinati.length })
+    const guida = buildGuidaRows({ periodo: periodoLabel, dataUsata, conti: nomiConti, carte: nomiCarte, carteDebito: nomiCarteDebito, flussiSenzaBuste: stipendi.flussi_non_abbinati.length })
+    const aperte = controlliStudio.filter(c => c.stato === 'da_fare')
+    if (forzato && aperte.length > 0) {
+      // Subito sotto titolo e periodo: chi apre il file vede per prima cosa che è da completare.
+      const dove = Math.min(guida.length, Math.max(1, guida.findIndex(r => r.kind === 'blank')))
+      guida.splice(dove, 0,
+        { kind: 'blank', cells: [] },
+        { kind: 'section', cells: ['Da completare: il file è stato mandato prima che fosse pronto'] },
+        ...aperte.map(c => ({ kind: 'warn' as const, cells: [c.titolo, c.dettaglio] })),
+        { kind: 'text', cells: ['Queste voci si sistemano nel gestionale; seguirà un file aggiornato.'] },
+      )
+    }
+    addStyledSheet(wb, { name: 'Guida', rows: guida
       // Le righe con i nomi veri di conti e carte non si adattano: un nome con «outlet» resta com'è.
       .map(r => (['Fogli per conto', 'Fogli per carta', 'Fogli per carta di debito'].includes(String(r.cells[0]))
         ? r
@@ -1442,10 +1575,12 @@ export default function PrimaNota() {
     // (ExcelJS ci mette dentro l'ora), e in archivio resterebbe una copia che
     // non è quella spedita. Prima si scarica, poi si archivia: se l'archivio
     // non risponde il file è comunque in mano a chi lo stava aspettando.
-    const nomeExport = nomeFile('Prima nota', 'xlsx')
+    const incompleto = forzato && aperte.length > 0
+    const nomeExport = nomeFile(incompleto ? 'Prima nota INCOMPLETO' : 'Prima nota', 'xlsx')
     const blob = await workbookBlob(wb)
     scaricaBlob(blob, nomeExport)
-    await archiviaExport(blob, nomeExport)
+    await archiviaExport(blob, nomeExport,
+      incompleto ? `${NOTA_INCOMPLETO} Mancava: ${aperte.map(c => c.titolo).join('; ')}.` : null)
   }
 
   // ── Il file che va allo studio: archivio e invii ──────────────────────────
@@ -1477,7 +1612,7 @@ export default function PrimaNota() {
   // Il file è già stato scaricato quando questa parte gira: qualunque cosa vada
   // storta qui si dice e si lascia stare, mai un'eccezione che risale a chi ha
   // premuto Excel e si è già visto arrivare il file.
-  const archiviaExport = async (blob: Blob, nome: string) => {
+  const archiviaExport = async (blob: Blob, nome: string, note: string | null = null) => {
     const avvisa = (perche: string) => toast({
       type: 'warning',
       message: `Il file è stato scaricato, ma non è finito in archivio (${perche}). Riprova l'export più tardi.`,
@@ -1487,7 +1622,7 @@ export default function PrimaNota() {
       const { data: sess } = await supabase.auth.getUser()
       const esito = await archiviaExportPrimaNota({
         blob, nomeFile: nome, companyId: company.id, userId: sess?.user?.id ?? null,
-        year, month: month || null,
+        year, month: month || null, note,
       })
       if (esito.errore) { avvisa(esito.errore); return }
       toast({ type: 'success', message: 'File scaricato e archiviato: lo ritrovi qui sotto, in «File mandati fuori».' })
@@ -1560,6 +1695,94 @@ export default function PrimaNota() {
     )
   }
 
+  // ── Strumenti per sistemare dalla Prima Nota (Patrizio, 11/12/2026) ───────
+  // Sabrina vedeva «da chiarire» e «da attribuire» senza poter fare niente da
+  // qui. Le scelte si scrivono nella nota del movimento (primaNotaExport.ts:
+  // notaConNegozio, notaConSpiegazione): niente schema nuovo, e una nota già
+  // scritta non si perde. Scrivono solo i profili che possono modificare i
+  // movimenti (RLS di bank_transactions: super_advisor e contabile).
+  const { profile } = useAuth()
+  const navigate = useNavigate()
+  const puoSistemare = profile?.role === 'super_advisor' || profile?.role === 'contabile'
+  const firma = (): string => {
+    const chi = [profile?.first_name, profile?.last_name].filter(Boolean).join(' ') || profile?.email || 'gestionale'
+    return `scelto da ${chi} il ${fmtDate(todayYMD())}`
+  }
+  // La nota si rilegge dal database prima di scrivere: se nel frattempo qualcuno
+  // (o la riconciliazione) ci ha aggiunto un pezzo, il pezzo resta. E la
+  // scrittura vale solo se la nota è ancora quella appena letta.
+  const salvaNota = async (m: Movement, cambia: (nota: string | null) => string | null): Promise<boolean> => {
+    if (!companyId) return false
+    const { data: fresca, error: eLet } = await supabase.from('bank_transactions')
+      .select('note').eq('id', m.id).eq('company_id', companyId).maybeSingle()
+    if (eLet || !fresca) { toast({ type: 'error', message: `Non salvato: ${eLet?.message ?? 'movimento non trovato.'}` }); return false }
+    const prima = (fresca as { note: string | null }).note ?? null
+    const nota = cambia(prima)
+    let q = supabase.from('bank_transactions').update({ note: nota } as never).eq('id', m.id).eq('company_id', companyId)
+    q = prima == null ? q.is('note', null) : q.eq('note', prima)
+    const { data, error: e } = await q.select('id')
+    if (e || !data || data.length === 0) {
+      toast({ type: 'error', message: `Non salvato: ${e?.message ?? 'il tuo profilo non può modificare i movimenti, oppure la nota è cambiata proprio ora: riprova.'}` })
+      return false
+    }
+    setRawMovements(cur => cur.map(x => (x.id === m.id ? { ...x, note: nota } : x)))
+    return true
+  }
+  const [spiegaPer, setSpiegaPer] = useState<Movement | null>(null)
+  const [testoSpiega, setTestoSpiega] = useState('')
+  const apriSpiega = (m: Movement) => { setTestoSpiega(spiegazioneStudio(m.note) ?? ''); setSpiegaPer(m) }
+  const salvaSpiega = async () => {
+    if (!spiegaPer) return
+    if (await salvaNota(spiegaPer, n => notaConSpiegazione(n, testoSpiega))) {
+      toast({ type: 'success', message: testoSpiega.trim() ? 'Spiegazione salvata: va nel file per lo studio, nella causale.' : 'Spiegazione tolta.' })
+      setSpiegaPer(null)
+    }
+  }
+  const scegliNegozio = async (m: Movement, outletId: string) => {
+    const code = outletId ? incassiLk.outlets.get(outletId)?.code ?? null : null
+    if (outletId && !code) { toast({ type: 'error', message: 'Questo negozio non ha un codice: si sceglie solo un negozio con il codice.' }); return }
+    if (await salvaNota(m, n => notaConNegozio(n, code, firma()))) {
+      toast({ type: 'success', message: code ? `Incasso assegnato a ${outletLabel(outletId, incassiLk)}.` : 'Scelta del negozio tolta.' })
+    }
+  }
+  const negoziConCodice = useMemo(
+    () => [...incassiLk.outlets.entries()].filter(([, o]) => o.code).sort((a, b) => (a[1].name ?? '').localeCompare(b[1].name ?? '', 'it')),
+    [incassiLk],
+  )
+  const strumentiChiarire = (m: Movement) => {
+    if (classifyMovement(m) !== 'da_chiarire') return null
+    const sp = spiegazioneStudio(m.note)
+    return (
+      <div className="mt-1 flex flex-wrap justify-center gap-1">
+        {m.amount < 0 && (
+          <button type="button" onClick={() => navigate(`/banche?tab=riconciliazione&movimento=${m.id}`)}
+            title="Apre la Riconciliazione su questo movimento, per agganciarlo alla fattura che paga"
+            className="text-[11px] px-1.5 py-0.5 rounded border border-blue-200 text-blue-700 hover:bg-blue-50">Aggancia</button>
+        )}
+        <button type="button" onClick={() => apriSpiega(m)} disabled={!puoSistemare}
+          title={sp ? `Per lo studio: ${sp}` : 'Scrivi cos\'è questo movimento: va nel file per lo studio'}
+          className={`text-[11px] px-1.5 py-0.5 rounded border disabled:opacity-50 ${sp ? 'border-emerald-200 text-emerald-700 bg-emerald-50' : 'border-orange-200 text-orange-800 hover:bg-orange-50'}`}>
+          {sp ? 'Spiegato' : 'Spiega'}
+        </button>
+      </div>
+    )
+  }
+
+  // Menu del negozio sugli incassi che il gestionale non sa attribuire, e su
+  // quelli già scelti a mano (per correggerli). Gli altri non si toccano: il
+  // negozio lo dicono la chiusura di cassa, il terminale o la parola chiave.
+  const sceltaNegozio = (m: Movement, a: { outlet_id: string | null; attribuzione: string }) => {
+    if (!puoSistemare || (a.outlet_id && a.attribuzione !== 'nota')) return null
+    return (
+      <select value={a.attribuzione === 'nota' ? a.outlet_id ?? '' : ''} onChange={e => void scegliNegozio(m, e.target.value)}
+        aria-label="Scegli il negozio di questo incasso"
+        className="mt-1 block text-xs border border-orange-200 rounded px-1 py-0.5 bg-white text-slate-700 max-w-[200px]">
+        <option value="">{a.outlet_id ? 'Togli la scelta' : 'Scegli il negozio…'}</option>
+        {negoziConCodice.map(([id, o]) => <option key={id} value={id}>{formatOutletName(o.name)}</option>)}
+      </select>
+    )
+  }
+
   const KindBadge = ({ m }: { m: Movement }) => {
     const k = classifyMovement(m)
     return <span className={`inline-block px-2 py-0.5 rounded text-xs font-medium whitespace-nowrap ${KIND_BADGE[k]}`}>{tipoMovimentoOf(m)}</span>
@@ -1629,13 +1852,63 @@ export default function PrimaNota() {
             <Download size={14} /> CSV
           </button>
         </Tooltip>
-        <Tooltip content={loading || loadingPag ? 'Attendi: i movimenti del periodo si stanno ancora caricando' : error ? `Non si scarica: ${error}. Ricarica con il pulsante qui accanto.` : 'Scarica tutto il periodo in un file Excel'}>
-          <button onClick={exportXlsx} disabled={loading || loadingPag || !!error || (rows.length === 0 && pagRows.length === 0)}
+        <Tooltip content={loading || loadingPag ? 'Attendi: i movimenti del periodo si stanno ancora caricando' : error ? `Non si scarica: ${error}. Ricarica con il pulsante qui accanto.` : !studioPronto ? 'Il file per lo studio non è ancora pronto: ti chiedo conferma prima di scaricarlo' : 'Scarica tutto il periodo in un file Excel'}>
+          <button onClick={() => { if (studioPronto) void exportXlsx(); else setConfermaForza(true) }} disabled={loading || loadingPag || !!error || (rows.length === 0 && pagRows.length === 0)}
             className="inline-flex items-center gap-2 px-3 py-2 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white rounded-lg text-sm font-medium">
             <FileSpreadsheet size={14} /> Excel
           </button>
         </Tooltip>
       </div>
+
+      {/* Pronto per lo studio? Le voci che mancano prima di mandare il file
+          (Patrizio, 09/12/2026). Chiuso mostra solo l'esito; aperto, una riga
+          per voce con cosa fare e il collegamento alla scheda giusta. */}
+      {!loading && !error && (loadingPag || loadingCarte) && (
+        <div className="rounded-xl border border-slate-200 bg-slate-50 mb-4 px-3 py-2 text-sm text-slate-600 flex items-center gap-2">
+          <Loader2 size={14} className="animate-spin" /> Pronto per lo studio? Controllo in corso: si stanno caricando pagamenti e carte.
+        </div>
+      )}
+      {!loading && !error && !loadingPag && !loadingCarte && (
+        <div className={`rounded-xl border mb-4 overflow-hidden ${esitoStudio.pronto ? 'border-emerald-200 bg-emerald-50' : 'border-orange-200 bg-orange-50'}`}>
+          <button onClick={() => setStudioAperto(v => !v)} aria-expanded={studioAperto}
+            className="w-full px-3 py-2 flex items-center gap-2 text-left text-sm">
+            {esitoStudio.pronto ? <CheckCircle2 size={16} className="text-emerald-600 shrink-0" /> : <AlertTriangle size={16} className="text-orange-600 shrink-0" />}
+            <span className="font-semibold text-slate-800">Pronto per lo studio?</span>
+            <span className={esitoStudio.pronto ? 'text-emerald-800' : 'text-orange-900'}>
+              {esitoStudio.pronto
+                ? `Sì, si può mandare${esitoStudio.avvisi > 0 ? ` (${esitoStudio.avvisi} ${esitoStudio.avvisi === 1 ? 'cosa' : 'cose'} da sapere)` : ''}`
+                : `Non ancora: ${esitoStudio.daFare} ${esitoStudio.daFare === 1 ? 'cosa' : 'cose'} da sistemare${esitoStudio.avvisi > 0 ? `, ${esitoStudio.avvisi} da sapere` : ''}`}
+            </span>
+            <ChevronDown size={14} className={`ml-auto text-slate-500 transition-transform ${studioAperto ? 'rotate-180' : ''}`} />
+          </button>
+          {!esitoStudio.pronto && (
+            <div className="px-3 pb-2 -mt-1 flex justify-end">
+              <button onClick={() => setConfermaForza(true)} disabled={rows.length === 0}
+                className="text-xs px-2 py-1 rounded border border-orange-300 text-orange-900 bg-white hover:bg-orange-100 disabled:opacity-50">
+                Forza e scarica il file
+              </button>
+            </div>
+          )}
+          {studioAperto && (
+            <ul className="bg-white border-t border-slate-100 divide-y divide-slate-100">
+              {controlliStudio.map(c => (
+                <li key={c.chiave} className="px-3 py-2 flex items-start gap-2 text-sm">
+                  <span className={`mt-0.5 shrink-0 text-[11px] font-medium px-1.5 py-0.5 rounded ${c.stato === 'ok' ? 'bg-emerald-100 text-emerald-700' : c.stato === 'da_fare' ? 'bg-orange-100 text-orange-800' : 'bg-slate-100 text-slate-600'}`}>
+                    {c.stato === 'ok' ? 'a posto' : c.stato === 'da_fare' ? 'da sistemare' : 'da sapere'}
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <div><span className="font-medium text-slate-800">{c.titolo}</span> <span className="text-slate-600">{c.dettaglio}</span></div>
+                    {c.cosaFare && <div className="text-xs text-slate-500 mt-0.5">{c.cosaFare}</div>}
+                  </div>
+                  {c.vai && c.stato !== 'ok' && (
+                    <button onClick={() => vaiAlControllo(c.vai!)} className="shrink-0 text-xs text-blue-600 hover:underline">guarda</button>
+                  )}
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
 
       {/* File mandati fuori. Nasce il 16/11/2026: dei diciannove file del pacco
           di ottobre l'unico non archiviato era proprio il nostro Excel, e a
@@ -1665,6 +1938,12 @@ export default function PrimaNota() {
                 <li key={doc.id} className="py-2 flex flex-wrap items-center gap-x-3 gap-y-1">
                   <span className="text-sm text-slate-800 font-medium">{doc.file_name}</span>
                   <span className="text-xs text-slate-500">generato il {fmtDate(doc.uploaded_at)}</span>
+                  {eIncompleto(doc) && (
+                    <span title={doc.note ?? 'Scaricato con «Forza e scarica il file» prima che fosse pronto'}
+                      className="text-xs px-2 py-0.5 rounded-full bg-orange-50 text-orange-800 border border-orange-200">
+                      incompleto
+                    </span>
+                  )}
                   {st.inviato ? (
                     <span className="text-xs px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">
                       mandato il {fmtDate(st.ultimo!.inviato_il)} a {st.ultimo!.destinatario}
@@ -1706,6 +1985,53 @@ export default function PrimaNota() {
           </ul>
         )}
       </div>
+
+      {spiegaPer && (
+        <Modal open onClose={() => setSpiegaPer(null)} title="Spiega questo movimento allo studio">
+          <div className="space-y-3 text-sm">
+            <p className="text-slate-600">
+              {fmtDate(spiegaPer.transaction_date)} · {spiegaPer.amount > 0 ? '+' : '−'} € {fmt(Math.abs(spiegaPer.amount))} · {contropartitaOf(spiegaPer) || causaleOf(spiegaPer) || 'movimento'}
+            </p>
+            <label className="block">
+              <span className="text-slate-700">Cos'è questo movimento? La frase va nel file per lo studio, nella causale.</span>
+              <textarea value={testoSpiega} onChange={e => setTestoSpiega(e.target.value)} rows={3} maxLength={300} autoFocus
+                placeholder="Per esempio: effetti ritirati Humatics, li ripaghiamo a gennaio"
+                className="mt-1 w-full border border-slate-200 rounded-lg px-3 py-2 text-sm" />
+            </label>
+            <p className="text-xs text-slate-500">Un movimento spiegato non blocca più il file. Se è il pagamento di una fattura, meglio «Aggancia»: lo studio vede la fattura.</p>
+            <div className="flex justify-end gap-2">
+              <button onClick={() => setSpiegaPer(null)} className="px-3 py-2 text-sm rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-50">Annulla</button>
+              <button onClick={() => void salvaSpiega()} className="px-3 py-2 text-sm rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-medium">
+                {testoSpiega.trim() ? 'Salva' : 'Togli la spiegazione'}
+              </button>
+            </div>
+          </div>
+        </Modal>
+      )}
+
+      {confermaForza && (
+        <Modal open onClose={() => setConfermaForza(false)} title="Il file per lo studio non è ancora pronto">
+          <div className="space-y-3 text-sm">
+            <p className="text-slate-600">Mancano ancora queste cose:</p>
+            <ul className="space-y-1">
+              {controlliStudio.filter(c => c.stato === 'da_fare').map(c => (
+                <li key={c.chiave}><span className="font-medium text-slate-800">{c.titolo}</span> <span className="text-slate-600">{c.dettaglio}</span></li>
+              ))}
+            </ul>
+            <p className="text-slate-600">Se lo scarichi lo stesso, l'elenco va in testa al foglio Guida, così lo studio sa che arriverà un file aggiornato.</p>
+            <div className="flex justify-end gap-2 pt-1">
+              <button onClick={() => { setConfermaForza(false); setStudioAperto(true) }}
+                className="px-3 py-2 text-sm rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-50">
+                Sistemo prima
+              </button>
+              <button onClick={() => { setConfermaForza(false); void exportXlsx(true) }}
+                className="px-3 py-2 text-sm rounded-lg bg-orange-600 hover:bg-orange-700 text-white font-medium">
+                Forza e scarica il file
+              </button>
+            </div>
+          </div>
+        </Modal>
+      )}
 
       {registraPer && (
         <Modal open onClose={() => setRegistraPer(null)} title="Segna il file come mandato">
@@ -1849,7 +2175,7 @@ export default function PrimaNota() {
       {/* Quadratura con l'estratto conto: saldo iniziale banca + movimenti nostri = saldo finale banca.
           I saldi vengono dallo scarico A-Cube, non dai movimenti: se quadra, l'export è completo. */}
       {!loading && movements.length > 0 && (
-        <div className="bg-white rounded-xl border border-slate-200 mb-4 overflow-hidden">
+        <div id="pn-quadratura" className="bg-white rounded-xl border border-slate-200 mb-4 overflow-hidden scroll-mt-4">
           <div className="px-3 py-2 border-b border-slate-100 flex items-center gap-2 text-sm font-semibold text-slate-800">
             <Scale size={14} /> Quadratura con l'estratto conto
             {quadratura.every(q => q.stato === 'quadra') && <span className="ml-auto text-xs font-medium px-2 py-0.5 rounded bg-emerald-100 text-emerald-700">tutti i conti quadrano</span>}
@@ -1919,7 +2245,8 @@ export default function PrimaNota() {
               <span>Versamenti dichiarati <strong className="tabular-nums">{fmt(quadContante.cassa.versamenti_dichiarati)}</strong> ({quadContante.cassa.n_versamenti_dichiarati}), ritrovati in banca <strong className="tabular-nums">{fmt(quadContante.cassa.versamenti_trovati_in_banca)}</strong> ({quadContante.cassa.n_versamenti_trovati})</span>
               <span>Fondo + da versare: inizio <strong className="tabular-nums">{quadContante.cassa.fondo_iniziale != null ? fmt(quadContante.cassa.fondo_iniziale) : 'n.d.'}</strong>, fine contato <strong className="tabular-nums">{quadContante.cassa.fondo_finale != null ? fmt(quadContante.cassa.fondo_finale) : 'n.d.'}</strong>, fine calcolato <strong className="tabular-nums">{quadContante.cassa.fondo_finale_calcolato != null ? fmt(quadContante.cassa.fondo_finale_calcolato) : 'n.d.'}</strong>
                 {quadContante.cassa.differenza != null && <> · differenza <strong className={`tabular-nums ${Math.abs(quadContante.cassa.differenza) < 0.005 ? 'text-emerald-700' : 'text-red-700'}`}>{fmt(quadContante.cassa.differenza)}</strong></>}
-                {quadContante.cassa.fondo_iniziale == null && <span className="text-slate-400"> (il primo giorno di almeno {labels.art.un} parte senza fondo noto: la quadratura cassa comincia dal periodo successivo)</span>}
+                {quadContante.cassa.fondo_iniziale == null && <span className="text-slate-400"> (il primo giorno di almeno {labels.art.un} parte senza fondo noto, né nella chiusura né in una chiusura dei 7 giorni prima: la quadratura cassa comincia dal periodo successivo)</span>}
+                {quadContante.cassa.fondo_iniziale != null && quadContante.cassa.fondo_da_chiusura_prima > 0 && <span className="text-slate-400"> (fondo d'inizio di {quadContante.cassa.fondo_da_chiusura_prima} su {quadContante.cassa.outlets} preso dall'ultima chiusura prima del periodo, al massimo 7 giorni prima)</span>}
               </span>
             </>) : (
               <span className="text-slate-400">Nessuna chiusura di cassa nel periodo: il contante si legge solo dal lato banca (le chiusure partono dal 01/09/2026).</span>
@@ -2173,6 +2500,7 @@ export default function PrimaNota() {
               <div className={`text-sm font-medium mt-0.5 ${a.outlet_id ? 'text-slate-800' : 'text-orange-800'}`}>
                 {r.Outlet || 'Da attribuire'}{r.Canale && <span className="text-slate-500 font-normal"> · {r.Canale}</span>}
               </div>
+              {sceltaNegozio(m, a)}
               <div className="text-xs text-slate-600 mt-0.5 break-words">{r.Causale}</div>
               <div className="flex items-center gap-2 mt-1.5 flex-wrap text-xs">
                 <span className={`inline-block px-1.5 py-0.5 rounded ${ATTRIBUZIONE_BADGE[a.attribuzione]}`}>{ATTRIBUZIONE_LABELS[a.attribuzione]}</span>
@@ -2219,6 +2547,7 @@ export default function PrimaNota() {
                     </td>
                     <td className={`px-3 py-2 ${a.outlet_id ? 'text-slate-800' : 'text-orange-800'}`}>
                       {r.Outlet || 'Da attribuire'}{r.Canale && <span className="block text-xs text-slate-400">{r.Canale}{r.Terminale ? ` · ${r.Terminale}` : ''}</span>}
+                      {sceltaNegozio(m, a)}
                     </td>
                     <td className="px-3 py-2 text-center"><span className={`inline-block px-2 py-0.5 rounded text-xs font-medium whitespace-nowrap ${INCASSO_BADGE[a.kind]}`}>{r.Tipo}</span></td>
                     <td className="px-3 py-2 text-right font-semibold tabular-nums whitespace-nowrap text-emerald-700">+ € {fmt(r.Importo)}</td>
@@ -2442,6 +2771,20 @@ export default function PrimaNota() {
         </div>
       )}
 
+      {stipendi.rinvii.length > 0 && (
+        <div className="bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 mb-4 text-sm text-slate-700">
+          <div className="font-medium mb-1">Netti restituiti e rinviati</div>
+          <ul className="text-xs space-y-0.5">
+            {stipendi.rinvii.map(x => (
+              <li key={x.flusso.id}>
+                rientrati <strong className="tabular-nums">{fmt(x.rientro.amount)}</strong> il {fmtDate(x.rientro.transaction_date)} · rinviati il {fmtDate(x.flusso.transaction_date)} con il flusso {x.info.id_flusso ?? '—'} · {bankNameOf(x.flusso.bank_account_id)}
+              </li>
+            ))}
+          </ul>
+          <div className="text-xs mt-1">La busta era già pagata: l'entrata e il rinvio si annullano, non c'è niente da chiarire.</div>
+        </div>
+      )}
+
       {/* Dipendenti, mobile: una card per busta paga */}
       <div className="md:hidden space-y-2">
         {loading ? (
@@ -2553,6 +2896,7 @@ export default function PrimaNota() {
               </div>
               <KindBadge m={m} />
             </div>
+            {strumentiChiarire(m)}
             <div className={`text-lg font-bold mt-1 ${m.amount > 0 ? 'text-emerald-700' : 'text-red-700'}`}>
               € {fmt(Math.abs(m.amount))}
               {!kindFilter && saldoById.get(m.id) != null && <span className="ml-2 text-xs font-normal text-slate-400">saldo {fmt(saldoById.get(m.id) as number)}</span>}
@@ -2655,7 +2999,7 @@ export default function PrimaNota() {
                       </div>
                     </Tooltip>
                   </td>
-                  <td className="px-3 py-2 text-center"><KindBadge m={m} /></td>
+                  <td className="px-3 py-2 text-center"><KindBadge m={m} />{strumentiChiarire(m)}</td>
                   <td className={`px-3 py-2 text-right font-semibold whitespace-nowrap ${m.amount > 0 ? 'text-emerald-700' : 'text-red-700'}`}>
                     {m.amount > 0 ? '+' : '−'} € {fmt(Math.abs(m.amount))}
                   </td>
@@ -2682,6 +3026,7 @@ export default function PrimaNota() {
                     <Tooltip content={causaleOf(m)}>
                       <div className="truncate cursor-help">{causaleOf(m) || '—'}</div>
                     </Tooltip>
+                    {spiegazioneStudio(m.note) && <div className="text-emerald-700 truncate" title={spiegazioneStudio(m.note) ?? ''}>Per lo studio: {spiegazioneStudio(m.note)}</div>}
                   </td>
                   <td className="px-3 py-2 text-slate-500 text-xs max-w-[160px]">
                     <Tooltip content={m.category ?? ''}>

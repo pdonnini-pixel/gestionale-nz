@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import type { PdfItem } from './pdfText';
 import {
   parseRatei, parseRateoNum, oreSettimanaliDaRateo, oreGiornataDaRateo,
-  abbinaDipendente, normNome, isTabulatoRatei, type DipendenteRif,
+  abbinaDipendente, segnaContrattiChiusi, normNome, isTabulatoRatei, type DipendenteRif,
   eAChiamata,
 } from './rateiParse';
 
@@ -217,8 +217,9 @@ describe('abbinaDipendente', () => {
     expect(m.daConfermare).toBe(true);
   });
 
-  it('omonimia: sceglie per data di assunzione e chiede conferma', () => {
-    const m = abbinaDipendente({ nominativo: 'VERDI LUCA', matricola: '0000030', dataAssunzione: '2025-02-01' }, dipendenti);
+  it('omonimia con matricola diversa: sceglie per data di assunzione e chiede conferma', () => {
+    // Con la matricola uguale l'abbinamento è sicuro (vedi «contratti chiusi e riaperti»).
+    const m = abbinaDipendente({ nominativo: 'VERDI LUCA', matricola: '0000999', dataAssunzione: '2025-02-01' }, dipendenti);
     expect(m.employeeId).toBe('c');
     expect(m.daConfermare).toBe(true);
   });
@@ -276,5 +277,53 @@ describe('contratto a chiamata', () => {
     // 168,00 è il rateo di Focardi sul tabulato di agosto: il conto
     // formale torna, ma il numero non descrive nessun orario vero.
     expect(oreSettimanaliDaRateo(168)).toBe(38.84);
+  });
+});
+
+describe('contratti chiusi e riaperti (novembre 2026)', () => {
+  const anag: DipendenteRif[] = [
+    { id: 'caf', matricola: '0000122', nome: 'FRANCESCA', cognome: 'CAFFERATA', dataAssunzione: '2026-11-03', isActive: true },
+    { id: 'foc-old', matricola: '0000090', nome: "NICCOLO'", cognome: 'FOCARDI', dataAssunzione: '2026-06-15', isActive: false },
+    { id: 'foc', matricola: '0000105', nome: "NICCOLO'", cognome: 'FOCARDI', dataAssunzione: '2026-10-01', isActive: true },
+  ];
+
+  it('omonimia in anagrafica: la scheda con la stessa matricola si aggancia senza chiedere', () => {
+    const m = abbinaDipendente({ nominativo: "FOCARDI NICCOLO'", matricola: '0000105', dataAssunzione: '2026-10-01' }, anag);
+    expect(m.employeeId).toBe('foc');
+    expect(m.daConfermare).toBe(false);
+  });
+
+  it('la riga del contratto chiuso non si aggancia e non chiede niente', () => {
+    const righe = [
+      { nominativo: 'CAFFERATA FRANCESCA', matricola: '0000115', dataAssunzione: '2026-10-28', dataCessazione: '2026-11-01' },
+      { nominativo: 'CAFFERATA FRANCESCA', matricola: '0000122', dataAssunzione: '2026-11-03', dataCessazione: null },
+    ].map((r) => ({ ...r, abbinamento: abbinaDipendente(r, anag) }));
+    expect(righe[0].abbinamento.employeeId).toBe('caf'); // per nome, prima del controllo
+    const [vecchia, nuova] = segnaContrattiChiusi(righe);
+    expect(vecchia.abbinamento.employeeId).toBeNull();
+    expect(vecchia.abbinamento.contrattoChiuso).toBe(true);
+    expect(vecchia.abbinamento.daConfermare).toBe(false);
+    expect(nuova.abbinamento.employeeId).toBe('caf');
+    expect(nuova.abbinamento.daConfermare).toBe(false);
+  });
+
+  it('se il contratto vecchio ha la sua scheda in anagrafica, la riga resta sua', () => {
+    const conVecchia: DipendenteRif[] = [...anag,
+      { id: 'caf-old', matricola: '0000115', nome: 'FRANCESCA', cognome: 'CAFFERATA', dataAssunzione: '2026-10-28', isActive: true }];
+    const righe = [
+      { nominativo: 'CAFFERATA FRANCESCA', matricola: '0000115', dataAssunzione: '2026-10-28', dataCessazione: '2026-11-01' },
+      { nominativo: 'CAFFERATA FRANCESCA', matricola: '0000122', dataAssunzione: '2026-11-03', dataCessazione: null },
+    ].map((r) => ({ ...r, abbinamento: abbinaDipendente(r, conVecchia) }));
+    const [vecchia, nuova] = segnaContrattiChiusi(righe);
+    expect(vecchia.abbinamento.employeeId).toBe('caf-old');
+    expect(vecchia.abbinamento.contrattoChiuso).toBeUndefined();
+    expect(nuova.abbinamento.employeeId).toBe('caf');
+  });
+
+  it('una cessazione vera senza contratto nuovo resta agganciata', () => {
+    const r = { nominativo: 'CAFFERATA FRANCESCA', matricola: '0000122', dataAssunzione: '2026-11-03', dataCessazione: '2026-11-30' };
+    const [p] = segnaContrattiChiusi([{ ...r, abbinamento: abbinaDipendente(r, anag) }]);
+    expect(p.abbinamento.employeeId).toBe('caf');
+    expect(p.abbinamento.contrattoChiuso).toBeUndefined();
   });
 });

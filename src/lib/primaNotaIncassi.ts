@@ -105,11 +105,23 @@ const iso = (y: string, m: string, d: string): string | null => {
   return `${yy}-${String(mm).padStart(2, '0')}-${String(dd).padStart(2, '0')}`
 }
 
+const giornoPrima = (d: string | null): string | null => {
+  if (!d) return null
+  const x = new Date(`${d}T12:00:00Z`)
+  x.setUTCDate(x.getUTCDate() - 1)
+  return x.toISOString().slice(0, 10)
+}
+
 /** Giorno di vendita a cui l'accredito si riferisce (copia di cash_bank_ref_date). */
 export function refDateOf(descr: string | null | undefined): string | null {
   const d = D(descr)
   let m = /DATA\s*RIF\.?\s*:?\s*(\d{2})\.(\d{2})\.(\d{2,4})/i.exec(d)
   if (m) return iso(m[3], m[2], m[1])
+  // Amex sul conto BCC («Incassi American Express 09.12.2026 VICOLO
+  // 502715900004 American Express»): la data e' quella dell'accredito, la
+  // vendita e' del giorno prima (migration 569).
+  m = /Incassi\s+American\s+Express\s+(\d{2})\.(\d{2})\.(\d{4})/i.exec(d)
+  if (m) return giornoPrima(iso(m[3], m[2], m[1]))
   m = /incassi\s+(\d{2})\.(\d{2})\.(\d{4})/i.exec(d)
   if (m) return iso(m[3], m[2], m[1])
   m = /(?:PagoBancomat|Numia\s+S\.?p\.?A\.?\s+\d+)\s+(\d{1,2})\.(\d{1,2})\.(\d{2,4})\s*-?\s*\d{7,}/i.exec(d)

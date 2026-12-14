@@ -209,3 +209,42 @@ export function carryOverChannel(
   const best = Object.entries(typed).filter(([, v]) => v >= excess).sort((a, b) => b[1] - a[1])[0]
   return best ? best[0] : null
 }
+
+// ─── Scontrino emesso il giorno dopo ─────────────────────────────────────
+// Nato da Roma Soratte, 9-10 dicembre 2026 (Patrizio, 11/12/2026). Il 09/12
+// alle 17:06 una cliente paga 16,90 € col POS ma il registratore non emette
+// lo scontrino: lo emette il 10/12. La sera del 09/12 il POS chiude 359,90 e
+// il registratore 343,00: la pagina conosceva solo il caso «POS non chiuso
+// ieri» e proponeva di togliere i 16,90 dal POS, che invece erano davvero
+// pagati quel giorno (MPS ha accreditato 357,21). Il 10/12 il registratore
+// supera i mezzi di pagamento degli stessi 16,90.
+// Il corrispettivo resta sempre quello del registratore (dato fiscale): il
+// POS resta quello pagato, e le due giornate hanno differenze opposte.
+
+/** Nota quando il POS supera il registratore perché uno scontrino si emette domani. */
+export function pendingReceiptNote(excess: number): string {
+  const euro = excess.toFixed(2).replace('.', ',')
+  return `Pagati col POS ${euro} € il cui scontrino non è stato emesso oggi: sarà nel corrispettivo del giorno dopo. Il POS resta quello pagato.`
+}
+
+/**
+ * Oggi il corrispettivo supera i mezzi di pagamento esattamente di quanto
+ * ieri il POS superava il corrispettivo? Allora è lo scontrino di ieri,
+ * emesso oggi: niente da correggere, basta la nota.
+ * `previousDifference` è `receipts_difference` della chiusura precedente
+ * (corrispettivo + fatture − mezzi di pagamento): negativa quando ieri il
+ * POS ha incassato più del registratore.
+ */
+export function receiptFromPreviousDay(i: { isClosedDay: boolean; receiptsDifference: number; previousDifference: number | null }): number | null {
+  if (i.isClosedDay || i.previousDifference == null) return null
+  const deficit = r2(-i.previousDifference)
+  if (deficit < 0.01) return null
+  return Math.abs(r2(i.receiptsDifference) - deficit) < 0.01 ? deficit : null
+}
+
+/** Nota del giorno dopo: il corrispettivo comprende uno scontrino pagato il giorno prima. */
+export function previousDayReceiptNote(amount: number, previousDate: string | null): string {
+  const euro = amount.toFixed(2).replace('.', ',')
+  const day = previousDate ? ` il ${previousDate.split('-').reverse().join('/')}` : ' il giorno prima'
+  return `Il corrispettivo comprende ${euro} € di uno scontrino pagato col POS${day} ed emesso oggi: l'incasso è nella chiusura di quel giorno.`
+}

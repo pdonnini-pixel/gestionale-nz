@@ -192,3 +192,13 @@ describe('affitti di competenza nella stima', () => {
     expect(senza.voci.find(v => v.nome === 'Affitti')!.totale).toBe(1400) // con la media delle fatture: due mesi in più
   })
 })
+
+describe('risultato dell\'anno da Budget & Controllo', () => {
+  it('senza ricavi proiettati la proiezione non vale e il risultato resta la stima', async () => {
+    const { risultatoAnno } = await import('./relazioneSoci')
+    const base = { proiezione: null, stima: { ricavi: 100, risultato: -10 } } as unknown as Parameters<typeof risultatoAnno>[0]
+    expect(risultatoAnno(base)).toEqual({ ricavi: 100, risultato: -10, fonte: 'stima' })
+    const conBudget = { ...base, proiezione: { ricavi: 200, risultato: -20 } } as unknown as Parameters<typeof risultatoAnno>[0]
+    expect(risultatoAnno(conBudget)).toEqual({ ricavi: 200, risultato: -20, fonte: 'budget' })
+  })
+})

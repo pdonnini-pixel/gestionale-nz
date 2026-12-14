@@ -3011,12 +3011,14 @@ function RiepilogoGiornaliero({ companyId, accounts }: { companyId: string; acco
   )
 }
 
-function TabRiconciliazione({ transactions, payables, accounts, companyId, onRefresh }: {
+function TabRiconciliazione({ transactions, payables, accounts, companyId, onRefresh, movimentoIniziale }: {
   transactions: TxT[]
   payables: PayT[]
   accounts: AccountT[]
   companyId: string
   onRefresh: () => void
+  /** Dalla Prima Nota, «Aggancia»: il movimento da aprire subito (11/12/2026). */
+  movimentoIniziale?: string | null
 }) {
   // conferme dentro il gestionale, non del browser (Patrizio, 26/11/2026)
   const { conferma } = useConferma()
@@ -3024,6 +3026,14 @@ function TabRiconciliazione({ transactions, payables, accounts, companyId, onRef
   const [filterAccount, setFilterAccount] = useState('all')
   const [search, setSearch] = useState('')
   const [selectedMovement, setSelectedMovement] = useState<TxT | null>(null)
+  const apertoIniziale = useRef(false)
+  useEffect(() => {
+    if (apertoIniziale.current || !movimentoIniziale) return
+    const m = transactions.find(t => String(t.id) === movimentoIniziale)
+    if (!m) return
+    apertoIniziale.current = true
+    setSelectedMovement(m)
+  }, [movimentoIniziale, transactions])
   const [manualPayableId, setManualPayableId] = useState('')
   // Nuovo: campo di ricerca per il combobox abbinamento manuale
   const [manualSearch, setManualSearch] = useState('')
@@ -4570,7 +4580,7 @@ export default function TesoreriaManuale() {
         />
       )}
       {activeTab === 'riconciliazione' && (
-        <TabRiconciliazione transactions={transactions} payables={payables} accounts={accounts} companyId={companyId} onRefresh={refresh} />
+        <TabRiconciliazione transactions={transactions} payables={payables} accounts={accounts} companyId={companyId} onRefresh={refresh} movimentoIniziale={searchParams.get('movimento')} />
       )}
       {activeTab === 'prima_nota' && (
         <PrimaNota />

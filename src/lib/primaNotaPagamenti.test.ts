@@ -118,6 +118,12 @@ describe('includePagamento, ordine e riepilogo', () => {
     expect(includePagamento(pg({ bank_transaction_id: null, payment_bank_account_id: 'acc-mps' }), lk, 'acc-mps')).toBe(true)
     expect(includePagamento(pg({ bank_transaction_id: null, payment_bank_account_id: null, payment_method: 'contanti' }), lk, 'acc-mps')).toBe(false)
   })
+  it('conto escluso dalla Prima Nota: i suoi pagamenti non entrano, gli altri sì', () => {
+    const esclusi = new Set(['acc-bcc'])
+    expect(includePagamento(base, lk, 'all', esclusi)).toBe(false)
+    expect(includePagamento(pg({ bank_transaction_id: null, payment_bank_account_id: 'acc-mps' }), lk, 'all', esclusi)).toBe(true)
+    expect(includePagamento(pg({ bank_transaction_id: null, payment_bank_account_id: null, payment_method: 'contanti' }), lk, 'all', esclusi)).toBe(true)
+  })
   it('ordina per data, fornitore, numero fattura (numerico)', () => {
     const rows = sortPagamenti([
       pg({ id: 'c', payment_date: '2026-08-31', supplier_name: 'MIAN SRL', invoice_number: '115' }),
