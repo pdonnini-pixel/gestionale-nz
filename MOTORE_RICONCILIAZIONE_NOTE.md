@@ -34,11 +34,33 @@ il 01/12, e il movimento conta come riconciliato con 1.442,15 scoperti. Non e' u
 pagamento al fornitore (paga la banca sulla distinta), e' il libro che attribuisce 1.231,88 al
 mese sbagliato e che al 31/12 non trovera' nessuna rata aperta per l'effetto vero.
 
-**Come si sistema** (in attesa del via libera di Patrizio, nessun dato toccato): sulla 26103688
-si azzera `bank_transaction_id`, si riportano stato, `amount_paid` e `payment_date` a scadenza
-aperta, e la riga di log va a `rejected`; le tre fatture della riga di distinta si agganciano al
-movimento come collegamento (sono gia' pagate, non cambia nessun importo). Cosi' il movimento
-risulta coperto per 2.673,63 piu' commissione.
+**Sistemato il 14/12/2026**, con il via libera di Patrizio, dalla
+`NZ_ONLY_20261214_572_humatics_aggancio_sbagliato` (backup delle quattro scadenze, della riga di
+log e del movimento prima di toccare niente, piu' quattro guardie che fermano tutto se lo stato
+di partenza non e' quello descritto). La 26103688 e' tornata scadenza aperta al 31/12 con
+residuo 1.231,88 e una nota datata in coda alle sue; la riga di log dell'aggancio a mano e'
+passata a `rejected` con il motivo; le tre fatture della riga di distinta sono agganciate al
+movimento come collegamento (`linked_only`), senza muovere un centesimo, perche' erano gia'
+pagate dal percorso RiBa. Verifica dopo: il movimento ha 3 scadenze per **2.673,63**, cioe'
+l'importo meno gli 0,40 di commissione, e la 26103688 e' `da_pagare`.
+
+**E qui e' uscito un difetto mio, piu' grave dell'aggancio.** Le tre tabelle `_bkp_` della 572
+sono nate con `SELECT` concesso ad **anon** e authenticated e **senza RLS**: con la chiave anon,
+che sta nel bundle del frontend, quelle righe (scadenze, log e un movimento bancario) si
+leggevano senza nemmeno un login. Causa: un `CREATE TABLE ... AS SELECT` in `public` eredita i
+permessi di default del progetto e non accende la RLS; le `_bkp_` piu' vecchie risultano chiuse
+perche' qualcuno le ha chiuse dopo, non perche' nascano chiuse. Chiuse subito dalla
+`NZ_ONLY_20261214_573_bkp_humatics_fuori_dall_api` (revoke ad anon e authenticated, RLS accesa,
+nessun rollback: tornare indietro vorrebbe dire riesporre dati di banca). **Regola per le
+prossime: ogni tabella `_bkp_` porta `REVOKE` e `ENABLE ROW LEVEL SECURITY` nella stessa
+migration che la crea**, e il controllo dopo non e' «esiste il backup» ma «chi lo puo' leggere»:
+
+```sql
+select c.relname, c.relrowsecurity,
+       has_table_privilege('anon', c.oid, 'select') as anon_select
+  from pg_class c join pg_namespace n on n.oid = c.relnamespace
+ where n.nspname = 'public' and c.relname like '\_bkp\_%' and c.relrowsecurity = false;
+```
 
 **La lezione.** Questa settimana il motore non ha sbagliato niente: l'unico aggancio storto
 arriva da un percorso **a mano** che non passa per il criterio documentale. Quando un effetto
