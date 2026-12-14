@@ -114,6 +114,13 @@ export default function CaricaCircolareVillage({ companyId, outletId, nomeNegozi
       const piano = await calcolaPiano(lettura, negozio, v.file.name);
       // conferma solo se cambia le date di qualcosa che c'è già (nato da una circolare di prima)
       if (senzaVillage) piano.riepilogo.unshift({ tipo: 'ok', testo: `Il documento non scrive il nome del village: l’ho caricato su ${nomeNegozio}, il negozio della pagina.` });
+      // Una circolare vera (numero «N/AAAA») ha sempre il village in intestazione: se non si legge,
+      // prima di metterla sul negozio della pagina si chiede (revisore sicurezza, 14/12/2026).
+      const circolareSenzaVillage = senzaVillage && /^\d+\s*\/\s*\d{4}$/.test(lettura.numero.trim());
+      if (circolareSenzaVillage) {
+        cambia(v.id, { stato: 'conferma', lettura, negozio, messaggio: `Circolare ${lettura.numero}: non leggo il nome del village. La carico su ${nomeNegozio}?`, righe: piano.riepilogo });
+        return;
+      }
       const cambiaQualcosa = piano.carico.promozioni.some((p) => p.aggiorna.length > 0) || piano.carico.allestimenti.some((a) => a.aggiorna_id);
       if (cambiaQualcosa) {
         cambia(v.id, { stato: 'conferma', lettura, negozio, messaggio: `Circolare ${lettura.numero} di ${lettura.village}: cambia le date di eventi caricati con una circolare di prima.`, righe: piano.riepilogo });
@@ -226,7 +233,7 @@ export default function CaricaCircolareVillage({ companyId, outletId, nomeNegozi
             <div role="status" className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900 space-y-1">
               <p className="font-semibold">Finito, ma resta qualcosa da guardare:</p>
               <ul className="text-xs list-disc pl-5">
-                {daFare.filter((v) => v.stato === 'conferma').map((v) => <li key={v.id}>{v.file.name}: da confermare (cambia date già caricate).</li>)}
+                {daFare.filter((v) => v.stato === 'conferma').map((v) => <li key={v.id}>{v.file.name}: da confermare. {v.messaggio}</li>)}
                 {daFare.filter((v) => v.stato === 'errore').map((v) => <li key={v.id}>{v.file.name}: non caricata. {v.messaggio}</li>)}
                 {avvisi.length > 0 && <li>{avvisi.length === 1 ? 'Una riga' : `${avvisi.length} righe`} con l’avviso ⚠ qui sopra: dicono perché e cosa fare.</li>}
               </ul>

@@ -161,7 +161,7 @@ Deno.serve(async (req: Request) => {
         headers: { "x-api-key": anthropicKey, "anthropic-version": "2023-06-01", "content-type": "application/json" },
         body: JSON.stringify({
           model,
-          max_tokens: 4096,
+          max_tokens: 8192,
           system: sistema,
           messages: [{
             role: "user",
@@ -197,7 +197,7 @@ Deno.serve(async (req: Request) => {
     try { parsed = JSON.parse(jsonStr); } catch { return jsonError(502, "Risposta non interpretabile.", "PARSE_ERROR"); }
 
     const lista = (v: unknown): Record<string, unknown>[] =>
-      (Array.isArray(v) ? v : []).filter((x) => x && typeof x === "object").slice(0, 40) as Record<string, unknown>[];
+      (Array.isArray(v) ? v : []).filter((x) => x && typeof x === "object").slice(0, 80) as Record<string, unknown>[];
     const out = {
       village: str(parsed.village, 120),
       numero: str(parsed.numero, 30),
