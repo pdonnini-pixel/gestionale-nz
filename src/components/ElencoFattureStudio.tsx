@@ -9,10 +9,11 @@
 import { useMemo, useState } from 'react'
 import { FileSpreadsheet, Loader2 } from 'lucide-react'
 import { supabase } from '../lib/supabase'
+import { fetchAllPaged } from '../lib/fetchAllPaged'
 import { useCompany } from '../hooks/useCompany'
 import { useToast } from './Toast'
 import {
-  scegliFattureDelMese, periodoDefault, righeElenco, righeEscluse, riepilogoNegozi,
+  scegliFattureDelMese, periodoDefault, meseDopo, righeElenco, righeEscluse, riepilogoNegozi,
   COLONNE_EURO, LARGHEZZE, type FatturaAcquisto, type PeriodoFile,
 } from '../lib/elencoFattureStudio'
 
@@ -54,18 +55,26 @@ export default function ElencoFattureStudio() {
     setLavoro(true)
     setEsito(null)
     try {
-      // Le arretrate possono essere vecchie: si leggono le fatture datate fino a un anno prima del mese.
+      // Solo quello che può entrare: fatture datate nel mese, oppure più vecchie
+      // (fino a un anno prima) arrivate dopo il file del mese prima; tutte
+      // arrivate entro il giorno del file. Lettura a pagine da 1.000 righe:
+      // PostgREST taglia oltre le 1.000 senza dare errore.
       const [y, m] = periodo.meseInizio.split('-').map(Number)
       const da = `${y - 1}-${String(m).padStart(2, '0')}-01`
-      const { data, error } = await supabase
-        .from('v_fatture_acquisto_negozio')
-        .select(COLONNE_VISTA)
-        .eq('company_id', company.id)
-        .gte('data_fattura', da)
-        .lte('arrivata_il', periodo.fileAttuale)
-        .range(0, 9999)
-      if (error) throw error
-      const { dentro, escluse } = scegliFattureDelMese((data ?? []) as FatturaAcquisto[], periodo)
+      const data = await fetchAllPaged<FatturaAcquisto>(
+        (from, to) => supabase
+          .from('v_fatture_acquisto_negozio')
+          .select(COLONNE_VISTA)
+          .eq('company_id', company.id)
+          .gte('data_fattura', da)
+          .lt('data_fattura', meseDopo(periodo.meseInizio))
+          .lte('arrivata_il', periodo.fileAttuale)
+          .or(`data_fattura.gte.${periodo.meseInizio},arrivata_il.gt.${periodo.filePrecedente}`)
+          .order('invoice_id', { ascending: true })
+          .range(from, to),
+        'v_fatture_acquisto_negozio',
+      )
+      const { dentro, escluse } = scegliFattureDelMese(data, periodo)
       if (dentro.length === 0) {
         setEsito('Nessuna fattura d\'acquisto per questo mese con queste date.')
         return
