@@ -57,10 +57,19 @@ migration che la crea**, e il controllo dopo non e' «esiste il backup» ma «ch
 
 ```sql
 select c.relname, c.relrowsecurity,
-       has_table_privilege('anon', c.oid, 'select') as anon_select
+       has_table_privilege('anon', c.oid, 'select')          as anon_select,
+       has_table_privilege('authenticated', c.oid, 'select') as auth_select
   from pg_class c join pg_namespace n on n.oid = c.relnamespace
- where n.nspname = 'public' and c.relname like '\_bkp\_%' and c.relrowsecurity = false;
+ where n.nspname = 'public' and c.relkind = 'r' and c.relname like '\_bkp\_%'
+ order by 1;
 ```
+
+Senza il filtro su `relrowsecurity`: una tabella con la RLS accesa ma i GRANT ancora aperti non
+si vedrebbe (rilievo del revisore di sicurezza, 14/12). **La finestra di esposizione e' durata
+cinque minuti e nessuno l'ha sfruttata**: nei log dell'API di NZ, nella finestra fra le due
+migration, 520 richieste a `/rest/v1/` e **zero** verso una tabella `_bkp_`
+(`source = 'edge_logs'`, chiave `request.path`; la chiave giusta e' quella, non
+`request_path`, che risponde zero a tutto).
 
 **La lezione.** Questa settimana il motore non ha sbagliato niente: l'unico aggancio storto
 arriva da un percorso **a mano** che non passa per il criterio documentale. Quando un effetto

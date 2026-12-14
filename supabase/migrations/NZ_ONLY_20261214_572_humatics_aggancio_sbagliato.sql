@@ -36,7 +36,10 @@
 
 BEGIN;
 
--- 1. BACKUP (nessun GRANT: le tabelle _bkp_ restano invisibili all'API)
+-- 1. BACKUP. ATTENZIONE: un CREATE TABLE AS in public eredita i SELECT di default
+--    (anon e authenticated) e non accende la RLS. Qui mancano REVOKE e
+--    ENABLE ROW LEVEL SECURITY: li mette la 573, subito dopo. Chi copia il pattern
+--    li scriva qui dentro.
 CREATE TABLE IF NOT EXISTS public._bkp_humatics_572_payables_20261214 AS
 SELECT * FROM public.payables
  WHERE id IN ('35fff9a0-e9b1-45c2-bb39-322a0e030a11',
