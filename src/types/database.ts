@@ -30668,6 +30668,27 @@ export type Database = {
           },
         ]
       }
+      v_fatture_acquisto_negozio: {
+        Row: {
+          company_id: string | null
+          invoice_id: string | null
+          numero: string | null
+          data_fattura: string | null
+          arrivata_il: string | null
+          tipo_documento: string | null
+          fornitore: string | null
+          partita_iva: string | null
+          imponibile: number | null
+          imposta: number | null
+          totale: number | null
+          ritenuta: number | null
+          netto_a_pagare: number | null
+          negozio: string | null
+          fonte_negozio: string | null
+          riparto: string | null
+        }
+        Relationships: []
+      }
       v_fornitori_kpi: {
         Row: {
           company_id: string | null
