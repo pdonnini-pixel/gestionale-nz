@@ -1,0 +1,19 @@
+{
+ "outlet_id": "<id del negozio in outlets>",
+ "unita": "<n. unità>",
+ "brand": "<insegna>",
+ "modulo_pdf": "<percorso del modulo vuoto ricevuto dal centro>",
+ "canone_minimo_fatturato": 0.0,
+ "percentuale_canone": 0.1,
+ "minimo_contratto": 0.0,
+ "nota_canone_fatturato": "<fatture del concedente usate>",
+ "nota_acconto_anno_dopo": "<acconto del primo trimestre dell'anno dopo>",
+ "note_anomalie": [
+  [
+   "<data>",
+   "<fonte>",
+   "<punto da verificare scritto a mano>"
+  ]
+ ],
+ "registratore": "<matricola del registratore>"
+}
