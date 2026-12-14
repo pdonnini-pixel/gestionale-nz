@@ -55,7 +55,10 @@ CREATE TABLE IF NOT EXISTS public._bkp_humatics_572_mov_20261214 AS
 SELECT * FROM public.bank_transactions
  WHERE id = 'da5e6222-90cc-4a23-a279-4cf8648aab12';
 
--- 2. GUARDIE: se lo stato di partenza non e' quello descritto, non si tocca niente
+-- 2. GUARDIE: se lo stato di partenza non e' quello descritto, non si tocca niente.
+--    Chi copia il pattern controlli anche che i backup del log e del movimento
+--    abbiano una riga a testa: la versione applicata su NZ contava solo le quattro
+--    scadenze (rilievo del revisore del database, 14/12).
 DO $$
 DECLARE
   v_n integer;

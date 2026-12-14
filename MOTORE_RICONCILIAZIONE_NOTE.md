@@ -71,6 +71,20 @@ migration, 520 richieste a `/rest/v1/` e **zero** verso una tabella `_bkp_`
 (`source = 'edge_logs'`, chiave `request.path`; la chiave giusta e' quella, non
 `request_path`, che risponde zero a tutto).
 
+**Cosa hanno trovato i revisori, e cosa ho cambiato.** Il revisore del database ha visto due
+cose vere nel **rollback** della 572, che non era ancora mai girato: rimetteva i valori dai
+backup senza controllare che quelle righe fossero ancora come la 572 le aveva lasciate (una nota
+o un pagamento arrivati dopo sarebbero spariti in silenzio), e non ripristinava
+`closed_manually` e `manual_close_reason`, che il trigger `trg_payable_zz_clear_stale_manual_close`
+spegne quando una scadenza torna senza pagato e senza movimento. Ora il rollback ha sei guardie
+(backup pieni, la 26103688 ancora aperta, le tre ancora agganciate, la riga di log ancora
+`rejected`) e ripristina anche quei due campi; nel backup erano comunque `false` e NULL per tutte
+e quattro. Il revisore di sicurezza ha chiesto di guardare i log dell'API nella finestra fra la
+572 e la 573: **cinque minuti, 520 richieste a `/rest/v1/`, zero verso una `_bkp_`**. Controllo
+esteso a tutte le tabelle di backup di NZ **e di Zago**: nessuna con la RLS spenta e i permessi
+aperti. Sulla 26103688 non c'erano proposte in sospeso da riaprire: l'unica riga di log sua e'
+quella dell'aggancio a mano, ora `rejected`.
+
 **La lezione.** Questa settimana il motore non ha sbagliato niente: l'unico aggancio storto
 arriva da un percorso **a mano** che non passa per il criterio documentale. Quando un effetto
 viene da una distinta, la riga di distinta dice gia' **quali** fatture contiene: un aggancio a

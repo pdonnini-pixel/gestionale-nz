@@ -1,16 +1,66 @@
 -- ROLLBACK di NZ_ONLY_20261214_572_humatics_aggancio_sbagliato.sql — solo NZ.
+--
 -- Riporta tutto com'era prima, leggendo dai backup della 572. Non inventa nessun
 -- valore: ogni campo torna da _bkp_humatics_572_payables_20261214 e
--- _bkp_humatics_572_log_20261214. Se i backup non ci sono, si ferma.
+-- _bkp_humatics_572_log_20261214. Se i backup non ci sono, o se nel frattempo
+-- qualcuno ha toccato quelle righe, si ferma senza scrivere niente: sovrascrivere
+-- un pagamento o una nota arrivati dopo sarebbe perdere dati (rilievo del revisore
+-- del database, 14/12).
+--
+-- Nota: al momento del backup tutte e quattro le scadenze avevano
+-- closed_manually = false e manual_close_reason NULL; i due campi si ripristinano
+-- lo stesso, perche' la 572 puo' averli spenti col trigger
+-- trg_payable_zz_clear_stale_manual_close.
 
 BEGIN;
 
 DO $$
+DECLARE
+  v_n integer;
 BEGIN
   IF to_regclass('public._bkp_humatics_572_payables_20261214') IS NULL
      OR to_regclass('public._bkp_humatics_572_log_20261214') IS NULL
      OR to_regclass('public._bkp_humatics_572_mov_20261214') IS NULL THEN
     RAISE EXCEPTION 'Backup della 572 mancanti: rollback non eseguibile';
+  END IF;
+
+  -- i backup devono essere pieni: con un backup vuoto gli UPDATE non farebbero
+  -- niente e il rollback finirebbe «bene» senza aver ripristinato nulla
+  SELECT count(*) INTO v_n FROM public._bkp_humatics_572_payables_20261214;
+  IF v_n <> 4 THEN
+    RAISE EXCEPTION 'Nel backup delle scadenze ci sono % righe invece di 4', v_n;
+  END IF;
+  SELECT count(*) INTO v_n FROM public._bkp_humatics_572_log_20261214;
+  IF v_n <> 1 THEN
+    RAISE EXCEPTION 'Nel backup del log ci sono % righe invece di 1', v_n;
+  END IF;
+  SELECT count(*) INTO v_n FROM public._bkp_humatics_572_mov_20261214;
+  IF v_n <> 1 THEN
+    RAISE EXCEPTION 'Nel backup del movimento ci sono % righe invece di 1', v_n;
+  END IF;
+
+  -- le righe devono essere ancora come le ha lasciate la 572
+  SELECT count(*) INTO v_n FROM public.payables
+   WHERE id = '35fff9a0-e9b1-45c2-bb39-322a0e030a11'
+     AND bank_transaction_id IS NULL
+     AND COALESCE(amount_paid, 0) = 0;
+  IF v_n <> 1 THEN
+    RAISE EXCEPTION 'La 26103688 non e'' piu'' come l''ha lasciata la 572 (aperta e senza movimento): qualcuno l''ha toccata, rollback fermato';
+  END IF;
+
+  SELECT count(*) INTO v_n FROM public.payables
+   WHERE id IN ('89085f16-c6db-4c9f-9eef-a2c5b197c424',
+                'baa60ff8-2506-4e56-a2c2-9df767d66a7c',
+                'e291ad97-8eae-472e-8c04-0a164023f873')
+     AND bank_transaction_id = 'da5e6222-90cc-4a23-a279-4cf8648aab12';
+  IF v_n <> 3 THEN
+    RAISE EXCEPTION 'Le tre fatture della distinta non sono piu'' agganciate al movimento del 01/12 (trovate %): rollback fermato', v_n;
+  END IF;
+
+  SELECT count(*) INTO v_n FROM public.reconciliation_log
+   WHERE id = '42385359-b614-4665-93eb-d6840ba69b1e' AND status = 'rejected';
+  IF v_n <> 1 THEN
+    RAISE EXCEPTION 'La riga di log dell''aggancio a mano non e'' piu'' rejected: rollback fermato';
   END IF;
 END $$;
 
@@ -39,6 +89,8 @@ UPDATE public.payables p
        is_provisional_paid = b.is_provisional_paid,
        provisional_paid_at = b.provisional_paid_at,
        status              = b.status,
+       closed_manually     = b.closed_manually,
+       manual_close_reason = b.manual_close_reason,
        notes               = b.notes
   FROM public._bkp_humatics_572_payables_20261214 b
  WHERE p.id = b.id;
