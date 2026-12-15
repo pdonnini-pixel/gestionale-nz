@@ -68,6 +68,144 @@ function Classifica({ titolo, righe, formato }: { titolo: string; righe: { nome:
 const pctTesto = (v: number | null) => (v == null ? '—' : nf1.format(v * 100) + '%')
 const euroO = (v: number | null) => (v == null ? '—' : euroSegno(v))
 
+const coloreRisultato = (v: number | null) => (v == null ? 'text-slate-400' : v >= 0 ? 'text-emerald-700' : 'text-red-600')
+
+/** Una scheda per negozio, come le «Schede outlet» di Confronto Outlet, con l'anno prima accanto. */
+function SchedaNegozioCard({ s, anno, conPrima, chiude }: { s: NonNullable<Relazione['schedeNegozi']>['schede'][number]; anno: number; conPrima: boolean; chiude: boolean }) {
+  const apertoPrima = s.ricavi.prima > 0
+  const rigaPct = (v: number | null, ric: number) => (v != null && ric > 0 ? <span className="ml-1 text-[11px] text-slate-400">{nf1.format(v / ric * 100)}%</span> : null)
+  const righe: { voce: string; prima: number | null; ora: number | null; meno?: boolean }[] = [
+    { voce: 'Ricavi', prima: apertoPrima ? s.ricavi.prima : null, ora: s.ricavi.ora },
+    { voce: 'Merce (costo MODA)', prima: s.merce.prima, ora: s.merce.ora, meno: true },
+    { voce: 'Personale, affitto e spese', prima: apertoPrima && conPrima ? s.costi.prima : null, ora: s.costi.ora, meno: true },
+    { voce: 'Quota sede', prima: apertoPrima && conPrima ? s.sede.prima : null, ora: s.sede.ora, meno: true },
+  ]
+  const dopo: typeof righe = chiude ? [
+    { voce: 'Allestimenti', prima: null, ora: s.allestimenti, meno: true },
+    { voce: 'Costi generali e fine anno', prima: s.generali.prima == null ? null : -s.generali.prima, ora: s.generali.ora == null ? null : -s.generali.ora, meno: true },
+  ] : []
+  const fin = chiude ? s.finale : s.risultato
+  const cella = (x: typeof righe[number], q: 'prima' | 'ora') => {
+    const v = x[q], ric = q === 'ora' ? s.ricavi.ora : s.ricavi.prima
+    return v == null ? '—' : <>{x.meno ? euroSegno(-v) : euro(v)}{x.meno && rigaPct(v, ric)}</>
+  }
+  return (
+    <div className="flex flex-col overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
+      <div className="border-b border-slate-100 p-4" style={{ borderTopWidth: 4, borderTopColor: COLORI.anno }}>
+        <div className="flex items-center justify-between gap-2">
+          <div className="text-sm font-bold text-slate-900">{s.nome}</div>
+          {!apertoPrima && <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-500">nuovo nel {anno}</span>}
+          {apertoPrima && s.mesi.ora === 0 && <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-500">chiuso</span>}
+        </div>
+        <div className="mt-2 text-2xl font-bold text-slate-900">{euro(s.ricavi.ora)}</div>
+        <div className="mt-0.5 flex flex-wrap items-center gap-x-2 text-xs text-slate-500">
+          {apertoPrima ? <><Var c={s.ricavi} /><span>{anno - 1}: {euro(s.ricavi.prima)}</span></> : <span>nessun incasso nel {anno - 1}</span>}
+        </div>
+        <div className="mt-0.5 text-xs text-slate-400">
+          Mesi aperti {apertoPrima ? `${s.mesi.prima} → ` : ''}{s.mesi.ora}
+          {s.mediaMese.ora != null && <> · al mese {s.mediaMese.prima != null ? `${euro(s.mediaMese.prima)} → ` : ''}{euro(s.mediaMese.ora)}</>}
+        </div>
+      </div>
+      <div className="px-4 py-3">
+        <table className="w-full text-xs">
+          <thead><tr className="text-slate-400"><th className="pb-1 text-left font-medium" /><th className="pb-1 text-right font-medium">{anno - 1}{conPrima && apertoPrima ? ' (stima)' : ''}</th><th className="pb-1 text-right font-medium">{anno}</th></tr></thead>
+          <tbody>
+            {righe.map(x => (
+              <tr key={x.voce} className="border-t border-slate-100">
+                <td className="py-1 text-slate-600">{x.voce}</td>
+                <td className="py-1 text-right tabular-nums text-slate-500">{cella(x, 'prima')}</td>
+                <td className="py-1 text-right tabular-nums text-slate-900">{cella(x, 'ora')}</td>
+              </tr>
+            ))}
+            {chiude && (
+              <tr className="border-t border-slate-200 font-semibold">
+                <td className="py-1 text-slate-700">Dopo la sede</td>
+                <td className={`py-1 text-right tabular-nums ${coloreRisultato(apertoPrima ? s.risultato.prima : null)}`}>{apertoPrima ? euroO(s.risultato.prima) : '—'}</td>
+                <td className={`py-1 text-right tabular-nums ${coloreRisultato(s.risultato.ora)}`}>{euroO(s.risultato.ora)}</td>
+              </tr>
+            )}
+            {dopo.map(x => (
+              <tr key={x.voce} className="border-t border-slate-100">
+                <td className="py-1 text-slate-600">{x.voce}</td>
+                <td className="py-1 text-right tabular-nums text-slate-500">{cella(x, 'prima')}</td>
+                <td className="py-1 text-right tabular-nums text-slate-900">{cella(x, 'ora')}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <div className="mt-auto px-4 pb-4">
+        <div className={`flex items-center justify-between rounded-lg border p-3 ${(fin.ora ?? 0) >= 0 ? 'border-slate-200 bg-slate-50' : 'border-red-100 bg-red-50'}`}>
+          <span className="text-xs font-medium text-slate-500">{chiude ? "Risultato dell'anno" : 'Risultato dopo la sede'}</span>
+          <span className="text-right">
+            {apertoPrima && <span className={`mr-2 text-xs font-semibold ${coloreRisultato(fin.prima)}`}>{euroO(fin.prima)} →</span>}
+            <span className={`text-base font-bold ${coloreRisultato(fin.ora)}`}>{euroO(fin.ora)}</span>
+          </span>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+/** Le schede dei negozi, anno su anno: il colpo d'occhio per l'assemblea. */
+function SchedeNegoziSezione({ r, sn }: { r: Relazione; sn: NonNullable<Relazione['schedeNegozi']> }) {
+  const mC = MESI_LUNGHI[sn.meseConto - 1]
+  const t = sn.totale
+  const ch = sn.chiusura
+  const chiude = !!ch.ora
+  const fonteOra = ch.ora?.fonte === 'budget' ? "l'anno proiettato di Budget & Controllo" : 'la stima dell\'anno'
+  const passaggi: { voce: string; prima: number | null; ora: number | null }[] = ch.ora ? [
+    { voce: `Negozi dopo la sede (gennaio-${mC})`, prima: ch.prima ? t.risultato.prima : null, ora: t.risultato.ora },
+    { voce: 'Allestimenti dei negozi', prima: ch.prima ? 0 : null, ora: -ch.ora.allestimenti },
+    { voce: "Costi generali e fine anno, divisi sui ricavi", prima: ch.prima ? ch.prima.generali : null, ora: ch.ora.generali },
+    { voce: "Risultato dell'anno", prima: ch.prima ? ch.prima.risultato : null, ora: ch.ora.risultato },
+  ] : []
+  return (
+    <Scheda titolo="Schede dei negozi, anno su anno" sotto={chiude
+      ? `Da gennaio a ${mC}, ${r.anno - 1} contro ${r.anno}, stessi mesi, poi la quota di ogni negozio dei costi generali e della fine dell'anno: sommate, le schede danno il risultato dell'anno. Importi senza IVA.`
+      : `Da gennaio a ${mC}, ${r.anno - 1} contro ${r.anno}, stessi mesi. Importi senza IVA, prima di allestimenti, ammortamenti, interessi e imposte.`}>
+      <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
+        {sn.schede.map(s => <SchedaNegozioCard key={s.nome} s={s} anno={r.anno} conPrima={sn.conPrima} chiude={chiude} />)}
+      </div>
+      {chiude ? (
+        <div className="mt-4 overflow-x-auto">
+          <table className="w-full min-w-[520px] text-sm">
+            <thead><tr className="border-b border-slate-200 text-xs text-slate-500">
+              <th className="py-1.5 pr-3 text-left font-medium">Tutti i negozi, dalle schede al risultato</th><th className="py-1.5 pr-3 text-right font-medium">{r.anno - 1}</th><th className="py-1.5 pr-3 text-right font-medium">{r.anno}</th>
+            </tr></thead>
+            <tbody>
+              {passaggi.map((x, i) => (
+                <tr key={x.voce} className={i === passaggi.length - 1 ? 'border-t border-slate-200 font-semibold' : 'border-b border-slate-100'}>
+                  <td className="py-1.5 pr-3 text-slate-700">{x.voce}</td>
+                  <td className={`py-1.5 pr-3 text-right tabular-nums ${i === passaggi.length - 1 ? coloreRisultato(x.prima) : 'text-slate-500'}`}>{euroO(x.prima)}</td>
+                  <td className={`py-1.5 pr-3 text-right tabular-nums ${i === passaggi.length - 1 ? coloreRisultato(x.ora) : 'text-slate-900'}`}>{euroO(x.ora)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      ) : (
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 bg-slate-50 p-3 text-sm">
+          <span className="font-semibold text-slate-700">Tutti i negozi, dopo la sede</span>
+          <span>
+            <span className="text-slate-500">ricavi {euro(t.ricavi.prima)} → {euro(t.ricavi.ora)}</span>
+            {sn.conPrima && <span className={`ml-3 font-semibold ${coloreRisultato(t.risultato.prima)}`}>{euroSegno(t.risultato.prima)} →</span>}
+            <span className={`ml-1 font-bold ${coloreRisultato(t.risultato.ora)}`}>{euroSegno(t.risultato.ora)}</span>
+          </span>
+        </div>
+      )}
+      <div className="mt-2 space-y-1 text-xs text-slate-500">
+        <p>Il {r.anno} viene dai costi veri: paghe, fatture e affitti di ogni negozio. La merce è al costo dei report MODA, la sede è divisa sui ricavi.</p>
+        {sn.conPrima
+          ? <p>Il {r.anno - 1} è una stima: ricavi e merce sono veri, ma di quell'anno non ci sono paghe e fatture divise per negozio, solo il bilancio dell'azienda. I suoi costi (personale, servizi, affitti e oneri diversi, {euro(sn.costiPrima)} per gennaio-{mC}) sono divisi in proporzione a quanto costa ogni negozio al mese nel {r.anno}, per i mesi in cui era aperto nel {r.anno - 1}. Sommate, le schede tornano al conto dell'azienda.</p>
+          : <p>Manca il bilancio del {r.anno - 1}: il risultato di quell'anno non si può stimare, restano ricavi e merce.</p>}
+        {chiude && <p>Il risultato dell'anno {r.anno} è {fonteOra}{ch.prima ? `, quello del ${r.anno - 1} è il bilancio rifatto dai numeri (merce al costo MODA)` : ''}. Gli allestimenti vanno al negozio che li ha avuti. Il resto della differenza (allestimenti della sede, ammortamenti, interessi, imposte e i mesi dopo {mC}) è diviso fra i negozi in proporzione ai ricavi: così la somma delle schede è il risultato dell'anno.</p>}
+        {sn.senzaModa.length > 0 && <p>Senza report MODA con gli importi: {sn.senzaModa.join(', ')}. Per loro il risultato non si calcola: i loro ricavi restano fuori dal totale, i loro costi no, come nel conto della Dashboard.</p>}
+      </div>
+    </Scheda>
+  )
+}
+
 /** Conto dell'anno negozio per negozio e margine sulla merce contro l'anno prima. */
 function ContoNegoziScheda({ r, cn }: { r: Relazione; cn: NonNullable<Relazione['contoNegozi']> }) {
   const mC = MESI_LUNGHI[cn.meseConto - 1], mM = MESI_LUNGHI[cn.meseModa - 1]
@@ -142,7 +280,7 @@ function ContoNegoziScheda({ r, cn }: { r: Relazione; cn: NonNullable<Relazione[
           </tbody>
         </table>
       </div>
-      <p className="mt-2 text-xs text-slate-500">Margine = ricavi meno merce al costo dei report MODA di quell'anno. «Al mese» divide per i mesi in cui il negozio ha incassato, così un negozio aperto a metà {r.anno - 1} si confronta in modo giusto. Il conto completo del {r.anno - 1} negozio per negozio non c'è: di quell'anno il gestionale non ha paghe e fatture divise per negozio, solo il bilancio dell'azienda.</p>
+      <p className="mt-2 text-xs text-slate-500">Margine = ricavi meno merce al costo dei report MODA di quell'anno. «Al mese» divide per i mesi in cui il negozio ha incassato, così un negozio aperto a metà {r.anno - 1} si confronta in modo giusto. Il conto del {r.anno - 1} negozio per negozio è nelle schede qui sopra, stimato in proporzione dal bilancio dell'azienda.</p>
     </Scheda>
   )
 }
@@ -391,6 +529,7 @@ export default function RelazioneSoci() {
       </Scheda>
 
       {/* I negozi uno per uno */}
+      {r.schedeNegozi && <SchedeNegoziSezione r={r} sn={r.schedeNegozi} />}
       {r.contoNegozi && <ContoNegoziScheda r={r} cn={r.contoNegozi} />}
 
       {/* Classifiche */}

@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
-import { costruisciCruscotto, type DatiCruscottoRaw } from './cruscotto'
+import { costruisciCruscotto, somma, type DatiCruscottoRaw } from './cruscotto'
 import {
-  regioneDelNegozio, stimaRisultato, risultatoStessaResa, puntoPareggio, costruisciRelazione, frasiAssemblea, variazione,
+  regioneDelNegozio, stimaRisultato, risultatoStessaResa, puntoPareggio, costruisciRelazione, frasiAssemblea, variazione, schedeNegozi,
   type DatiRelazioneRaw,
 } from './relazioneSoci'
 
@@ -256,5 +256,123 @@ describe('contoNegozi', () => {
     const t = r2.contoNegozi!.totale, sede = r2.contoNegozi!.sede!
     expect(t.lascia - (sede.personale + sede.affitto + sede.spese)).toBeCloseTo(r2.adOggi!.risultato)
     expect(t.personale).toBe(870)
+  })
+})
+
+describe('schedeNegozi', () => {
+  const neg = (id: string, name: string, apertura: string | null) => ({ id, code: id, name, cc: id, tipo: 'outlet', attivo: true, apertura, chiusura: null })
+  const raw: DatiCruscottoRaw = {
+    anno: 2026, oggi: '2026-12-15',
+    negozi: [neg('a', 'ALFA', '2024-01-01'), neg('b', 'BETA', '2026-03-01'), { ...neg('s', 'SEDE', null), tipo: 'sede' }],
+    ricavi: [
+      ...[1, 2, 3].map(m => ({ o: 'a', y: 2026, m, netto: 1000, lordo: 0, ultimo: `2026-0${m}-28` })),
+      ...[1, 2, 3].map(m => ({ o: 'a', y: 2025, m, netto: 800, lordo: 0, ultimo: `2025-0${m}-28` })),
+      { o: 'b', y: 2026, m: 3, netto: 600, lordo: 0, ultimo: '2026-03-28' },
+    ],
+    budget: [],
+    moda: [
+      { o: 'a', y: 2026, m: 1, ingressi: 0, scontrini: 0, vendite: 100, costo: 40, listino: 0 },
+      { o: 'a', y: 2025, m: 1, ingressi: 0, scontrini: 0, vendite: 100, costo: 50, listino: 0 },
+      { o: 'b', y: 2026, m: 3, ingressi: 0, scontrini: 0, vendite: 100, costo: 40, listino: 0 },
+    ],
+    personale: [{ o: 'a', f: null, m: 3, costo: 600, amm: 0, dip: 0 }, { o: 'b', f: null, m: 3, costo: 200, amm: 0, dip: 0 }, { o: 's', f: null, m: 3, costo: 100, amm: 0, dip: 0 }],
+    costi: [{ cc: null, o: 'a', m: 1, g: 'locazione', v: 300 }, { cc: null, o: null, m: 2, g: 'servizi', v: 50 }],
+    liquidita: null, scaduto: null,
+  }
+  // costi dell'anno prima dal bilancio: 4.800 l'anno, 1.200 per gennaio-marzo
+  const rel = { anno: 2026, oggi: '2026-12-15', riferimento: '2026-12-15', bilancio: [{ y: 2025, voce: 'totale_personale', v: 4800 }] } as DatiRelazioneRaw
+  const sn = costruisciRelazione(costruisciCruscotto(raw), rel).schedeNegozi!
+  const a = sn.schede.find(s => s.nome === 'Alfa')!, b = sn.schede.find(s => s.nome === 'Beta')!
+  it('quest\'anno il conto vero, con la sede divisa sui ricavi', () => {
+    expect(sn.meseConto).toBe(3)
+    expect(a.costi.ora).toBe(900)
+    expect(a.sede.ora).toBeCloseTo(150 * 3000 / 3600)
+    expect(a.risultato.ora).toBeCloseTo(3000 - 1200 - 900 - 125)
+    expect(b.risultato.ora).toBeCloseTo(600 - 240 - 200 - 25)
+    expect(sn.totale.risultato.ora).toBeCloseTo(a.risultato.ora! + b.risultato.ora!)
+  })
+  it('l\'anno prima: costi del bilancio divisi in proporzione, e la somma torna al conto dell\'azienda', () => {
+    expect(sn.conPrima).toBe(true)
+    expect(sn.costiPrima).toBeCloseTo(1200)
+    expect(a.mesi).toEqual({ ora: 3, prima: 3 })
+    expect(a.mercePct.prima).toBeCloseTo(0.5)
+    expect(a.costi.prima + a.sede.prima).toBeCloseTo(1200) // Beta non era aperto: tutto su Alfa e sede
+    expect(a.risultato.prima).toBeCloseTo(2400 - 1200 - 1200)
+    expect(b.risultato.prima).toBeNull()
+    expect(sn.totale.risultato.prima).toBeCloseTo(sn.totale.ricavi.prima - 1200 - sn.costiPrima)
+  })
+  it('negozio senza MODA: fuori da ricavi e sede del totale, i costi contano, come il conto ad oggi', () => {
+    const raw2: DatiCruscottoRaw = {
+      ...raw,
+      negozi: [...raw.negozi, neg('c', 'GAMMA', '2024-01-01')],
+      ricavi: [...raw.ricavi, { o: 'c', y: 2026, m: 2, netto: 500, lordo: 0, ultimo: '2026-02-28' }],
+      personale: [...raw.personale, { o: 'c', f: null, m: 2, costo: 70, amm: 0, dip: 0 }],
+    }
+    const r2 = costruisciRelazione(costruisciCruscotto(raw2), rel)
+    const s2 = r2.schedeNegozi!
+    const g = s2.schede.find(s => s.nome === 'Gamma')!
+    expect(g.risultato.ora).toBeNull()
+    expect(g.sede.ora).toBe(0)
+    expect(s2.senzaModa).toEqual(['Gamma'])
+    expect(s2.totale.ricavi.ora).toBe(3600)
+    expect(s2.totale.risultato.ora).toBeCloseTo(r2.adOggi!.risultato)
+  })
+  it('negozio chiuso con incassi solo l\'anno prima: prende la sua parte dei costi dell\'anno prima', () => {
+    const raw3: DatiCruscottoRaw = {
+      ...raw,
+      negozi: [...raw.negozi, { ...neg('d', 'DELTA', '2023-01-01'), attivo: false, chiusura: '2025-03-01' }],
+      ricavi: [...raw.ricavi, ...[1, 2].map(m => ({ o: 'd', y: 2025, m, netto: 400, lordo: 0, ultimo: `2025-0${m}-28` }))],
+      moda: [...raw.moda, { o: 'd', y: 2025, m: 1, ingressi: 0, scontrini: 0, vendite: 100, costo: 60, listino: 0 }],
+    }
+    const s3 = costruisciRelazione(costruisciCruscotto(raw3), rel).schedeNegozi!
+    const d = s3.schede.find(s => s.nome === 'Delta')!
+    expect(d.mesi).toEqual({ ora: 0, prima: 2 })
+    expect(d.risultato.ora).toBeNull()
+    expect(d.costi.prima).toBeGreaterThan(0)
+    expect(d.mercePct.prima).toBeCloseTo(0.6)
+    // la somma torna a ricavi meno merce meno i costi del bilancio
+    expect(s3.totale.risultato.prima).toBeCloseTo((2400 - 1200) + (800 - 480) - 1200)
+  })
+  it('dalle schede al risultato dell\'anno: allestimenti al loro negozio, il resto sui ricavi, la somma torna', () => {
+    const raw4: DatiCruscottoRaw = { ...raw, costi: [...raw.costi, { cc: null, o: 'b', m: 2, g: 'allestimenti', v: 900 }] }
+    const c4 = costruisciCruscotto(raw4)
+    const base = costruisciRelazione(c4, rel).schedeNegozi!
+    const sn = schedeNegozi(c4, costruisciRelazione(c4, rel).contoNegozi, { totale_personale: 4800 }, { ora: { risultato: -2000, fonte: 'budget' }, prima: -500 })!
+    const a4 = sn.schede.find(s => s.nome === 'Alfa')!, b4 = sn.schede.find(s => s.nome === 'Beta')!
+    expect(b4.allestimenti).toBe(900)
+    expect(sn.chiusura.ora!.generali).toBeCloseTo(-2000 - base.totale.risultato.ora + 900)
+    expect(a4.generali.ora! / b4.generali.ora!).toBeCloseTo(3000 / 600) // in proporzione ai ricavi
+    expect(a4.finale.ora! + b4.finale.ora!).toBeCloseTo(-2000)
+    expect(a4.finale.prima!).toBeCloseTo(-500) // l'anno prima un negozio solo: prende tutto
+    expect(b4.finale.prima).toBeNull()
+  })
+  it('con un negozio senza MODA la somma delle schede torna lo stesso al risultato dell\'anno', () => {
+    const raw5: DatiCruscottoRaw = {
+      ...raw,
+      negozi: [...raw.negozi, neg('c', 'GAMMA', '2024-01-01')],
+      ricavi: [...raw.ricavi, { o: 'c', y: 2026, m: 2, netto: 500, lordo: 0, ultimo: '2026-02-28' }, { o: 'c', y: 2025, m: 2, netto: 300, lordo: 0, ultimo: '2025-02-28' }],
+      personale: [...raw.personale, { o: 'c', f: null, m: 2, costo: 70, amm: 0, dip: 0 }],
+      costi: [...raw.costi, { cc: null, o: 'c', m: 2, g: 'allestimenti', v: 40 }],
+    }
+    const c5 = costruisciCruscotto(raw5)
+    const sn5 = schedeNegozi(c5, costruisciRelazione(c5, rel).contoNegozi, { totale_personale: 4800 }, { ora: { risultato: -2000, fonte: 'budget' }, prima: -500 })!
+    const g5 = sn5.schede.find(s => s.nome === 'Gamma')!
+    expect(g5.finale.ora).toBeNull(); expect(g5.finale.prima).toBeNull()
+    expect(g5.costi.prima).toBeGreaterThan(0)
+    expect(somma(sn5.schede.map(s => s.finale.ora ?? 0))).toBeCloseTo(-2000)
+    expect(somma(sn5.schede.map(s => s.finale.prima ?? 0))).toBeCloseTo(-500)
+    // il passaggio della tabella torna anche lui
+    const ch = sn5.chiusura
+    expect(sn5.totale.risultato.ora - ch.ora!.allestimenti + ch.ora!.generali).toBeCloseTo(-2000)
+    expect(sn5.totale.risultato.prima + ch.prima!.generali).toBeCloseTo(-500)
+  })
+  it('senza risultato dell\'anno le schede si fermano dopo la sede', () => {
+    expect(sn.chiusura.ora).toBeNull()
+    expect(a.finale.ora).toBeNull()
+  })
+  it('senza bilancio dell\'anno prima niente stima del risultato', () => {
+    const s2 = costruisciRelazione(costruisciCruscotto(raw), { ...rel, bilancio: [] }).schedeNegozi!
+    expect(s2.conPrima).toBe(false)
+    expect(s2.schede.find(s => s.nome === 'Alfa')!.risultato.prima).toBeNull()
   })
 })
