@@ -301,6 +301,38 @@ describe('schedeNegozi', () => {
     expect(b.risultato.prima).toBeNull()
     expect(sn.totale.risultato.prima).toBeCloseTo(sn.totale.ricavi.prima - 1200 - sn.costiPrima)
   })
+  it('negozio senza MODA: fuori da ricavi e sede del totale, i costi contano, come il conto ad oggi', () => {
+    const raw2: DatiCruscottoRaw = {
+      ...raw,
+      negozi: [...raw.negozi, neg('c', 'GAMMA', '2024-01-01')],
+      ricavi: [...raw.ricavi, { o: 'c', y: 2026, m: 2, netto: 500, lordo: 0, ultimo: '2026-02-28' }],
+      personale: [...raw.personale, { o: 'c', f: null, m: 2, costo: 70, amm: 0, dip: 0 }],
+    }
+    const r2 = costruisciRelazione(costruisciCruscotto(raw2), rel)
+    const s2 = r2.schedeNegozi!
+    const g = s2.schede.find(s => s.nome === 'Gamma')!
+    expect(g.risultato.ora).toBeNull()
+    expect(g.sede.ora).toBe(0)
+    expect(s2.senzaModa).toEqual(['Gamma'])
+    expect(s2.totale.ricavi.ora).toBe(3600)
+    expect(s2.totale.risultato.ora).toBeCloseTo(r2.adOggi!.risultato)
+  })
+  it('negozio chiuso con incassi solo l\'anno prima: prende la sua parte dei costi dell\'anno prima', () => {
+    const raw3: DatiCruscottoRaw = {
+      ...raw,
+      negozi: [...raw.negozi, { ...neg('d', 'DELTA', '2023-01-01'), attivo: false, chiusura: '2025-03-01' }],
+      ricavi: [...raw.ricavi, ...[1, 2].map(m => ({ o: 'd', y: 2025, m, netto: 400, lordo: 0, ultimo: `2025-0${m}-28` }))],
+      moda: [...raw.moda, { o: 'd', y: 2025, m: 1, ingressi: 0, scontrini: 0, vendite: 100, costo: 60, listino: 0 }],
+    }
+    const s3 = costruisciRelazione(costruisciCruscotto(raw3), rel).schedeNegozi!
+    const d = s3.schede.find(s => s.nome === 'Delta')!
+    expect(d.mesi).toEqual({ ora: 0, prima: 2 })
+    expect(d.risultato.ora).toBeNull()
+    expect(d.costi.prima).toBeGreaterThan(0)
+    expect(d.mercePct.prima).toBeCloseTo(0.6)
+    // la somma torna a ricavi meno merce meno i costi del bilancio
+    expect(s3.totale.risultato.prima).toBeCloseTo((2400 - 1200) + (800 - 480) - 1200)
+  })
   it('senza bilancio dell\'anno prima niente stima del risultato', () => {
     const s2 = costruisciRelazione(costruisciCruscotto(raw), { ...rel, bilancio: [] }).schedeNegozi!
     expect(s2.conPrima).toBe(false)

@@ -391,6 +391,8 @@ export interface SchedeNegozi {
   costiPrima: number
   /** il conto dell'anno prima è stimato in proporzione: false senza bilancio dell'anno prima */
   conPrima: boolean
+  /** negozi con ricavi ma senza merce MODA in uno dei due anni: i loro ricavi restano fuori dal totale */
+  senzaModa: string[]
 }
 
 export const VOCI_COSTI_PRIMA = ['totale_personale', 'servizi', 'godimento_beni_terzi', 'oneri_diversi']
@@ -422,14 +424,23 @@ export function schedeNegozi(c: Cruscotto, cn: ContoNegozi | null, bilancioPrima
   const pesoPrima = somma(base.map(x => alMese(x) * x.mesi0)) + sedeOra
   const k = bilancioPrima && pesoPrima > 0 ? costiPrima / pesoPrima : 0
   const sedePrima = sedeOra * k
-  const ricOra = somma(base.map(x => x.r.ricavi)), ricPrima = somma(base.map(x => x.ric0))
-  const schede: SchedaNegozio[] = base.map(x => {
+  // merce di ogni anno al costo MODA; senza MODA il negozio resta fuori da ricavi e sede del totale,
+  // ma i suoi costi contano, come nel conto ad oggi della Dashboard (contoAdOggi)
+  const conMerce = base.map(x => {
     const r = x.r
     const pOra = r.ricavi > 0 && r.merce != null ? r.merce / r.ricavi : null
     const pPrima = r.pctPrima ?? pOra
-    const merceOra = r.merce, mercePrima = x.ric0 > 0 && pPrima != null ? x.ric0 * pPrima : null
+    return { ...x, pOra, pPrima, merceOra: r.merce, mercePrima: x.ric0 > 0 && pPrima != null ? x.ric0 * pPrima : null }
+  })
+  const ricOra = somma(conMerce.filter(x => x.merceOra != null).map(x => x.r.ricavi))
+  const ricPrima = somma(conMerce.filter(x => x.mercePrima != null).map(x => x.ric0))
+  const schede: SchedaNegozio[] = conMerce.map(x => {
+    const r = x.r, { pOra, pPrima, merceOra, mercePrima } = x
     const costi = { ora: x.fissi, prima: x.ric0 > 0 ? alMese(x) * x.mesi0 * k : 0 }
-    const sede = { ora: ricOra > 0 ? sedeOra * r.ricavi / ricOra : 0, prima: ricPrima > 0 ? sedePrima * x.ric0 / ricPrima : 0 }
+    const sede = {
+      ora: ricOra > 0 && merceOra != null ? sedeOra * r.ricavi / ricOra : 0,
+      prima: ricPrima > 0 && mercePrima != null ? sedePrima * x.ric0 / ricPrima : 0,
+    }
     return {
       nome: r.nome,
       mesi: { ora: x.mesi1, prima: x.mesi0 },
@@ -445,11 +456,16 @@ export function schedeNegozi(c: Cruscotto, cn: ContoNegozi | null, bilancioPrima
     }
   })
   schede.sort((a, b) => b.ricavi.ora - a.ricavi.ora)
+  const margine = (q: 'ora' | 'prima') => somma(schede.map(s => (s.merce[q] != null ? s.ricavi[q] - (s.merce[q] as number) : 0)))
   return {
     meseConto: M, schede, costiPrima, conPrima: !!bilancioPrima && k > 0,
+    senzaModa: schede.filter(s => (s.ricavi.ora > 0 && s.merce.ora == null) || (s.ricavi.prima > 0 && s.merce.prima == null)).map(s => s.nome),
     totale: {
       ricavi: { ora: ricOra, prima: ricPrima },
-      risultato: { ora: somma(schede.map(s => s.risultato.ora ?? 0)), prima: somma(schede.map(s => s.risultato.prima ?? 0)) },
+      risultato: {
+        ora: margine('ora') - somma(schede.map(s => s.costi.ora)) - sedeOra,
+        prima: margine('prima') - somma(schede.map(s => s.costi.prima)) - sedePrima,
+      },
     },
   }
 }

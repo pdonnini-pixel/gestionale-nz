@@ -146,6 +146,7 @@ function SchedeNegoziSezione({ r, sn }: { r: Relazione; sn: NonNullable<Relazion
         {sn.conPrima
           ? <p>Il {r.anno - 1} è una stima: ricavi e merce sono veri, ma di quell'anno non ci sono paghe e fatture divise per negozio, solo il bilancio dell'azienda. I suoi costi (personale, servizi, affitti e oneri diversi, {euro(sn.costiPrima)} per gennaio-{mC}) sono divisi in proporzione a quanto costa ogni negozio al mese nel {r.anno}, per i mesi in cui era aperto nel {r.anno - 1}. Sommate, le schede tornano al conto dell'azienda.</p>
           : <p>Manca il bilancio del {r.anno - 1}: il risultato di quell'anno non si può stimare, restano ricavi e merce.</p>}
+        {sn.senzaModa.length > 0 && <p>Senza report MODA con gli importi: {sn.senzaModa.join(', ')}. Per loro il risultato non si calcola: i loro ricavi restano fuori dal totale, i loro costi no, come nel conto della Dashboard.</p>}
       </div>
     </Scheda>
   )

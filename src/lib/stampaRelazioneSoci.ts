@@ -369,6 +369,7 @@ export async function creaPdfRelazione(r: Relazione, frasi: string[], o: Opzioni
     note.push(sn.conPrima
       ? `Il ${anno0} è una stima: ricavi e merce sono veri, ma di quell'anno non ci sono paghe e fatture divise per negozio, solo il bilancio dell'azienda. I suoi costi (personale, servizi, affitti e oneri diversi, ${euroPdf(sn.costiPrima)} per gennaio-${mC}) sono divisi in proporzione a quanto costa ogni negozio al mese nel ${anno}, per i mesi in cui era aperto nel ${anno0}. Sommate, le schede tornano al conto dell'azienda.`
       : `Manca il bilancio del ${anno0}: il risultato di quell'anno non si può stimare, restano ricavi e merce.`)
+    if (sn.senzaModa.length) note.push(`Senza report MODA con gli importi: ${sn.senzaModa.join(', ')}. Per loro il risultato non si calcola: i loro ricavi restano fuori dal totale, i loro costi no, come nel conto della Dashboard.`)
     for (const p of note) { font(7.8); const tt = doc.splitTextToSize(pulito(p), L - 2 * M); y = spazio(y, tt.length * 3.5); font(7.8); colore(GRIGIO); doc.text(tt, M, y); y += tt.length * 3.5 + 1.5 }
   }
 
