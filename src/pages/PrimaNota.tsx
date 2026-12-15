@@ -1067,7 +1067,7 @@ export default function PrimaNota() {
     senzaDocumento: [
       ...carte.flatMap((c, ci) => c.lines.filter((l, li) => l.amount < 0 && !cartePay[ci].has(li) && !((allegatiCarta[l.id] ?? 0) > 0))),
       ...carteDebito.flatMap((g, gi) => g.lines.filter((l, li) => !carteDebitoPay[gi].has(li) && !((allegatiCarta[l.id] ?? 0) > 0))),
-    ].map(l => ({ esercente: l.description.replace(/\s+/g, ' ').trim(), importo: Math.abs(l.amount), data: fmtDate(l.purchase_date) })),
+    ].map(l => ({ esercente: l.description.replace(/\s+/g, ' ').trim() || 'spesa senza descrizione', importo: Math.abs(l.amount), data: fmtDate(l.purchase_date) })),
   }), [carte, cartePay, cardTx, carteDebito, carteDebitoPay, allegatiCarta])
 
   // Import: legge il file (PDF via pdf.js, Excel via SheetJS) e propone l'anteprima
