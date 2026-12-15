@@ -71,11 +71,11 @@ const euroO = (v: number | null) => (v == null ? '—' : euroSegno(v))
 /** Conto dell'anno negozio per negozio e margine sulla merce contro l'anno prima. */
 function ContoNegoziScheda({ r, cn }: { r: Relazione; cn: NonNullable<Relazione['contoNegozi']> }) {
   const mC = MESI_LUNGHI[cn.meseConto - 1], mM = MESI_LUNGHI[cn.meseModa - 1]
-  const tot = cn.righe.reduce((t, x) => ({ ricavi: t.ricavi + x.ricavi, merce: t.merce + (x.merce || 0), personale: t.personale + x.personale, affitto: t.affitto + x.affitto, spese: t.spese + x.spese, lascia: t.lascia + (x.lascia || 0), allestimenti: t.allestimenti + x.allestimenti }), { ricavi: 0, merce: 0, personale: 0, affitto: 0, spese: 0, lascia: 0, allestimenti: 0 })
+  const tot = cn.totale
   const sedeTot = cn.sede ? cn.sede.personale + cn.sede.affitto + cn.sede.spese : 0
   const senzaAffitto = cn.righe.filter(x => x.ricavi > 0 && !x.affitto).map(x => x.nome)
   const nuovi = cn.righe.filter(x => x.nuovo && x.mesiConto > 0 && x.mesiConto < cn.meseConto).map(x => `${x.nome} (${x.mesiConto} ${x.mesiConto === 1 ? 'mese' : 'mesi'})`)
-  const confronto = cn.righe.filter(x => x.confronto.ricavi.ora > 0 || x.confronto.ricavi.prima > 0).sort((a, b) => b.confronto.ricavi.ora - a.confronto.ricavi.ora)
+  const confronto = cn.confronto
   const alMese = (v: number | null, m: number) => (v != null && m > 0 ? euro(v / m) : '—')
   const th = 'py-1.5 pr-3 text-right font-medium', td = 'py-1.5 pr-3 text-right tabular-nums'
   return (
@@ -116,6 +116,7 @@ function ContoNegoziScheda({ r, cn }: { r: Relazione; cn: NonNullable<Relazione[
       </div>
       <div className="mt-2 space-y-1 text-xs text-slate-500">
         <p>Lascia = ricavi meno merce al costo MODA, personale, affitto e altre spese. Gli allestimenti sono a parte, perché si pagano una volta sola. Il personale comprende la quota dell'amministratore, divisa in proporzione ai ricavi.</p>
+        {cn.righe.some(x => x.merce == null && x.ricavi > 0) && <p>Senza report MODA con gli importi: {cn.righe.filter(x => x.merce == null && x.ricavi > 0).map(x => x.nome).join(', ')}. Per loro «Lascia» non si calcola e i loro ricavi restano fuori dal totale, come nel conto della Dashboard.</p>}
         {nuovi.length > 0 && <p>Aperti durante l'anno: {nuovi.join(', ')}. Per loro il numero comprende i costi prima dell'apertura e dice ancora poco su come rende il negozio.</p>}
         {senzaAffitto.length > 0 && <p className="text-amber-700">Senza fatture d'affitto registrate: {senzaAffitto.join(', ')}. Se un affitto si paga, il numero di quel negozio è troppo alto.</p>}
       </div>

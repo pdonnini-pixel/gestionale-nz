@@ -312,24 +312,27 @@ export interface RigaContoNegozio {
 }
 export interface ContoNegozi {
   meseConto: number; meseModa: number
+  /** righe del conto: stessa regola di contoAdOggi (ricavi, affitto o allestimenti nel periodo), chiusi compresi */
   righe: RigaContoNegozio[]
+  /** righe del confronto con l'anno prima: negozi aperti con ricavi in uno dei due anni */
+  confronto: RigaContoNegozio[]
+  /** somma dei negozi come contoAdOggi: ricavi e merce solo dove c'è il costo MODA */
+  totale: { ricavi: number; merce: number; personale: number; affitto: number; spese: number; allestimenti: number; lascia: number }
   sede: { personale: number; affitto: number; spese: number; allestimenti: number } | null
 }
 
 export function contoNegozi(c: Cruscotto, negozi: NegozioRelazione[]): ContoNegozi | null {
   const M = c.meseConto, MM = c.meseModa
   if (!M) return null
-  const righe: RigaContoNegozio[] = []
+  const tutte: (RigaContoNegozio & { nelConto: boolean; chiuso: boolean })[] = []
   c.negozi.forEach((n, k) => {
-    if (n.chiuso) return
     const conto = contoNegozio(n, c)
     const fuori = new Set(negozi[k]?.mesiSenzaRicavi || [])
     const mesi = Array.from({ length: MM }, (_, i) => i).filter(i => !fuori.has(i + 1))
     const ricavi = { ora: somma(mesi.map(i => n.y1[i])), prima: somma(mesi.map(i => n.y0[i])) }
-    if (!(conto.ricavi || conto.affitto || conto.allestimenti || ricavi.prima)) return
     const pct = (m: typeof n.moda1) => (m && m.vendite > 0 ? m.costo / m.vendite : null)
     const p1 = pct(n.moda1), p0 = pct(n.moda0)
-    righe.push({
+    tutte.push({
       nome: n.nome, nuovo: !!negozi[k]?.nuovo, ...conto,
       mesiConto: n.y1.slice(0, M).filter(v => v > 0).length,
       confronto: {
@@ -338,12 +341,23 @@ export function contoNegozi(c: Cruscotto, negozi: NegozioRelazione[]): ContoNego
         mercePct: { ora: p1, prima: p0 },
         margine: { ora: p1 != null && ricavi.ora > 0 ? ricavi.ora * (1 - p1) : null, prima: p0 != null && ricavi.prima > 0 ? ricavi.prima * (1 - p0) : null },
       },
+      nelConto: !!(conto.ricavi || conto.affitto || conto.allestimenti), // come contoAdOggi
+      chiuso: n.chiuso,
     })
   })
+  const righe = tutte.filter(x => x.nelConto)
   if (!righe.length) return null
   righe.sort((a, b) => (b.lascia ?? -Infinity) - (a.lascia ?? -Infinity) || b.ricavi - a.ricavi)
+  const T = { ricavi: 0, merce: 0, personale: 0, affitto: 0, spese: 0, allestimenti: 0 }
+  for (const x of righe) {
+    if (x.merce != null) { T.ricavi += x.ricavi; T.merce += x.merce }
+    T.personale += x.personale; T.affitto += x.affitto; T.spese += x.spese; T.allestimenti += x.allestimenti
+  }
+  const totale = { ...T, lascia: T.ricavi - T.merce - T.personale - T.affitto - T.spese }
+  const confronto = tutte.filter(x => !x.chiuso && (x.confronto.ricavi.ora > 0 || x.confronto.ricavi.prima > 0))
+    .sort((a, b) => b.confronto.ricavi.ora - a.confronto.ricavi.ora)
   const sede = c.sede ? { personale: fino(c.sede.personale, M), affitto: fino(c.sede.affitto, M), spese: fino(c.sede.spese, M), allestimenti: fino(c.sede.allestimenti, M) } : null
-  return { meseConto: M, meseModa: MM, righe, sede }
+  return { meseConto: M, meseModa: MM, righe, confronto, totale, sede }
 }
 
 /** Affitti di competenza di negozi e sede, mese per mese. */

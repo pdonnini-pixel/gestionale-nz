@@ -243,4 +243,18 @@ describe('contoNegozi', () => {
     expect(cn.righe[1].confronto.ricavi.prima).toBe(0)
     expect(cn.righe[1].confronto.margine.prima).toBeNull()
   })
+  it('totale come il conto ad oggi anche con un negozio senza MODA', () => {
+    const raw2: DatiCruscottoRaw = {
+      ...raw,
+      negozi: [...raw.negozi, neg('c', 'GAMMA', '2024-01-01')],
+      ricavi: [...raw.ricavi, { o: 'c', y: 2026, m: 2, netto: 500, lordo: 0, ultimo: '2026-02-28' }],
+      personale: [...raw.personale, { o: 'c', f: null, m: 2, costo: 70, amm: 0, dip: 0 }],
+    }
+    const r2 = costruisciRelazione(costruisciCruscotto(raw2), rel)
+    const g = r2.contoNegozi!.righe.find(x => x.nome === 'Gamma')!
+    expect(g.lascia).toBeNull()
+    const t = r2.contoNegozi!.totale, sede = r2.contoNegozi!.sede!
+    expect(t.lascia - (sede.personale + sede.affitto + sede.spese)).toBeCloseTo(r2.adOggi!.risultato)
+    expect(t.personale).toBe(870)
+  })
 })

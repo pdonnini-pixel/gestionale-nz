@@ -317,7 +317,7 @@ export async function creaPdfRelazione(r: Relazione, frasi: string[], o: Opzioni
     const mC = MESI[cn.meseConto - 1], mM = MESI[cn.meseModa - 1]
     y = titolo('I negozi uno per uno', `Quanto lascia ogni negozio da gennaio a ${mC} ${anno} (ultimo mese con le paghe). Importi senza IVA, in ordine di quanto lascia.`, 30)
     const eO = (v: number | null) => (v == null ? '-' : euroPdf(v))
-    const tot = cn.righe.reduce((t, x) => ({ ricavi: t.ricavi + x.ricavi, merce: t.merce + (x.merce || 0), personale: t.personale + x.personale, affitto: t.affitto + x.affitto, spese: t.spese + x.spese, lascia: t.lascia + (x.lascia || 0), allestimenti: t.allestimenti + x.allestimenti }), { ricavi: 0, merce: 0, personale: 0, affitto: 0, spese: 0, lascia: 0, allestimenti: 0 })
+    const tot = cn.totale
     const sedeTot = cn.sede ? cn.sede.personale + cn.sede.affitto + cn.sede.spese : 0
     const pctR = (v: number | null, den: number) => (v != null && den > 0 ? pulito(nf1.format(v / den * 100)) + '%' : '-')
     const body = cn.righe.map(x => [x.nome + (x.nuovo ? ' (nuovo)' : ''), euroPdf(x.ricavi), eO(x.merce), euroPdf(x.personale), x.affitto ? euroPdf(x.affitto) : x.ricavi > 0 ? 'non registrato' : '-', euroPdf(x.spese), eO(x.lascia), pctR(x.lascia, x.ricavi), x.allestimenti ? euroPdf(x.allestimenti) : '-'])
@@ -345,10 +345,12 @@ export async function creaPdfRelazione(r: Relazione, frasi: string[], o: Opzioni
     if (nuovi.length) note.push(`Aperti durante l'anno: ${nuovi.join(', ')}. Per loro il numero comprende i costi prima dell'apertura e dice ancora poco su come rende il negozio.`)
     const senzaAffitto = cn.righe.filter(x => x.ricavi > 0 && !x.affitto).map(x => x.nome)
     if (senzaAffitto.length) note.push(`Senza fatture d'affitto registrate: ${senzaAffitto.join(', ')}.`)
+    const senzaModa = cn.righe.filter(x => x.merce == null && x.ricavi > 0).map(x => x.nome)
+    if (senzaModa.length) note.push(`Senza report MODA con gli importi: ${senzaModa.join(', ')}. Per loro «Lascia» non si calcola e i loro ricavi restano fuori dal totale.`)
     y = fineY() + 4
     for (const p of note) { font(7.8); const t = doc.splitTextToSize(pulito(p), L - 2 * M); y = spazio(y, t.length * 3.5); font(7.8); colore(GRIGIO); doc.text(t, M, y); y += t.length * 3.5 + 1.5 }
 
-    const confronto = cn.righe.filter(x => x.confronto.ricavi.ora > 0 || x.confronto.ricavi.prima > 0).sort((a, b) => b.confronto.ricavi.ora - a.confronto.ricavi.ora)
+    const confronto = cn.confronto
     y = spazio(y + 8, 50)
     y = titolo(`Ricavi e margine sulla merce, ${anno} contro ${anno0}`, `Gennaio-${mM}. Margine = ricavi meno merce al costo MODA di quell'anno. «Al mese» divide per i mesi in cui il negozio ha incassato.`, y)
     const alMese = (v: number, m: number) => (v > 0 && m > 0 ? euroPdf(v / m) : '-')
@@ -368,10 +370,11 @@ export async function creaPdfRelazione(r: Relazione, frasi: string[], o: Opzioni
     y = spazio(fineY() + 4, 8); font(7.8); colore(GRIGIO)
     const t = doc.splitTextToSize(pulito(`Il conto completo del ${anno0} negozio per negozio non c'è: di quell'anno il gestionale non ha paghe e fatture divise per negozio, solo il bilancio dell'azienda.`), L - 2 * M)
     doc.text(t, M, y)
+    y += t.length * 3.5
   }
 
   // ───── mese per mese ─────
-  y = spazio(fineY() + 16, 60)
+  y = spazio((cn ? y : fineY()) + 16, 60)
   y = titolo('Mese per mese', `Ricavi senza IVA e capi venduti di ogni mese, ${anno} contro ${anno0}.${r.meseParziale ? ` ${MESI[r.meseUltimo - 1].charAt(0).toUpperCase() + MESI[r.meseUltimo - 1].slice(1)} ${anno} è fino al giorno ${r.giornoUltimo}.` : ''}`, y)
   const corto = (v: number) => (v ? (v >= 1000 ? pulito(nf0.format(Math.round(v / 1000))) + 'k' : num(v)) : '-')
   at(doc, {
