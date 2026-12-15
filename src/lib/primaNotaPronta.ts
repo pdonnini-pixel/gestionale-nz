@@ -45,7 +45,8 @@ export type InputPronta = {
   conti: Array<{ nome: string; stato: 'quadra' | 'non_quadra' | 'senza_saldi'; differenza: number | null }>
   /** Quadratura del contante; null se nel periodo non c'è nessuna chiusura di cassa. */
   contante: null | { fondoNoto: boolean; differenza: number | null; nChiusure: number }
-  carte: { estratti: number; addebitiAttesi: number; addebitiTrovati: number; spese: number; speseConFattura: number }
+  /** senzaDocumento: le spese ancora senza fattura né allegato, da nominare nel riquadro. */
+  carte: { estratti: number; addebitiAttesi: number; addebitiTrovati: number; spese: number; speseConFattura: number; senzaDocumento?: Array<{ esercente: string; importo: number; data: string }> }
   incassi: { n: number; senzaNegozio: number; importoSenzaNegozio: number }
   stipendi: { flussi: number; flussiSenzaBuste: number; busteSenzaPagamento: number }
   pagamenti: { n: number; senzaRiscontro: number }
@@ -58,6 +59,15 @@ const eur = (n: number): string => {
   return `${n < 0 ? '-' : ''}${int.replace(/\B(?=(\d{3})+(?!\d))/g, '.')},${dec}`
 }
 const plur = (n: number, uno: string, tanti: string): string => `${n} ${n === 1 ? uno : tanti}`
+
+// Le spese che mancano, per nome: al massimo tre, poi «e altre N».
+// Si contano solo quelle da sistemare, mai «su N»: quelle a posto spariscono
+// dal conto (Patrizio, 15/12/2026).
+const elencoSpese = (xs: Array<{ esercente: string; importo: number; data: string }> | undefined): string => {
+  if (!xs || xs.length === 0) return ''
+  const nomi = xs.slice(0, 3).map(x => `${x.esercente}, ${eur(x.importo)} € del ${x.data}`)
+  return `: ${nomi.join('; ')}${xs.length > 3 ? ` e altre ${xs.length - 3}` : ''}`
+}
 
 export function controlliPerLoStudio(x: InputPronta): Controllo[] {
   const out: Controllo[] = []
@@ -128,7 +138,7 @@ export function controlliPerLoStudio(x: InputPronta): Controllo[] {
   } else if (speseSenza > 0) {
     out.push({
       chiave: 'carte', titolo: 'Carte', stato: 'da_fare',
-      dettaglio: `${plur(speseSenza, 'spesa', 'spese')} su ${x.carte.spese} senza fattura né scontrino${addebitiMancanti > 0 ? `; ${plur(addebitiMancanti, 'estratto', 'estratti')} ancora senza addebito in banca` : ''}.`,
+      dettaglio: `${plur(speseSenza, 'spesa', 'spese')} senza fattura né scontrino${elencoSpese(x.carte.senzaDocumento)}${addebitiMancanti > 0 ? `; ${plur(addebitiMancanti, 'estratto', 'estratti')} ancora senza addebito in banca` : ''}.`,
       cosaFare: 'Nella scheda Carte ogni spesa deve avere la fattura agganciata oppure, con la graffetta, lo scontrino o la ricevuta allegati; se non c\'è niente, il documento va chiesto al fornitore.',
       vai: { vista: 'carte' },
     })
