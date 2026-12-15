@@ -140,6 +140,8 @@ export interface Relazione {
   bilancioOra: Record<string, number> | null
   stima: StimaRisultato | null
   adOggi: ContoAdOggi | null
+  /** il conto di ogni negozio nell'anno e il margine sulla merce contro l'anno prima */
+  contoNegozi: ContoNegozi | null
   /** l'anno prima «dai numeri» (merce MODA), anche quando la stima dalle fatture non si può fare */
   primaNumeri: AnnoPrimaNumeri | null
   /**
@@ -290,6 +292,60 @@ export function contoAdOggi(c: Cruscotto): ContoAdOggi | null {
   return { mese: M, ...T, risultato: T.ricavi - T.merce - T.personale - T.affitto - T.spese }
 }
 
+/**
+ * Negozio per negozio (Patrizio, 15/12/2026: «vorrei vedere anche le performance del singolo outlet in
+ * termine di costi e ricavi»). Il conto è quello della Dashboard (contoNegozio), da gennaio all'ultimo
+ * mese con le paghe. Il confronto con l'anno prima si ferma a ricavi e margine sulla merce, perché dei
+ * costi dell'anno prima negozio per negozio non ci sono paghe né fatture (solo il bilancio, per l'azienda).
+ */
+export interface RigaContoNegozio {
+  nome: string; nuovo: boolean
+  ricavi: number; merce: number | null; personale: number; affitto: number; spese: number; allestimenti: number
+  lascia: number | null
+  mesiConto: number // mesi con ricavi nel periodo del conto
+  confronto: {
+    mesi: Coppia // mesi con ricavi, gennaio-meseModa, senza i mesi che mancano
+    ricavi: Coppia
+    mercePct: { ora: number | null; prima: number | null } // costo MODA su vendite MODA
+    margine: { ora: number | null; prima: number | null } // ricavi meno merce al costo MODA
+  }
+}
+export interface ContoNegozi {
+  meseConto: number; meseModa: number
+  righe: RigaContoNegozio[]
+  sede: { personale: number; affitto: number; spese: number; allestimenti: number } | null
+}
+
+export function contoNegozi(c: Cruscotto, negozi: NegozioRelazione[]): ContoNegozi | null {
+  const M = c.meseConto, MM = c.meseModa
+  if (!M) return null
+  const righe: RigaContoNegozio[] = []
+  c.negozi.forEach((n, k) => {
+    if (n.chiuso) return
+    const conto = contoNegozio(n, c)
+    const fuori = new Set(negozi[k]?.mesiSenzaRicavi || [])
+    const mesi = Array.from({ length: MM }, (_, i) => i).filter(i => !fuori.has(i + 1))
+    const ricavi = { ora: somma(mesi.map(i => n.y1[i])), prima: somma(mesi.map(i => n.y0[i])) }
+    if (!(conto.ricavi || conto.affitto || conto.allestimenti || ricavi.prima)) return
+    const pct = (m: typeof n.moda1) => (m && m.vendite > 0 ? m.costo / m.vendite : null)
+    const p1 = pct(n.moda1), p0 = pct(n.moda0)
+    righe.push({
+      nome: n.nome, nuovo: !!negozi[k]?.nuovo, ...conto,
+      mesiConto: n.y1.slice(0, M).filter(v => v > 0).length,
+      confronto: {
+        mesi: { ora: mesi.filter(i => n.y1[i] > 0).length, prima: mesi.filter(i => n.y0[i] > 0).length },
+        ricavi,
+        mercePct: { ora: p1, prima: p0 },
+        margine: { ora: p1 != null && ricavi.ora > 0 ? ricavi.ora * (1 - p1) : null, prima: p0 != null && ricavi.prima > 0 ? ricavi.prima * (1 - p0) : null },
+      },
+    })
+  })
+  if (!righe.length) return null
+  righe.sort((a, b) => (b.lascia ?? -Infinity) - (a.lascia ?? -Infinity) || b.ricavi - a.ricavi)
+  const sede = c.sede ? { personale: fino(c.sede.personale, M), affitto: fino(c.sede.affitto, M), spese: fino(c.sede.spese, M), allestimenti: fino(c.sede.allestimenti, M) } : null
+  return { meseConto: M, meseModa: MM, righe, sede }
+}
+
 /** Affitti di competenza di negozi e sede, mese per mese. */
 function affittiDiCompetenza(c: Cruscotto): number[] {
   const a = Z()
@@ -416,7 +472,7 @@ export function costruisciRelazione(c: Cruscotto, raw: DatiRelazioneRaw, proiezi
     prezzoPezzo: rapporto(ricaviModa, pezziModa),
     negozi, mesiSenzaRicavi: negozi.filter(n => n.mesiSenzaRicavi.length).map(n => ({ nome: n.nome, mesi: n.mesiSenzaRicavi })),
     mesiDaCaricare: [...new Set(negozi.flatMap(n => n.mesiSenzaRicavi))].sort((a, b) => a - b),
-    mesi, bilancioPrima, bilancioOra, stima, adOggi: contoAdOggi(c),
+    mesi, bilancioPrima, bilancioOra, stima, adOggi: contoAdOggi(c), contoNegozi: contoNegozi(c, negozi),
     // senza ricavi proiettati non c'è un risultato da raccontare: vale la stima, ovunque (revisore, 09/12/2026)
     primaNumeri, proiezione: bilancioOra || !proiezione || !(proiezione.ricavi > 0) ? null : proiezione,
   }

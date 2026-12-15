@@ -202,3 +202,45 @@ describe('risultato dell\'anno da Budget & Controllo', () => {
     expect(risultatoAnno(conBudget)).toEqual({ ricavi: 200, risultato: -20, fonte: 'budget' })
   })
 })
+
+describe('contoNegozi', () => {
+  const neg = (id: string, name: string, apertura: string | null) => ({ id, code: id, name, cc: id, tipo: 'outlet', attivo: true, apertura, chiusura: null })
+  const raw: DatiCruscottoRaw = {
+    anno: 2026, oggi: '2026-12-15',
+    negozi: [neg('a', 'ALFA', '2024-01-01'), neg('b', 'BETA', '2026-03-01'), { ...neg('s', 'SEDE', null), tipo: 'sede' }],
+    ricavi: [
+      ...[1, 2, 3].map(m => ({ o: 'a', y: 2026, m, netto: 1000, lordo: 0, ultimo: `2026-0${m}-28` })),
+      ...[1, 2, 3].map(m => ({ o: 'a', y: 2025, m, netto: 800, lordo: 0, ultimo: `2025-0${m}-28` })),
+      { o: 'b', y: 2026, m: 3, netto: 600, lordo: 0, ultimo: '2026-03-28' },
+    ],
+    budget: [],
+    moda: [
+      { o: 'a', y: 2026, m: 1, ingressi: 0, scontrini: 0, vendite: 100, costo: 40, listino: 0 },
+      { o: 'a', y: 2025, m: 1, ingressi: 0, scontrini: 0, vendite: 100, costo: 50, listino: 0 },
+      { o: 'b', y: 2026, m: 3, ingressi: 0, scontrini: 0, vendite: 100, costo: 40, listino: 0 },
+    ],
+    personale: [{ o: 'a', f: null, m: 3, costo: 600, amm: 0, dip: 0 }, { o: 'b', f: null, m: 3, costo: 200, amm: 0, dip: 0 }, { o: 's', f: null, m: 3, costo: 100, amm: 0, dip: 0 }],
+    costi: [{ cc: null, o: 'a', m: 1, g: 'locazione', v: 300 }, { cc: null, o: 'b', m: 2, g: 'allestimenti', v: 900 }, { cc: null, o: null, m: 2, g: 'servizi', v: 50 }],
+    liquidita: null, scaduto: null,
+  }
+  const rel: DatiRelazioneRaw = { anno: 2026, oggi: '2026-12-15', riferimento: '2026-12-15' } as DatiRelazioneRaw
+  const cn = costruisciRelazione(costruisciCruscotto(raw), rel).contoNegozi!
+  it('conto dell\'anno come la Dashboard, in ordine di quanto lascia, con la sede a parte', () => {
+    expect(cn.meseConto).toBe(3)
+    expect(cn.righe.map(x => x.nome)).toEqual(['Alfa', 'Beta'])
+    const a = cn.righe[0]
+    // 3000 - 40% merce - 600 personale - 300 affitto
+    expect(a.lascia).toBeCloseTo(3000 - 1200 - 600 - 300)
+    expect(cn.righe[1].allestimenti).toBe(900)
+    expect(cn.righe[1].affitto).toBe(0)
+    expect(cn.sede).toEqual({ personale: 100, affitto: 0, spese: 50, allestimenti: 0 })
+  })
+  it('confronto con l\'anno prima: ricavi, mesi aperti e margine sulla merce MODA di ogni anno', () => {
+    const q = cn.righe[0].confronto
+    expect(q.mesi).toEqual({ ora: 3, prima: 3 })
+    expect(q.ricavi).toEqual({ ora: 3000, prima: 2400 })
+    expect(q.margine.ora).toBeCloseTo(1800); expect(q.margine.prima).toBeCloseTo(1200)
+    expect(cn.righe[1].confronto.ricavi.prima).toBe(0)
+    expect(cn.righe[1].confronto.margine.prima).toBeNull()
+  })
+})

@@ -65,6 +65,87 @@ function Classifica({ titolo, righe, formato }: { titolo: string; righe: { nome:
   )
 }
 
+const pctTesto = (v: number | null) => (v == null ? '—' : nf1.format(v * 100) + '%')
+const euroO = (v: number | null) => (v == null ? '—' : euroSegno(v))
+
+/** Conto dell'anno negozio per negozio e margine sulla merce contro l'anno prima. */
+function ContoNegoziScheda({ r, cn }: { r: Relazione; cn: NonNullable<Relazione['contoNegozi']> }) {
+  const mC = MESI_LUNGHI[cn.meseConto - 1], mM = MESI_LUNGHI[cn.meseModa - 1]
+  const tot = cn.righe.reduce((t, x) => ({ ricavi: t.ricavi + x.ricavi, merce: t.merce + (x.merce || 0), personale: t.personale + x.personale, affitto: t.affitto + x.affitto, spese: t.spese + x.spese, lascia: t.lascia + (x.lascia || 0), allestimenti: t.allestimenti + x.allestimenti }), { ricavi: 0, merce: 0, personale: 0, affitto: 0, spese: 0, lascia: 0, allestimenti: 0 })
+  const sedeTot = cn.sede ? cn.sede.personale + cn.sede.affitto + cn.sede.spese : 0
+  const senzaAffitto = cn.righe.filter(x => x.ricavi > 0 && !x.affitto).map(x => x.nome)
+  const nuovi = cn.righe.filter(x => x.nuovo && x.mesiConto > 0 && x.mesiConto < cn.meseConto).map(x => `${x.nome} (${x.mesiConto} ${x.mesiConto === 1 ? 'mese' : 'mesi'})`)
+  const confronto = cn.righe.filter(x => x.confronto.ricavi.ora > 0 || x.confronto.ricavi.prima > 0).sort((a, b) => b.confronto.ricavi.ora - a.confronto.ricavi.ora)
+  const alMese = (v: number | null, m: number) => (v != null && m > 0 ? euro(v / m) : '—')
+  const th = 'py-1.5 pr-3 text-right font-medium', td = 'py-1.5 pr-3 text-right tabular-nums'
+  return (
+    <Scheda titolo="I negozi uno per uno" sotto={`Quanto lascia ogni negozio da gennaio a ${mC} ${r.anno} (ultimo mese con le paghe), e come cambiano ricavi e margine sulla merce rispetto al ${r.anno - 1}. Importi senza IVA.`}>
+      <div className="overflow-x-auto">
+        <table className="w-full min-w-[860px] text-sm">
+          <thead><tr className="border-b border-slate-200 text-xs text-slate-500">
+            <th className="py-1.5 pr-3 text-left font-medium">Negozio</th><th className={th}>Ricavi</th><th className={th}>Merce</th><th className={th}>Personale</th><th className={th}>Affitto</th><th className={th}>Altre spese</th><th className={th}>Lascia</th><th className={th}>Sui ricavi</th><th className={th}>Allestimenti</th>
+          </tr></thead>
+          <tbody>
+            {cn.righe.map(x => (
+              <tr key={x.nome} className="border-b border-slate-100">
+                <td className="py-1.5 pr-3 font-medium text-slate-900">{x.nome}{x.nuovo && <span className="ml-1 text-xs font-normal text-slate-400">nuovo</span>}</td>
+                <td className={td}>{euro(x.ricavi)}</td><td className={td}>{euroO(x.merce)}</td><td className={td}>{euro(x.personale)}</td>
+                <td className={td}>{x.affitto ? euro(x.affitto) : x.ricavi > 0 ? <span className="text-amber-700">non registrato</span> : '—'}</td>
+                <td className={td}>{euro(x.spese)}</td>
+                <td className={`${td} font-semibold ${x.lascia == null ? 'text-slate-400' : x.lascia >= 0 ? 'text-emerald-700' : 'text-red-600'}`}>{euroO(x.lascia)}</td>
+                <td className={`${td} text-slate-500`}>{x.lascia != null && x.ricavi > 0 ? nf1.format(x.lascia / x.ricavi * 100) + '%' : '—'}</td>
+                <td className={`${td} text-slate-500`}>{x.allestimenti ? euro(x.allestimenti) : '—'}</td>
+              </tr>
+            ))}
+            <tr className="border-b border-slate-200 font-semibold">
+              <td className="py-1.5 pr-3">Tutti i negozi</td><td className={td}>{euro(tot.ricavi)}</td><td className={td}>{euro(tot.merce)}</td><td className={td}>{euro(tot.personale)}</td><td className={td}>{euro(tot.affitto)}</td><td className={td}>{euro(tot.spese)}</td>
+              <td className={`${td} ${tot.lascia >= 0 ? 'text-emerald-700' : 'text-red-600'}`}>{euroSegno(tot.lascia)}</td><td className={`${td} text-slate-500`}>{tot.ricavi > 0 ? nf1.format(tot.lascia / tot.ricavi * 100) + '%' : '—'}</td><td className={`${td} text-slate-500`}>{euro(tot.allestimenti)}</td>
+            </tr>
+            {cn.sede && (
+              <tr className="border-b border-slate-100 text-slate-600">
+                <td className="py-1.5 pr-3">Sede</td><td className={td}>—</td><td className={td}>—</td><td className={td}>{euro(cn.sede.personale)}</td><td className={td}>{euro(cn.sede.affitto)}</td><td className={td}>{euro(cn.sede.spese)}</td>
+                <td className={`${td} text-red-600`}>{euroSegno(-sedeTot)}</td><td className={td} /><td className={td}>{cn.sede.allestimenti ? euro(cn.sede.allestimenti) : '—'}</td>
+              </tr>
+            )}
+            <tr className="font-semibold text-slate-900">
+              <td className="py-1.5 pr-3">Dopo la sede</td><td colSpan={5} /><td className={`${td} ${tot.lascia - sedeTot >= 0 ? 'text-emerald-700' : 'text-red-600'}`}>{euroSegno(tot.lascia - sedeTot)}</td><td className={td} />
+              <td className={`${td} text-slate-500`}>{euro(tot.allestimenti + (cn.sede?.allestimenti || 0))}</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <div className="mt-2 space-y-1 text-xs text-slate-500">
+        <p>Lascia = ricavi meno merce al costo MODA, personale, affitto e altre spese. Gli allestimenti sono a parte, perché si pagano una volta sola. Il personale comprende la quota dell'amministratore, divisa in proporzione ai ricavi.</p>
+        {nuovi.length > 0 && <p>Aperti durante l'anno: {nuovi.join(', ')}. Per loro il numero comprende i costi prima dell'apertura e dice ancora poco su come rende il negozio.</p>}
+        {senzaAffitto.length > 0 && <p className="text-amber-700">Senza fatture d'affitto registrate: {senzaAffitto.join(', ')}. Se un affitto si paga, il numero di quel negozio è troppo alto.</p>}
+      </div>
+
+      <h3 className="mb-2 mt-6 text-sm font-semibold text-slate-900">Ricavi e margine sulla merce, {r.anno} contro {r.anno - 1} (gennaio-{mM})</h3>
+      <div className="overflow-x-auto">
+        <table className="w-full min-w-[860px] text-sm">
+          <thead><tr className="border-b border-slate-200 text-xs text-slate-500">
+            <th className="py-1.5 pr-3 text-left font-medium">Negozio</th><th className={th}>Mesi aperti</th><th className={th}>Ricavi {r.anno - 1}</th><th className={th}>Ricavi {r.anno}</th><th className={th}>Var.</th><th className={th}>Al mese {r.anno - 1}</th><th className={th}>Al mese {r.anno}</th><th className={th}>Merce sui ricavi</th><th className={th}>Margine {r.anno - 1}</th><th className={th}>Margine {r.anno}</th>
+          </tr></thead>
+          <tbody>
+            {confronto.map(x => { const q = x.confronto; return (
+              <tr key={x.nome} className="border-b border-slate-100">
+                <td className="py-1.5 pr-3 font-medium text-slate-900">{x.nome}</td>
+                <td className={`${td} text-slate-500`}>{q.mesi.prima || '—'} → {q.mesi.ora || '—'}</td>
+                <td className={`${td} text-slate-500`}>{q.ricavi.prima ? euro(q.ricavi.prima) : '—'}</td><td className={td}>{q.ricavi.ora ? euro(q.ricavi.ora) : '—'}</td>
+                <td className={td}>{q.ricavi.prima > 0 && q.ricavi.ora > 0 ? <Var c={q.ricavi} /> : q.ricavi.ora > 0 ? <span className="text-xs text-slate-400">nuovo</span> : '—'}</td>
+                <td className={`${td} text-slate-500`}>{alMese(q.ricavi.prima || null, q.mesi.prima)}</td><td className={td}>{alMese(q.ricavi.ora || null, q.mesi.ora)}</td>
+                <td className={td}>{pctTesto(q.mercePct.prima)} → {pctTesto(q.mercePct.ora)}</td>
+                <td className={`${td} text-slate-500`}>{euroO(q.margine.prima)}</td><td className={td}>{euroO(q.margine.ora)}</td>
+              </tr>
+            ) })}
+          </tbody>
+        </table>
+      </div>
+      <p className="mt-2 text-xs text-slate-500">Margine = ricavi meno merce al costo dei report MODA di quell'anno. «Al mese» divide per i mesi in cui il negozio ha incassato, così un negozio aperto a metà {r.anno - 1} si confronta in modo giusto. Il conto completo del {r.anno - 1} negozio per negozio non c'è: di quell'anno il gestionale non ha paghe e fatture divise per negozio, solo il bilancio dell'azienda.</p>
+    </Scheda>
+  )
+}
+
 export default function RelazioneSoci() {
   const { profile } = useAuth()
   const companyId = profile?.company_id ?? null
@@ -307,6 +388,9 @@ export default function RelazioneSoci() {
             </details>
           : corpoStima)}
       </Scheda>
+
+      {/* I negozi uno per uno */}
+      {r.contoNegozi && <ContoNegoziScheda r={r} cn={r.contoNegozi} />}
 
       {/* Classifiche */}
       <div>
