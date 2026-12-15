@@ -310,8 +310,71 @@ export async function creaPdfRelazione(r: Relazione, frasi: string[], o: Opzioni
     doc.text(pulito(`Il negozio che vende più capi è ${topPezzi.nome}, con ${num(topPezzi.pezzi.ora)} capi (${pM}).`), M, y)
   }
 
+  // ───── i negozi uno per uno: conto dell'anno e margine sulla merce ─────
+  const cn = r.contoNegozi
+  if (cn) {
+    doc.addPage(); testata()
+    const mC = MESI[cn.meseConto - 1], mM = MESI[cn.meseModa - 1]
+    y = titolo('I negozi uno per uno', `Quanto lascia ogni negozio da gennaio a ${mC} ${anno} (ultimo mese con le paghe). Importi senza IVA, in ordine di quanto lascia.`, 30)
+    const eO = (v: number | null) => (v == null ? '-' : euroPdf(v))
+    const tot = cn.totale
+    const sedeTot = cn.sede ? cn.sede.personale + cn.sede.affitto + cn.sede.spese : 0
+    const pctR = (v: number | null, den: number) => (v != null && den > 0 ? pulito(nf1.format(v / den * 100)) + '%' : '-')
+    const body = cn.righe.map(x => [x.nome + (x.nuovo ? ' (nuovo)' : ''), euroPdf(x.ricavi), eO(x.merce), euroPdf(x.personale), x.affitto ? euroPdf(x.affitto) : x.ricavi > 0 ? 'non registrato' : '-', euroPdf(x.spese), eO(x.lascia), pctR(x.lascia, x.ricavi), x.allestimenti ? euroPdf(x.allestimenti) : '-'])
+    body.push(['Tutti i negozi', euroPdf(tot.ricavi), euroPdf(tot.merce), euroPdf(tot.personale), euroPdf(tot.affitto), euroPdf(tot.spese), euroPdf(tot.lascia), pctR(tot.lascia, tot.ricavi), euroPdf(tot.allestimenti)])
+    if (cn.sede) body.push(['Sede', '-', '-', euroPdf(cn.sede.personale), euroPdf(cn.sede.affitto), euroPdf(cn.sede.spese), euroPdf(-sedeTot), '', cn.sede.allestimenti ? euroPdf(cn.sede.allestimenti) : '-'])
+    body.push(['Dopo la sede', '', '', '', '', '', euroPdf(tot.lascia - sedeTot), '', euroPdf(tot.allestimenti + (cn.sede?.allestimenti || 0))])
+    const nRighe = cn.righe.length
+    at(doc, {
+      ...stileTabella, startY: y,
+      styles: { ...stileTabella.styles, fontSize: 7.8 },
+      head: [['Negozio', 'Ricavi', 'Merce', 'Personale', 'Affitto', 'Altre spese', 'Lascia', 'Sui ricavi', 'Allestimenti']],
+      body,
+      columnStyles: { 0: { fontStyle: 'bold', cellWidth: 34 } },
+      didParseCell: (d: { section: string; row: { index: number }; column: { index: number }; cell: { text: string[]; styles: { textColor: unknown; halign: string; fontStyle: string } } }) => {
+        if (d.column.index > 0) d.cell.styles.halign = 'right'
+        if (d.section !== 'body') return
+        if (d.row.index >= nRighe) d.cell.styles.fontStyle = 'bold'
+        const t = d.cell.text.join('')
+        if (d.column.index === 6 && t !== '-') d.cell.styles.textColor = t.startsWith('-') ? ROSSO : VERDE
+        if (d.column.index === 4 && t === 'non registrato') d.cell.styles.textColor = [180, 83, 9]
+      },
+    })
+    const note = ['Lascia = ricavi meno merce al costo MODA, personale, affitto e altre spese. Gli allestimenti sono a parte, perché si pagano una volta sola. Il personale comprende la quota dell\'amministratore, divisa in proporzione ai ricavi.']
+    const nuovi = cn.righe.filter(x => x.nuovo && x.mesiConto > 0 && x.mesiConto < cn.meseConto).map(x => `${x.nome} (${x.mesiConto} ${x.mesiConto === 1 ? 'mese' : 'mesi'})`)
+    if (nuovi.length) note.push(`Aperti durante l'anno: ${nuovi.join(', ')}. Per loro il numero comprende i costi prima dell'apertura e dice ancora poco su come rende il negozio.`)
+    const senzaAffitto = cn.righe.filter(x => x.ricavi > 0 && !x.affitto).map(x => x.nome)
+    if (senzaAffitto.length) note.push(`Senza fatture d'affitto registrate: ${senzaAffitto.join(', ')}.`)
+    const senzaModa = cn.righe.filter(x => x.merce == null && x.ricavi > 0).map(x => x.nome)
+    if (senzaModa.length) note.push(`Senza report MODA con gli importi: ${senzaModa.join(', ')}. Per loro «Lascia» non si calcola e i loro ricavi restano fuori dal totale.`)
+    y = fineY() + 4
+    for (const p of note) { font(7.8); const t = doc.splitTextToSize(pulito(p), L - 2 * M); y = spazio(y, t.length * 3.5); font(7.8); colore(GRIGIO); doc.text(t, M, y); y += t.length * 3.5 + 1.5 }
+
+    const confronto = cn.confronto
+    y = spazio(y + 8, 50)
+    y = titolo(`Ricavi e margine sulla merce, ${anno} contro ${anno0}`, `Gennaio-${mM}. Margine = ricavi meno merce al costo MODA di quell'anno. «Al mese» divide per i mesi in cui il negozio ha incassato.`, y)
+    const alMese = (v: number, m: number) => (v > 0 && m > 0 ? euroPdf(v / m) : '-')
+    const pc = (v: number | null) => (v == null ? '-' : pulito(nf1.format(v * 100)))
+    at(doc, {
+      ...stileTabella, startY: y,
+      styles: { ...stileTabella.styles, fontSize: 7.4 },
+      head: [['Negozio', 'Mesi', `Ricavi ${anno0}`, `Ricavi ${anno}`, 'Var.', `Al mese ${anno0}`, `Al mese ${anno}`, 'Merce % sui ricavi', `Margine ${anno0}`, `Margine ${anno}`]],
+      body: confronto.map(x => { const q = x.confronto; return [
+        x.nome, `${q.mesi.prima || '-'} > ${q.mesi.ora || '-'}`, q.ricavi.prima ? euroPdf(q.ricavi.prima) : '-', q.ricavi.ora ? euroPdf(q.ricavi.ora) : '-',
+        q.ricavi.prima > 0 && q.ricavi.ora > 0 ? varPdf(q.ricavi) : q.ricavi.ora > 0 ? 'nuovo' : '-',
+        alMese(q.ricavi.prima, q.mesi.prima), alMese(q.ricavi.ora, q.mesi.ora), `${pc(q.mercePct.prima)} > ${pc(q.mercePct.ora)}`, eO(q.margine.prima), eO(q.margine.ora),
+      ] }),
+      columnStyles: { 0: { fontStyle: 'bold', cellWidth: 25 }, 1: { cellWidth: 14 }, 7: { cellWidth: 20 } },
+      didParseCell: celle([1, 2, 3, 4, 5, 6, 7, 8, 9], [4]),
+    })
+    y = spazio(fineY() + 4, 8); font(7.8); colore(GRIGIO)
+    const t = doc.splitTextToSize(pulito(`Il conto completo del ${anno0} negozio per negozio non c'è: di quell'anno il gestionale non ha paghe e fatture divise per negozio, solo il bilancio dell'azienda.`), L - 2 * M)
+    doc.text(t, M, y)
+    y += t.length * 3.5
+  }
+
   // ───── mese per mese ─────
-  y = spazio(fineY() + 16, 60)
+  y = spazio((cn ? y : fineY()) + 16, 60)
   y = titolo('Mese per mese', `Ricavi senza IVA e capi venduti di ogni mese, ${anno} contro ${anno0}.${r.meseParziale ? ` ${MESI[r.meseUltimo - 1].charAt(0).toUpperCase() + MESI[r.meseUltimo - 1].slice(1)} ${anno} è fino al giorno ${r.giornoUltimo}.` : ''}`, y)
   const corto = (v: number) => (v ? (v >= 1000 ? pulito(nf0.format(Math.round(v / 1000))) + 'k' : num(v)) : '-')
   at(doc, {
