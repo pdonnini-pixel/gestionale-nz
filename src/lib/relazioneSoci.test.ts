@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import { costruisciCruscotto, type DatiCruscottoRaw } from './cruscotto'
 import {
-  regioneDelNegozio, stimaRisultato, risultatoStessaResa, puntoPareggio, costruisciRelazione, frasiAssemblea, variazione,
+  regioneDelNegozio, stimaRisultato, risultatoStessaResa, puntoPareggio, costruisciRelazione, frasiAssemblea, variazione, schedeNegozi,
   type DatiRelazioneRaw,
 } from './relazioneSoci'
 
@@ -332,6 +332,23 @@ describe('schedeNegozi', () => {
     expect(d.mercePct.prima).toBeCloseTo(0.6)
     // la somma torna a ricavi meno merce meno i costi del bilancio
     expect(s3.totale.risultato.prima).toBeCloseTo((2400 - 1200) + (800 - 480) - 1200)
+  })
+  it('dalle schede al risultato dell\'anno: allestimenti al loro negozio, il resto sui ricavi, la somma torna', () => {
+    const raw4: DatiCruscottoRaw = { ...raw, costi: [...raw.costi, { cc: null, o: 'b', m: 2, g: 'allestimenti', v: 900 }] }
+    const c4 = costruisciCruscotto(raw4)
+    const base = costruisciRelazione(c4, rel).schedeNegozi!
+    const sn = schedeNegozi(c4, costruisciRelazione(c4, rel).contoNegozi, { totale_personale: 4800 }, { ora: { risultato: -2000, fonte: 'budget' }, prima: -500 })!
+    const a4 = sn.schede.find(s => s.nome === 'Alfa')!, b4 = sn.schede.find(s => s.nome === 'Beta')!
+    expect(b4.allestimenti).toBe(900)
+    expect(sn.chiusura.ora!.generali).toBeCloseTo(-2000 - base.totale.risultato.ora + 900)
+    expect(a4.generali.ora! / b4.generali.ora!).toBeCloseTo(3000 / 600) // in proporzione ai ricavi
+    expect(a4.finale.ora! + b4.finale.ora!).toBeCloseTo(-2000)
+    expect(a4.finale.prima!).toBeCloseTo(-500) // l'anno prima un negozio solo: prende tutto
+    expect(b4.finale.prima).toBeNull()
+  })
+  it('senza risultato dell\'anno le schede si fermano dopo la sede', () => {
+    expect(sn.chiusura.ora).toBeNull()
+    expect(a.finale.ora).toBeNull()
   })
   it('senza bilancio dell\'anno prima niente stima del risultato', () => {
     const s2 = costruisciRelazione(costruisciCruscotto(raw), { ...rel, bilancio: [] }).schedeNegozi!
