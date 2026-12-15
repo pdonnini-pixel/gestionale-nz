@@ -1063,6 +1063,11 @@ export default function PrimaNota() {
     // scontrino, ricevuta o fattura in PDF allegati alla riga (Patrizio, 15/12/2026).
     conDocumento: carte.reduce((a, c, ci) => a + c.lines.filter((l, li) => l.amount < 0 && (cartePay[ci].has(li) || (allegatiCarta[l.id] ?? 0) > 0)).length, 0)
       + carteDebito.reduce((a, g, gi) => a + g.lines.filter((l, li) => carteDebitoPay[gi].has(li) || (allegatiCarta[l.id] ?? 0) > 0).length, 0),
+    // Quelle che mancano, per nominarle nel riquadro «Pronto per lo studio?».
+    senzaDocumento: [
+      ...carte.flatMap((c, ci) => c.lines.filter((l, li) => l.amount < 0 && !cartePay[ci].has(li) && !((allegatiCarta[l.id] ?? 0) > 0))),
+      ...carteDebito.flatMap((g, gi) => g.lines.filter((l, li) => !carteDebitoPay[gi].has(li) && !((allegatiCarta[l.id] ?? 0) > 0))),
+    ].map(l => ({ esercente: l.description.replace(/\s+/g, ' ').trim() || 'spesa senza descrizione', importo: Math.abs(l.amount), data: fmtDate(l.purchase_date) })),
   }), [carte, cartePay, cardTx, carteDebito, carteDebitoPay, allegatiCarta])
 
   // Import: legge il file (PDF via pdf.js, Excel via SheetJS) e propone l'anteprima
@@ -1260,7 +1265,7 @@ export default function PrimaNota() {
       contante: quadContante.cassa ? { fondoNoto: quadContante.cassa.fondo_iniziale != null, differenza: quadContante.cassa.differenza, nChiusure: quadContante.cassa.n_chiusure } : null,
       carte: {
         estratti: carteTot.n, addebitiAttesi: carteTot.addebitiAttesi, addebitiTrovati: carteTot.addebitiTrovati,
-        spese: carteTot.speseN + carteTot.debitoN, speseConFattura: carteTot.conDocumento,
+        spese: carteTot.speseN + carteTot.debitoN, speseConFattura: carteTot.conDocumento, senzaDocumento: carteTot.senzaDocumento,
       },
       incassi: { n: incassi.length, senzaNegozio: senzaNeg.length, importoSenzaNegozio: r2(senzaNeg.reduce((t, x) => t + Number(x.m.amount), 0)) },
       stipendi: { flussi: stipendi.n_flussi, flussiSenzaBuste: stipendi.flussi_non_abbinati.length, busteSenzaPagamento: stipendi.n_buste_non_abbinate },
