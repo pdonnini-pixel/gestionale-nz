@@ -59,12 +59,18 @@ type Voce = { key: string; nome: string; stato: 'attesa' | 'salvataggio' | 'fatt
 export async function contaAllegatiMovimenti(ids: string[], tabella: TabellaAllegati = TABELLA_MOVIMENTI): Promise<Record<string, number>> {
   const out: Record<string, number> = {}
   if (ids.length === 0) return out
-  const { data } = await supabase.from('import_documents')
+  // A blocchi: con un periodo lungo gli id sono centinaia e una sola richiesta
+  // supererebbe la lunghezza dell'indirizzo o il tetto di righe di PostgREST.
+  const blocchi: string[][] = []
+  for (let i = 0; i < ids.length; i += 150) blocchi.push(ids.slice(i, i + 150))
+  const risposte = await Promise.all(blocchi.map(b => supabase.from('import_documents')
     .select('reference_id')
     .eq('reference_table', tabella)
     .is('superseded_at', null)
-    .in('reference_id', ids)
-  for (const r of (data ?? []) as Array<{ reference_id: string | null }>) {
+    .in('reference_id', b)
+    .limit(5000)))
+  const data = risposte.flatMap(r => (r.data ?? []) as Array<{ reference_id: string | null }>)
+  for (const r of data) {
     if (r.reference_id) out[r.reference_id] = (out[r.reference_id] ?? 0) + 1
   }
   return out

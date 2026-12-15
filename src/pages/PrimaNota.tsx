@@ -1030,6 +1030,28 @@ export default function PrimaNota() {
     ...carte.flatMap((c, ci) => (c.isPrepagata && c.saldo ? conSaldoProgressivo(c.lines, c.saldo.saldo_iniziale).map(x => buildCartaRow(c.label, x.line, cartePay[ci].get(x.index), riscontroOf(ci, x.index), fmtDate, x.saldo, negozioFattura(cartePay[ci].get(x.index)))) : c.lines.map((l, li) => buildCartaRow(c.label, l, cartePay[ci].get(li), riscontroOf(ci, li), fmtDate, null, negozioFattura(cartePay[ci].get(li)))))),
     ...carteDebito.flatMap((g, gi) => g.lines.map((l, li) => buildCartaRow(g.label, l, carteDebitoPay[gi].get(li), riscontroDebito(g.bankName, l), fmtDate, null, negozioFattura(carteDebitoPay[gi].get(li))))),
   ], [carte, cartePay, riscontroOf, carteDebito, carteDebitoPay, riscontroDebito, negozioFattura])
+  // Allegati (scontrini, ricevute) delle righe delle carte. Solo a video: il
+  // file della Prima Nota (Excel, CSV) non cambia. Le righe degli estratti carta
+  // si legano a card_transactions; le carte di debito sono movimenti del conto e
+  // usano gli stessi allegati di Banche → Movimenti.
+  const [allegatiCarta, setAllegatiCarta] = useState<Record<string, number>>({})
+  const [allegatiDi, setAllegatiDi] = useState<{ riga: MovimentoLite; tabella: TabellaAllegati } | null>(null)
+  const idsRigheCarta = useMemo(() => carte.flatMap(c => c.lines.map(l => l.id)).join(','), [carte])
+  const idsRigheDebito = useMemo(() => carteDebito.flatMap(g => g.lines.map(l => l.id)).join(','), [carteDebito])
+  // Si contano in ogni vista: servono anche al riquadro «Pronto per lo studio?»,
+  // dove una spesa con lo scontrino o la ricevuta allegata ha il suo documento
+  // (Patrizio, 15/12/2026).
+  useEffect(() => {
+    let vivo = true
+    Promise.all([
+      contaAllegatiMovimenti(idsRigheCarta ? idsRigheCarta.split(',') : [], TABELLA_RIGHE_CARTA),
+      contaAllegatiMovimenti(idsRigheDebito ? idsRigheDebito.split(',') : [], TABELLA_MOVIMENTI),
+    ]).then(([a, b]) => { if (vivo) setAllegatiCarta({ ...a, ...b }) })
+    return () => { vivo = false }
+  }, [idsRigheCarta, idsRigheDebito])
+  const aggiornaAllegatiCarta = useCallback((id: string, quanti: number) => {
+    setAllegatiCarta(m => (m[id] === quanti ? m : { ...m, [id]: quanti }))
+  }, [])
   const carteTot = useMemo(() => ({
     n: carte.length, spese: r2(carte.reduce((a, c) => a + c.tot.spese, 0)), accrediti: r2(carte.reduce((a, c) => a + c.tot.accrediti, 0)),
     righe: carte.reduce((a, c) => a + c.lines.length, 0), senzaRighe: carte.filter(c => c.lines.length === 0).length,
@@ -1037,7 +1059,11 @@ export default function PrimaNota() {
     fattureAgganciate: cartePay.reduce((a, m) => a + m.size, 0), speseN: carte.reduce((a, c) => a + c.lines.filter(l => l.amount < 0).length, 0),
     saldoPrepagata: (() => { const pre = carte.filter(c => c.isPrepagata && c.saldo).sort((a, b) => ((a.period?.year ?? 0) - (b.period?.year ?? 0)) || ((a.period?.month ?? 0) - (b.period?.month ?? 0))); return pre.length > 0 ? pre[pre.length - 1].saldo!.saldo_finale : null })(),
     debitoCarte: carteDebito.length, debitoN: carteDebito.reduce((a, g) => a + g.lines.length, 0), debitoSpese: r2(carteDebito.reduce((a, g) => a + g.tot.spese, 0)), debitoFatture: carteDebitoPay.reduce((a, m) => a + m.size, 0),
-  }), [carte, cartePay, cardTx, carteDebito, carteDebitoPay])
+    // Spese con il documento: fattura dello Scadenzario agganciata oppure
+    // scontrino, ricevuta o fattura in PDF allegati alla riga (Patrizio, 15/12/2026).
+    conDocumento: carte.reduce((a, c, ci) => a + c.lines.filter((l, li) => l.amount < 0 && (cartePay[ci].has(li) || (allegatiCarta[l.id] ?? 0) > 0)).length, 0)
+      + carteDebito.reduce((a, g, gi) => a + g.lines.filter((l, li) => carteDebitoPay[gi].has(li) || (allegatiCarta[l.id] ?? 0) > 0).length, 0),
+  }), [carte, cartePay, cardTx, carteDebito, carteDebitoPay, allegatiCarta])
 
   // Import: legge il file (PDF via pdf.js, Excel via SheetJS) e propone l'anteprima
   const parseCardFile = useCallback(async (file: File): Promise<CardStatementParsed> => {
@@ -1234,7 +1260,7 @@ export default function PrimaNota() {
       contante: quadContante.cassa ? { fondoNoto: quadContante.cassa.fondo_iniziale != null, differenza: quadContante.cassa.differenza, nChiusure: quadContante.cassa.n_chiusure } : null,
       carte: {
         estratti: carteTot.n, addebitiAttesi: carteTot.addebitiAttesi, addebitiTrovati: carteTot.addebitiTrovati,
-        spese: carteTot.speseN + carteTot.debitoN, speseConFattura: carteTot.fattureAgganciate + carteTot.debitoFatture,
+        spese: carteTot.speseN + carteTot.debitoN, speseConFattura: carteTot.conDocumento,
       },
       incassi: { n: incassi.length, senzaNegozio: senzaNeg.length, importoSenzaNegozio: r2(senzaNeg.reduce((t, x) => t + Number(x.m.amount), 0)) },
       stipendi: { flussi: stipendi.n_flussi, flussiSenzaBuste: stipendi.flussi_non_abbinati.length, busteSenzaPagamento: stipendi.n_buste_non_abbinate },
@@ -1662,26 +1688,6 @@ export default function PrimaNota() {
     }
   }
 
-  // Allegati (scontrini, ricevute) delle righe delle carte. Solo a video: il
-  // file della Prima Nota (Excel, CSV) non cambia. Le righe degli estratti carta
-  // si legano a card_transactions; le carte di debito sono movimenti del conto e
-  // usano gli stessi allegati di Banche → Movimenti.
-  const [allegatiCarta, setAllegatiCarta] = useState<Record<string, number>>({})
-  const [allegatiDi, setAllegatiDi] = useState<{ riga: MovimentoLite; tabella: TabellaAllegati } | null>(null)
-  const idsRigheCarta = useMemo(() => carte.flatMap(c => c.lines.map(l => l.id)).join(','), [carte])
-  const idsRigheDebito = useMemo(() => carteDebito.flatMap(g => g.lines.map(l => l.id)).join(','), [carteDebito])
-  useEffect(() => {
-    if (view !== 'carte') return
-    let vivo = true
-    Promise.all([
-      contaAllegatiMovimenti(idsRigheCarta ? idsRigheCarta.split(',') : [], TABELLA_RIGHE_CARTA),
-      contaAllegatiMovimenti(idsRigheDebito ? idsRigheDebito.split(',') : [], TABELLA_MOVIMENTI),
-    ]).then(([a, b]) => { if (vivo) setAllegatiCarta({ ...a, ...b }) })
-    return () => { vivo = false }
-  }, [view, idsRigheCarta, idsRigheDebito])
-  const aggiornaAllegatiCarta = useCallback((id: string, quanti: number) => {
-    setAllegatiCarta(m => (m[id] === quanti ? m : { ...m, [id]: quanti }))
-  }, [])
   const chiudiAllegati = useCallback(() => setAllegatiDi(null), [])
   const Graffetta = ({ id, onApri }: { id: string; onApri: () => void }) => {
     const n = allegatiCarta[id] ?? 0

@@ -128,8 +128,8 @@ export function controlliPerLoStudio(x: InputPronta): Controllo[] {
   } else if (speseSenza > 0) {
     out.push({
       chiave: 'carte', titolo: 'Carte', stato: 'da_fare',
-      dettaglio: `${plur(speseSenza, 'spesa', 'spese')} su ${x.carte.spese} senza fattura agganciata${addebitiMancanti > 0 ? `; ${plur(addebitiMancanti, 'estratto', 'estratti')} ancora senza addebito in banca` : ''}.`,
-      cosaFare: 'Aggancia la fattura a ogni spesa nella scheda Carte; se la fattura non c\'è, va chiesta al fornitore.',
+      dettaglio: `${plur(speseSenza, 'spesa', 'spese')} su ${x.carte.spese} senza fattura né scontrino${addebitiMancanti > 0 ? `; ${plur(addebitiMancanti, 'estratto', 'estratti')} ancora senza addebito in banca` : ''}.`,
+      cosaFare: 'Nella scheda Carte ogni spesa deve avere la fattura agganciata oppure, con la graffetta, lo scontrino o la ricevuta allegati; se non c\'è niente, il documento va chiesto al fornitore.',
       vai: { vista: 'carte' },
     })
   } else if (addebitiMancanti > 0) {
@@ -139,7 +139,7 @@ export function controlliPerLoStudio(x: InputPronta): Controllo[] {
       vai: { vista: 'carte' },
     })
   } else {
-    out.push({ chiave: 'carte', titolo: 'Carte', stato: 'ok', dettaglio: 'Ogni spesa ha la sua fattura e ogni estratto il suo addebito.' })
+    out.push({ chiave: 'carte', titolo: 'Carte', stato: 'ok', dettaglio: 'Ogni spesa ha la sua fattura o il suo scontrino, e ogni estratto il suo addebito.' })
   }
 
   out.push(x.incassi.senzaNegozio === 0

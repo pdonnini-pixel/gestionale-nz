@@ -36,7 +36,7 @@ describe('Pronto per lo studio?', () => {
     expect(stato(nz, 'da_chiarire')).toMatchObject({ stato: 'da_fare', dettaglio: '5 movimenti senza spiegazione, 10.914,46 € in tutto.', vai: { vista: 'banca', tipo: 'da_chiarire' } })
     expect(stato(nz, 'quadratura').dettaglio).toBe('Non quadra: BCC Valdarno (75,91 €).')
     expect(stato(nz, 'contante')).toMatchObject({ stato: 'avviso', dettaglio: 'Differenza di cassa -1,59 € su 236 chiusure.' })
-    expect(stato(nz, 'carte').dettaglio).toBe('14 spese su 20 senza fattura agganciata.')
+    expect(stato(nz, 'carte').dettaglio).toBe('14 spese su 20 senza fattura né scontrino.')
     expect(stato(nz, 'incassi').dettaglio).toBe('4 incassi senza negozio per 2.449,06 €.')
     expect(stato(nz, 'pagamenti').stato).toBe('avviso')
   })
