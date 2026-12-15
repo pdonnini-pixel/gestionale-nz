@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { costruisciCruscotto, type DatiCruscottoRaw } from './cruscotto'
+import { costruisciCruscotto, somma, type DatiCruscottoRaw } from './cruscotto'
 import {
   regioneDelNegozio, stimaRisultato, risultatoStessaResa, puntoPareggio, costruisciRelazione, frasiAssemblea, variazione, schedeNegozi,
   type DatiRelazioneRaw,
@@ -345,6 +345,26 @@ describe('schedeNegozi', () => {
     expect(a4.finale.ora! + b4.finale.ora!).toBeCloseTo(-2000)
     expect(a4.finale.prima!).toBeCloseTo(-500) // l'anno prima un negozio solo: prende tutto
     expect(b4.finale.prima).toBeNull()
+  })
+  it('con un negozio senza MODA la somma delle schede torna lo stesso al risultato dell\'anno', () => {
+    const raw5: DatiCruscottoRaw = {
+      ...raw,
+      negozi: [...raw.negozi, neg('c', 'GAMMA', '2024-01-01')],
+      ricavi: [...raw.ricavi, { o: 'c', y: 2026, m: 2, netto: 500, lordo: 0, ultimo: '2026-02-28' }, { o: 'c', y: 2025, m: 2, netto: 300, lordo: 0, ultimo: '2025-02-28' }],
+      personale: [...raw.personale, { o: 'c', f: null, m: 2, costo: 70, amm: 0, dip: 0 }],
+      costi: [...raw.costi, { cc: null, o: 'c', m: 2, g: 'allestimenti', v: 40 }],
+    }
+    const c5 = costruisciCruscotto(raw5)
+    const sn5 = schedeNegozi(c5, costruisciRelazione(c5, rel).contoNegozi, { totale_personale: 4800 }, { ora: { risultato: -2000, fonte: 'budget' }, prima: -500 })!
+    const g5 = sn5.schede.find(s => s.nome === 'Gamma')!
+    expect(g5.finale.ora).toBeNull(); expect(g5.finale.prima).toBeNull()
+    expect(g5.costi.prima).toBeGreaterThan(0)
+    expect(somma(sn5.schede.map(s => s.finale.ora ?? 0))).toBeCloseTo(-2000)
+    expect(somma(sn5.schede.map(s => s.finale.prima ?? 0))).toBeCloseTo(-500)
+    // il passaggio della tabella torna anche lui
+    const ch = sn5.chiusura
+    expect(sn5.totale.risultato.ora - ch.ora!.allestimenti + ch.ora!.generali).toBeCloseTo(-2000)
+    expect(sn5.totale.risultato.prima + ch.prima!.generali).toBeCloseTo(-500)
   })
   it('senza risultato dell\'anno le schede si fermano dopo la sede', () => {
     expect(sn.chiusura.ora).toBeNull()

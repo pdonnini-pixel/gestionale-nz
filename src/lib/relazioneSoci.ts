@@ -492,17 +492,22 @@ export function schedeNegozi(
   if (anno.ora && ricOra > 0) {
     const generali = anno.ora.risultato - totRis.ora + allestOra
     chiusura.ora = { risultato: anno.ora.risultato, fonte: anno.ora.fonte, generali, allestimenti: allestOra }
-    for (const s of schede) if (s.risultato.ora != null) {
-      s.generali.ora = generali * s.ricavi.ora / ricOra
-      s.finale.ora = s.risultato.ora - s.allestimenti + s.generali.ora
+    // sulle schede con un risultato: i costi dei negozi senza MODA entrano nei costi generali da dividere
+    const con = schede.filter(s => s.risultato.ora != null)
+    const daDividere = anno.ora.risultato - somma(con.map(s => s.risultato.ora as number)) + somma(con.map(s => s.allestimenti))
+    for (const s of con) {
+      s.generali.ora = daDividere * s.ricavi.ora / ricOra
+      s.finale.ora = (s.risultato.ora as number) - s.allestimenti + s.generali.ora
     }
   }
   if (anno.prima != null && bilancioPrima && k > 0 && ricPrima > 0) {
     const generali = anno.prima - totRis.prima
     chiusura.prima = { risultato: anno.prima, generali, allestimenti: 0 }
-    for (const s of schede) if (s.risultato.prima != null) {
-      s.generali.prima = generali * s.ricavi.prima / ricPrima
-      s.finale.prima = s.risultato.prima + s.generali.prima
+    const con = schede.filter(s => s.risultato.prima != null)
+    const daDividere = anno.prima - somma(con.map(s => s.risultato.prima as number))
+    for (const s of con) {
+      s.generali.prima = daDividere * s.ricavi.prima / ricPrima
+      s.finale.prima = (s.risultato.prima as number) + s.generali.prima
     }
   }
   return {
