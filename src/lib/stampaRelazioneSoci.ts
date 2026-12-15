@@ -310,6 +310,68 @@ export async function creaPdfRelazione(r: Relazione, frasi: string[], o: Opzioni
     doc.text(pulito(`Il negozio che vende più capi è ${topPezzi.nome}, con ${num(topPezzi.pezzi.ora)} capi (${pM}).`), M, y)
   }
 
+  // ───── schede dei negozi, anno su anno (stesse delle «Schede outlet», con l'anno prima stimato) ─────
+  const sn = r.schedeNegozi
+  if (sn) {
+    doc.addPage(); testata()
+    const mC = MESI[sn.meseConto - 1]
+    y = titolo('Schede dei negozi, anno su anno', `Gennaio-${mC}, ${anno0} contro ${anno}, stessi mesi. Importi senza IVA, prima di allestimenti, ammortamenti, interessi e imposte.`, 30)
+    const W = (L - 2 * M - 6) / 2, HC = 48
+    const eO = (v: number | null) => (v == null ? '-' : euroPdf(v))
+    const coloreRis = (v: number | null) => colore(v == null ? GRIGIO : v >= 0 ? VERDE : ROSSO)
+    sn.schede.forEach((s, i) => {
+      const col = i % 2
+      if (col === 0 && i > 0) y += HC + 3.5
+      if (col === 0) y = spazio(y, HC)
+      const x = M + col * (W + 6), y0 = y
+      const aperto = s.ricavi.prima > 0
+      doc.setDrawColor(226, 232, 240); doc.setLineWidth(0.3); doc.roundedRect(x, y0, W, HC, 2, 2)
+      doc.setFillColor(BLU[0], BLU[1], BLU[2]); doc.rect(x + 0.6, y0 + 0.3, W - 1.2, 1, 'F')
+      font(10, true); colore(SCURO); doc.text(pulito(s.nome), x + 4, y0 + 7)
+      if (!aperto || s.mesi.ora === 0) { font(7); colore(GRIGIO); doc.text(aperto ? 'chiuso' : `nuovo nel ${anno}`, x + W - 4, y0 + 7, { align: 'right' }) }
+      font(13, true); colore(SCURO); doc.text(euroPdf(s.ricavi.ora), x + 4, y0 + 14)
+      font(7.5); colore(GRIGIO)
+      doc.text(aperto ? pulito(`${varPdf(s.ricavi)} · ${anno0}: ${euroPdf(s.ricavi.prima)}`) : `nessun incasso nel ${anno0}`, x + W - 4, y0 + 14, { align: 'right' })
+      const media = s.mediaMese.ora != null ? ` · al mese ${s.mediaMese.prima != null ? euroPdf(s.mediaMese.prima) + ' > ' : ''}${euroPdf(s.mediaMese.ora)}` : ''
+      doc.text(pulito(`Mesi aperti ${aperto ? s.mesi.prima + ' > ' : ''}${s.mesi.ora}${media}`), x + 4, y0 + 19)
+      const cP = x + W - 30, cO = x + W - 4
+      font(7, true); colore(GRIGIO)
+      doc.text(`${anno0}${sn.conPrima && aperto ? ' (stima)' : ''}`, cP, y0 + 24, { align: 'right' }); doc.text(String(anno), cO, y0 + 24, { align: 'right' })
+      const righe: [string, number | null, number | null, boolean][] = [
+        ['Ricavi', aperto ? s.ricavi.prima : null, s.ricavi.ora, false],
+        ['Merce (costo MODA)', s.merce.prima, s.merce.ora, true],
+        ['Personale, affitto e spese', aperto && sn.conPrima ? s.costi.prima : null, s.costi.ora, true],
+        ['Quota sede', aperto && sn.conPrima ? s.sede.prima : null, s.sede.ora, true],
+      ]
+      righe.forEach(([voce, a, b, meno], k) => {
+        const yy = y0 + 28 + k * 3.9
+        doc.setDrawColor(241, 245, 249); doc.line(x + 4, yy - 2.8, x + W - 4, yy - 2.8)
+        font(7.5); colore(SCURO); doc.text(voce, x + 4, yy)
+        colore(GRIGIO); doc.text(a == null ? '-' : euroPdf(meno ? -a : a), cP, yy, { align: 'right' })
+        colore(SCURO); doc.text(b == null ? '-' : euroPdf(meno ? -b : b), cO, yy, { align: 'right' })
+      })
+      const yr = y0 + 40
+      const neg = (s.risultato.ora ?? 0) < 0
+      doc.setFillColor(neg ? 254 : 248, neg ? 242 : 250, neg ? 242 : 252); doc.roundedRect(x + 3, yr, W - 6, 7, 1.5, 1.5, 'F')
+      font(7.5); colore(GRIGIO); doc.text('Risultato dopo la sede', x + 5, yr + 4.7)
+      if (aperto) { font(7.5, true); coloreRis(s.risultato.prima); doc.text(pulito(eO(s.risultato.prima) + ' >'), cP, yr + 4.7, { align: 'right' }) }
+      font(9, true); coloreRis(s.risultato.ora); doc.text(eO(s.risultato.ora), cO - 1, yr + 4.9, { align: 'right' })
+    })
+    y += HC + 7
+    y = spazio(y, 20)
+    const t = sn.totale
+    font(9, true); colore(SCURO); doc.text('Tutti i negozi, dopo la sede', M, y)
+    font(8.5); colore(GRIGIO); doc.text(pulito(`ricavi ${euroPdf(t.ricavi.prima)} > ${euroPdf(t.ricavi.ora)}`), L - M - 62, y, { align: 'right' })
+    if (sn.conPrima) { font(9, true); coloreRis(t.risultato.prima); doc.text(pulito(euroPdf(t.risultato.prima) + ' >'), L - M - 28, y, { align: 'right' }) }
+    font(9, true); coloreRis(t.risultato.ora); doc.text(euroPdf(t.risultato.ora), L - M, y, { align: 'right' })
+    y += 6
+    const note = [`Il ${anno} viene dai costi veri: paghe, fatture e affitti di ogni negozio. La merce è al costo dei report MODA, la sede è divisa sui ricavi.`]
+    note.push(sn.conPrima
+      ? `Il ${anno0} è una stima: ricavi e merce sono veri, ma di quell'anno non ci sono paghe e fatture divise per negozio, solo il bilancio dell'azienda. I suoi costi (personale, servizi, affitti e oneri diversi, ${euroPdf(sn.costiPrima)} per gennaio-${mC}) sono divisi in proporzione a quanto costa ogni negozio al mese nel ${anno}, per i mesi in cui era aperto nel ${anno0}. Sommate, le schede tornano al conto dell'azienda.`
+      : `Manca il bilancio del ${anno0}: il risultato di quell'anno non si può stimare, restano ricavi e merce.`)
+    for (const p of note) { font(7.8); const tt = doc.splitTextToSize(pulito(p), L - 2 * M); y = spazio(y, tt.length * 3.5); font(7.8); colore(GRIGIO); doc.text(tt, M, y); y += tt.length * 3.5 + 1.5 }
+  }
+
   // ───── i negozi uno per uno: conto dell'anno e margine sulla merce ─────
   const cn = r.contoNegozi
   if (cn) {
@@ -368,7 +430,7 @@ export async function creaPdfRelazione(r: Relazione, frasi: string[], o: Opzioni
       didParseCell: celle([1, 2, 3, 4, 5, 6, 7, 8, 9], [4]),
     })
     y = spazio(fineY() + 4, 8); font(7.8); colore(GRIGIO)
-    const t = doc.splitTextToSize(pulito(`Il conto completo del ${anno0} negozio per negozio non c'è: di quell'anno il gestionale non ha paghe e fatture divise per negozio, solo il bilancio dell'azienda.`), L - 2 * M)
+    const t = doc.splitTextToSize(pulito(`Il conto del ${anno0} negozio per negozio è nelle schede delle pagine prima, stimato in proporzione dal bilancio dell'azienda.`), L - 2 * M)
     doc.text(t, M, y)
     y += t.length * 3.5
   }

@@ -258,3 +258,52 @@ describe('contoNegozi', () => {
     expect(t.personale).toBe(870)
   })
 })
+
+describe('schedeNegozi', () => {
+  const neg = (id: string, name: string, apertura: string | null) => ({ id, code: id, name, cc: id, tipo: 'outlet', attivo: true, apertura, chiusura: null })
+  const raw: DatiCruscottoRaw = {
+    anno: 2026, oggi: '2026-12-15',
+    negozi: [neg('a', 'ALFA', '2024-01-01'), neg('b', 'BETA', '2026-03-01'), { ...neg('s', 'SEDE', null), tipo: 'sede' }],
+    ricavi: [
+      ...[1, 2, 3].map(m => ({ o: 'a', y: 2026, m, netto: 1000, lordo: 0, ultimo: `2026-0${m}-28` })),
+      ...[1, 2, 3].map(m => ({ o: 'a', y: 2025, m, netto: 800, lordo: 0, ultimo: `2025-0${m}-28` })),
+      { o: 'b', y: 2026, m: 3, netto: 600, lordo: 0, ultimo: '2026-03-28' },
+    ],
+    budget: [],
+    moda: [
+      { o: 'a', y: 2026, m: 1, ingressi: 0, scontrini: 0, vendite: 100, costo: 40, listino: 0 },
+      { o: 'a', y: 2025, m: 1, ingressi: 0, scontrini: 0, vendite: 100, costo: 50, listino: 0 },
+      { o: 'b', y: 2026, m: 3, ingressi: 0, scontrini: 0, vendite: 100, costo: 40, listino: 0 },
+    ],
+    personale: [{ o: 'a', f: null, m: 3, costo: 600, amm: 0, dip: 0 }, { o: 'b', f: null, m: 3, costo: 200, amm: 0, dip: 0 }, { o: 's', f: null, m: 3, costo: 100, amm: 0, dip: 0 }],
+    costi: [{ cc: null, o: 'a', m: 1, g: 'locazione', v: 300 }, { cc: null, o: null, m: 2, g: 'servizi', v: 50 }],
+    liquidita: null, scaduto: null,
+  }
+  // costi dell'anno prima dal bilancio: 4.800 l'anno, 1.200 per gennaio-marzo
+  const rel = { anno: 2026, oggi: '2026-12-15', riferimento: '2026-12-15', bilancio: [{ y: 2025, voce: 'totale_personale', v: 4800 }] } as DatiRelazioneRaw
+  const sn = costruisciRelazione(costruisciCruscotto(raw), rel).schedeNegozi!
+  const a = sn.schede.find(s => s.nome === 'Alfa')!, b = sn.schede.find(s => s.nome === 'Beta')!
+  it('quest\'anno il conto vero, con la sede divisa sui ricavi', () => {
+    expect(sn.meseConto).toBe(3)
+    expect(a.costi.ora).toBe(900)
+    expect(a.sede.ora).toBeCloseTo(150 * 3000 / 3600)
+    expect(a.risultato.ora).toBeCloseTo(3000 - 1200 - 900 - 125)
+    expect(b.risultato.ora).toBeCloseTo(600 - 240 - 200 - 25)
+    expect(sn.totale.risultato.ora).toBeCloseTo(a.risultato.ora! + b.risultato.ora!)
+  })
+  it('l\'anno prima: costi del bilancio divisi in proporzione, e la somma torna al conto dell\'azienda', () => {
+    expect(sn.conPrima).toBe(true)
+    expect(sn.costiPrima).toBeCloseTo(1200)
+    expect(a.mesi).toEqual({ ora: 3, prima: 3 })
+    expect(a.mercePct.prima).toBeCloseTo(0.5)
+    expect(a.costi.prima + a.sede.prima).toBeCloseTo(1200) // Beta non era aperto: tutto su Alfa e sede
+    expect(a.risultato.prima).toBeCloseTo(2400 - 1200 - 1200)
+    expect(b.risultato.prima).toBeNull()
+    expect(sn.totale.risultato.prima).toBeCloseTo(sn.totale.ricavi.prima - 1200 - sn.costiPrima)
+  })
+  it('senza bilancio dell\'anno prima niente stima del risultato', () => {
+    const s2 = costruisciRelazione(costruisciCruscotto(raw), { ...rel, bilancio: [] }).schedeNegozi!
+    expect(s2.conPrima).toBe(false)
+    expect(s2.schede.find(s => s.nome === 'Alfa')!.risultato.prima).toBeNull()
+  })
+})

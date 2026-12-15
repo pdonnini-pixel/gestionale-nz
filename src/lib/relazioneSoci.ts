@@ -142,6 +142,8 @@ export interface Relazione {
   adOggi: ContoAdOggi | null
   /** il conto di ogni negozio nell'anno e il margine sulla merce contro l'anno prima */
   contoNegozi: ContoNegozi | null
+  /** schede dei negozi, anno su anno, con i costi dell'anno prima stimati in proporzione */
+  schedeNegozi: SchedeNegozi | null
   /** l'anno prima «dai numeri» (merce MODA), anche quando la stima dalle fatture non si può fare */
   primaNumeri: AnnoPrimaNumeri | null
   /**
@@ -360,6 +362,98 @@ export function contoNegozi(c: Cruscotto, negozi: NegozioRelazione[]): ContoNego
   return { meseConto: M, meseModa: MM, righe, confronto, totale, sede }
 }
 
+/**
+ * Schede dei negozi, anno su anno (Patrizio, 15/12/2026: «nel 2025 Barberino ad oggi ricavava X …
+ * dal punto di vista di perdita la simulazione è la stessa, quindi sarà tutta una questione di
+ * proporzione»). Stessi mesi nei due anni (gennaio-meseConto). Quest'anno il conto è quello vero
+ * (contoNegozi). L'anno prima ricavi e merce MODA sono veri, i costi del negozio no: per negozio non ci
+ * sono paghe né fatture, c'è solo il bilancio dell'azienda. Quei costi (personale, servizi, godimento
+ * beni di terzi, oneri diversi, per i mesi del periodo) si dividono in proporzione a quanto costa ogni
+ * negozio al mese quest'anno per i mesi in cui era aperto l'anno prima, sede compresa; la sede poi si
+ * ripartisce sui ricavi. Così la somma delle schede torna al conto dell'azienda dell'anno prima.
+ */
+export interface SchedaNegozio {
+  nome: string
+  mesi: Coppia
+  ricavi: Coppia
+  mediaMese: { ora: number | null; prima: number | null }
+  mercePct: { ora: number | null; prima: number | null } // merce al costo MODA sui ricavi
+  merce: { ora: number | null; prima: number | null }
+  costi: Coppia // personale, affitto e spese del negozio; l'anno prima è stimato
+  sede: Coppia // quota della sede sui ricavi
+  risultato: { ora: number | null; prima: number | null } // dopo la sede, prima di allestimenti e ammortamenti
+}
+export interface SchedeNegozi {
+  meseConto: number
+  schede: SchedaNegozio[]
+  totale: { ricavi: Coppia; risultato: Coppia }
+  /** costi dell'anno prima dal bilancio, per i mesi del periodo */
+  costiPrima: number
+  /** il conto dell'anno prima è stimato in proporzione: false senza bilancio dell'anno prima */
+  conPrima: boolean
+}
+
+export const VOCI_COSTI_PRIMA = ['totale_personale', 'servizi', 'godimento_beni_terzi', 'oneri_diversi']
+
+export function schedeNegozi(c: Cruscotto, cn: ContoNegozi | null, bilancioPrima: Record<string, number> | null): SchedeNegozi | null {
+  if (!cn) return null
+  const M = cn.meseConto
+  // i negozi del conto con ricavi in uno dei due anni, più quelli chiusi che hanno incassato solo l'anno prima:
+  // i loro costi dell'anno prima non devono finire sugli altri
+  type Riga = Pick<RigaContoNegozio, 'nome' | 'ricavi' | 'merce' | 'personale' | 'affitto' | 'spese' | 'mesiConto'> & { pctPrima: number | null }
+  const righe: (Riga & { y0: number[] })[] = []
+  for (const n of c.negozi) {
+    const y0 = n.y0.slice(0, M)
+    const r = cn.righe.find(x => x.nome === n.nome)
+    if (r && (r.ricavi > 0 || y0.some(v => v > 0))) righe.push({ ...r, pctPrima: r.confronto.mercePct.prima, y0 })
+    else if (!r && y0.some(v => v > 0)) righe.push({ nome: n.nome, ricavi: 0, merce: null, personale: 0, affitto: 0, spese: 0, mesiConto: 0, pctPrima: n.moda0 && n.moda0.vendite > 0 ? n.moda0.costo / n.moda0.vendite : null, y0 })
+  }
+  if (!righe.length) return null
+  const base = righe.map(r => {
+    const fissi = r.personale + r.affitto + r.spese
+    return { r, ric0: somma(r.y0), mesi0: r.y0.filter(v => v > 0).length, mesi1: r.mesiConto, fissi }
+  })
+  // costo al mese di quest'anno; un negozio senza mesi quest'anno (chiuso) vale come la media degli altri
+  const conMesi = base.filter(x => x.mesi1 > 0)
+  const mediaMese = conMesi.length ? somma(conMesi.map(x => x.fissi / x.mesi1)) / conMesi.length : 0
+  const alMese = (x: typeof base[number]) => (x.mesi1 > 0 ? x.fissi / x.mesi1 : mediaMese)
+  const sedeOra = cn.sede ? cn.sede.personale + cn.sede.affitto + cn.sede.spese : 0
+  const costiPrima = bilancioPrima ? somma(VOCI_COSTI_PRIMA.map(v => bilancioPrima[v] || 0)) * M / 12 : 0
+  const pesoPrima = somma(base.map(x => alMese(x) * x.mesi0)) + sedeOra
+  const k = bilancioPrima && pesoPrima > 0 ? costiPrima / pesoPrima : 0
+  const sedePrima = sedeOra * k
+  const ricOra = somma(base.map(x => x.r.ricavi)), ricPrima = somma(base.map(x => x.ric0))
+  const schede: SchedaNegozio[] = base.map(x => {
+    const r = x.r
+    const pOra = r.ricavi > 0 && r.merce != null ? r.merce / r.ricavi : null
+    const pPrima = r.pctPrima ?? pOra
+    const merceOra = r.merce, mercePrima = x.ric0 > 0 && pPrima != null ? x.ric0 * pPrima : null
+    const costi = { ora: x.fissi, prima: x.ric0 > 0 ? alMese(x) * x.mesi0 * k : 0 }
+    const sede = { ora: ricOra > 0 ? sedeOra * r.ricavi / ricOra : 0, prima: ricPrima > 0 ? sedePrima * x.ric0 / ricPrima : 0 }
+    return {
+      nome: r.nome,
+      mesi: { ora: x.mesi1, prima: x.mesi0 },
+      ricavi: { ora: r.ricavi, prima: x.ric0 },
+      mediaMese: { ora: x.mesi1 ? r.ricavi / x.mesi1 : null, prima: x.mesi0 ? x.ric0 / x.mesi0 : null },
+      mercePct: { ora: pOra, prima: x.ric0 > 0 ? pPrima : null },
+      merce: { ora: merceOra, prima: mercePrima },
+      costi, sede,
+      risultato: {
+        ora: merceOra != null ? r.ricavi - merceOra - costi.ora - sede.ora : null,
+        prima: !bilancioPrima || x.ric0 <= 0 ? null : mercePrima != null ? x.ric0 - mercePrima - costi.prima - sede.prima : null,
+      },
+    }
+  })
+  schede.sort((a, b) => b.ricavi.ora - a.ricavi.ora)
+  return {
+    meseConto: M, schede, costiPrima, conPrima: !!bilancioPrima && k > 0,
+    totale: {
+      ricavi: { ora: ricOra, prima: ricPrima },
+      risultato: { ora: somma(schede.map(s => s.risultato.ora ?? 0)), prima: somma(schede.map(s => s.risultato.prima ?? 0)) },
+    },
+  }
+}
+
 /** Affitti di competenza di negozi e sede, mese per mese. */
 function affittiDiCompetenza(c: Cruscotto): number[] {
   const a = Z()
@@ -472,6 +566,7 @@ export function costruisciRelazione(c: Cruscotto, raw: DatiRelazioneRaw, proiezi
   const primaNumeri = annoPrimaDaiNumeri(bilancioPrima,
     modaPrima ? { vendite: Number(modaPrima.vendite) || 0, costo: Number(modaPrima.costo) || 0 } : null)
 
+  const cn = contoNegozi(c, negozi)
   return {
     anno, oggi: raw.oggi || c.oggi, riferimento: raw.riferimento,
     meseUltimo: c.meseUltimo, giornoUltimo: c.giornoUltimo, meseModa, meseParziale: c.meseParziale,
@@ -486,7 +581,8 @@ export function costruisciRelazione(c: Cruscotto, raw: DatiRelazioneRaw, proiezi
     prezzoPezzo: rapporto(ricaviModa, pezziModa),
     negozi, mesiSenzaRicavi: negozi.filter(n => n.mesiSenzaRicavi.length).map(n => ({ nome: n.nome, mesi: n.mesiSenzaRicavi })),
     mesiDaCaricare: [...new Set(negozi.flatMap(n => n.mesiSenzaRicavi))].sort((a, b) => a - b),
-    mesi, bilancioPrima, bilancioOra, stima, adOggi: contoAdOggi(c), contoNegozi: contoNegozi(c, negozi),
+    mesi, bilancioPrima, bilancioOra, stima, adOggi: contoAdOggi(c), contoNegozi: cn,
+    schedeNegozi: schedeNegozi(c, cn, bilancioPrima),
     // senza ricavi proiettati non c'è un risultato da raccontare: vale la stima, ovunque (revisore, 09/12/2026)
     primaNumeri, proiezione: bilancioOra || !proiezione || !(proiezione.ricavi > 0) ? null : proiezione,
   }
