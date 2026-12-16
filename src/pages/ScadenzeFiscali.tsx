@@ -6,6 +6,7 @@ import {
   ArrowRight, Eye, Landmark
 } from 'lucide-react'
 import { Link } from 'react-router-dom'
+import { CATEGORIE_FISCALI, tipoDaNome } from '../lib/scadenzeFiscali'
 import { supabase } from '../lib/supabase'
 import { Modal } from '../components/ui/Modal'
 import TableScroll from '../components/ui/TableScroll'
@@ -60,25 +61,18 @@ const STATUS_CONFIG = {
 }
 
 /* ───── Scadenze fiscali e interne messe dallo Scadenzario ─────
-   Una scadenza aggiunta dallo Scadenzario con un nominativo di tipo «Fiscale» o
-   «Interno» vive in `payables`, non in `fiscal_deadlines`. Lo Scadenzario le mostra
+   Fino al 16/12/2026 una scadenza aggiunta dallo Scadenzario con un nominativo di
+   tipo «Fiscale» o «Interno» finiva in `payables`; da allora, se non è ricorrente,
+   si salva in `fiscal_deadlines` (`righeFiscali` in src/lib/scadenzeFiscali.ts).
+   Quelle già in `payables` (e le ricorrenti) restano lette qui. Lo Scadenzario le mostra
    già insieme nel filtro «Solo Fiscali / Interni»; qui comparivano solo le altre e la
    pagina restava a zero (Zago, 16/12/2026: IVA e TARI messe dallo Scadenzario).
    Si mostrano in sola lettura: pagamento, modifica e annullamento si fanno dallo
    Scadenzario, che le gestisce. */
-const CATEGORIE_FISCALI = ['fiscale', 'interno']
 type RigaScadenzario = {
   id: string; supplier_name: string | null; supplier_category: string | null
   invoice_number: string | null; due_date: string | null; status: string | null
   gross_amount: number | null; amount_paid: number | null; amount_remaining: number | null
-}
-function tipoDaNome(nome: string): string {
-  const n = nome.toLowerCase()
-  if (/\btari\b/.test(n)) return 'tari'
-  if (/\biva\b/.test(n)) return 'iva_periodica'
-  if (/\binps\b/.test(n)) return 'inps'
-  if (/\bimu\b/.test(n)) return 'imu'
-  return 'altro'
 }
 function daScadenzario(r: RigaScadenzario): Record<string, unknown> {
   const nome = (r.supplier_name || '').trim()
@@ -298,7 +292,7 @@ export default function ScadenzeFiscali() {
           .from('v_payables_operative')
           .select('id, supplier_name, supplier_category, invoice_number, due_date, status, gross_amount, amount_paid, amount_remaining')
           .eq('company_id', COMPANY_ID)
-          .in('supplier_category', CATEGORIE_FISCALI)
+          .in('supplier_category', [...CATEGORIE_FISCALI])
           .not('status', 'in', '(annullato,nota_credito)'),
       ])
       if (scadErr) console.warn('[scadenze-fiscali] scadenze dello Scadenzario non caricate:', scadErr.message)
