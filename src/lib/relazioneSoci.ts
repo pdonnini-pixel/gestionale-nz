@@ -413,8 +413,10 @@ export interface SchedeNegozi {
   conPrima: boolean
   /** negozi con ricavi ma senza merce MODA in uno dei due anni: i loro ricavi restano fuori dal totale */
   senzaModa: string[]
-  /** incassi dopo meseConto (dicembre fino a oggi): nel totale in alto, fuori dalle schede */
+  /** incassi dopo meseConto (fino all'ultimo incasso): nel totale in alto, fuori dalle schede */
   ricaviDopo: number
+  /** ricavi gennaio-meseConto dei negozi senza MODA: nel totale in alto, fuori dal totale delle schede */
+  ricaviSenzaModa: number
   /** passaggio al risultato dell'anno; null se il risultato di quell'anno non c'è */
   chiusura: { ora: (ChiusuraSchede & { fonte: 'budget' | 'stima' }) | null; prima: ChiusuraSchede | null }
 }
@@ -515,6 +517,7 @@ export function schedeNegozi(
   return {
     meseConto: M, schede, costiPrima, conPrima: !!bilancioPrima && k > 0, chiusura,
     ricaviDopo: somma(c.negozi.map(n => somma(n.y1.slice(M)))),
+    ricaviSenzaModa: somma(schede.filter(s => s.merce.ora == null).map(s => s.ricavi.ora)),
     senzaModa: schede.filter(s => (s.ricavi.ora > 0 && s.merce.ora == null) || (s.ricavi.prima > 0 && s.merce.prima == null)).map(s => s.nome),
     totale: { ricavi: { ora: ricOra, prima: ricPrima }, risultato: totRis },
   }

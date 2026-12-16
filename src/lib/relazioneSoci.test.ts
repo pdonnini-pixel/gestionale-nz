@@ -372,6 +372,12 @@ describe('schedeNegozi', () => {
     expect(s6.meseConto).toBe(3)
     expect(s6.ricaviDopo).toBe(250)
     expect(s6.totale.ricavi.ora).toBe(3600)
+    expect(s6.ricaviSenzaModa).toBe(0)
+    // con un negozio senza MODA i tre pezzi tornano al totale in alto
+    const raw7: DatiCruscottoRaw = { ...raw6, negozi: [...raw6.negozi, neg('c', 'GAMMA', '2024-01-01')], ricavi: [...raw6.ricavi, { o: 'c', y: 2026, m: 2, netto: 500, lordo: 0, ultimo: '2026-02-28' }] }
+    const r7 = costruisciRelazione(costruisciCruscotto(raw7), rel), s7 = r7.schedeNegozi!
+    expect(s7.ricaviSenzaModa).toBe(500)
+    expect(s7.totale.ricavi.ora + s7.ricaviDopo + s7.ricaviSenzaModa).toBeCloseTo(r7.ricavi.ora)
   })
   it('senza risultato dell\'anno le schede si fermano dopo la sede', () => {
     expect(sn.chiusura.ora).toBeNull()
