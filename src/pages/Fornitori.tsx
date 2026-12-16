@@ -190,7 +190,7 @@ export default function Fornitori() {
   // Negozi della regola attiva (supplier_id → [{nome, %}]): servono a scrivere
   // «Diretto · Valdichiana» nel badge e il centro di costo vero in Condizioni.
   // Il vecchio campo suppliers.cost_center non segue la divisione salvata.
-  const [ruleOutletsBySupplier, setRuleOutletsBySupplier] = useState<Record<string, { name: string; pct: number }[]>>({});
+  const [ruleOutletsBySupplier, setRuleOutletsBySupplier] = useState<Record<string, { name: string; pct: number | null; valore: number | null }[]>>({});
   const [loading, setLoading] = useState(true);
 
   // UI state
@@ -341,7 +341,7 @@ export default function Fornitori() {
   async function caricaRegoleDivisione() {
     if (!COMPANY_ID) return [] as Record<string, unknown>[];
     const { data, error } = await supabase.from('supplier_allocation_rules')
-      .select('supplier_id, allocation_mode, supplier_allocation_details(percentage, outlets(name))')
+      .select('supplier_id, allocation_mode, supplier_allocation_details(percentage, fixed_value, outlets(name))')
       .eq('company_id', COMPANY_ID)
       .eq('is_active', true);
     if (error) console.warn('allocation rules load:', error.message);
@@ -350,16 +350,21 @@ export default function Fornitori() {
 
   function applicaRegoleDivisione(rows: Record<string, unknown>[]) {
     const ruleMap: Record<string, AllocationMode> = {};
-    const outletMap: Record<string, { name: string; pct: number }[]> = {};
+    const outletMap: Record<string, { name: string; pct: number | null; valore: number | null }[]> = {};
     rows.forEach(r => {
       const sid = r.supplier_id as string | null;
       const mode = r.allocation_mode as AllocationMode | null;
       if (!sid || !mode) return;
       ruleMap[sid] = mode;
-      const det = (r.supplier_allocation_details as { percentage: number | string | null; outlets: { name: string | null } | null }[] | null) || [];
+      const det = (r.supplier_allocation_details as { percentage: number | string | null; fixed_value: number | string | null; outlets: { name: string | null } | null }[] | null) || [];
+      // Split Valore salva l'importo (fixed_value) e lascia vuota la percentuale
       outletMap[sid] = det
-        .map(d => ({ name: d.outlets?.name || '?', pct: Number(d.percentage) || 0 }))
-        .sort((a, b) => b.pct - a.pct);
+        .map(d => ({
+          name: d.outlets?.name || '?',
+          pct: d.percentage != null ? Number(d.percentage) : null,
+          valore: d.fixed_value != null ? Number(d.fixed_value) : null,
+        }))
+        .sort((a, b) => ((b.pct ?? b.valore ?? 0) - (a.pct ?? a.valore ?? 0)));
     });
     setRuleModeBySupplier(ruleMap);
     setRuleOutletsBySupplier(outletMap);
@@ -381,7 +386,11 @@ export default function Fornitori() {
     const outs = ruleOutletsBySupplier[s.id];
     if (ruleModeBySupplier[s.id] && outs && outs.length > 0) {
       if (outs.length === 1) return outs[0].name;
-      return outs.map(o => `${o.name} ${o.pct.toLocaleString('it-IT', { maximumFractionDigits: 2 })}%`).join(', ');
+      return outs.map(o => o.pct != null
+        ? `${o.name} ${o.pct.toLocaleString('it-IT', { maximumFractionDigits: 2 })}%`
+        : o.valore != null
+          ? `${o.name} € ${o.valore.toLocaleString('it-IT', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+          : o.name).join(', ');
     }
     return s.cost_center === 'all' ? `Tutti ${labels.art.i}` : (s.cost_center as string | null | undefined);
   }
