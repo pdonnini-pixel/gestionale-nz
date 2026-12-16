@@ -2830,6 +2830,10 @@ export const PAGE_GUIDES: PageGuide[] = [
         "body": "Appena entri nella pagina trovi una barra con i numeri principali: quante scadenze sono scadute (in rosso, se presenti), quante cadono questa settimana, quante entro 30 giorni, il totale ancora da pagare e il totale già pagato. Questi numeri si aggiornano automaticamente ogni volta che aggiungi, modifichi o segni come pagata una scadenza."
       },
       {
+        "heading": "Le scadenze messe dallo Scadenzario",
+        "body": "Nell'elenco compaiono anche le scadenze aggiunte dallo Scadenzario con un nominativo di tipo \"Fiscale\" o \"Interno\" (per esempio un'IVA o una TARI inserite con \"Aggiungi scadenza\"). Sotto il titolo hanno la scritta \"Messa dallo Scadenzario\" e il tipo è ricavato dal nome (IVA, TARI, INPS, IMU, altrimenti Altro). Entrano nel riepilogo in alto. Si pagano, si modificano e si annullano dallo Scadenzario: il pulsante \"Scadenzario\" sulla riga apre lo Scadenzario già filtrato su quel nominativo."
+      },
+      {
         "heading": "I tre gruppi di scadenze",
         "body": "Sotto il riepilogo trovi tre pulsanti (schede) per filtrare l'elenco: \"Da pagare\" mostra tutto ciò che è ancora aperto; \"Pagati\" mostra le scadenze già saldate; \"Tutti\" mostra tutto, comprese quelle annullate. Accanto a ogni scheda c'è un numero che indica quante scadenze contiene.",
         "steps": [

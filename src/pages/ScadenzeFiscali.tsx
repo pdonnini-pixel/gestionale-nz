@@ -5,6 +5,7 @@ import {
   FileText, DollarSign, CalendarClock, RefreshCw, Bell, BellOff,
   ArrowRight, Eye, Landmark
 } from 'lucide-react'
+import { Link } from 'react-router-dom'
 import { supabase } from '../lib/supabase'
 import { Modal } from '../components/ui/Modal'
 import TableScroll from '../components/ui/TableScroll'
@@ -56,6 +57,49 @@ const STATUS_CONFIG = {
   paid: { label: 'Pagato', color: 'bg-emerald-100 text-emerald-700' },
   cancelled: { label: 'Annullato', color: 'bg-slate-100 text-slate-500' },
   deferred: { label: 'Rinviato', color: 'bg-purple-100 text-purple-700' },
+}
+
+/* ───── Scadenze fiscali e interne messe dallo Scadenzario ─────
+   Una scadenza aggiunta dallo Scadenzario con un nominativo di tipo «Fiscale» o
+   «Interno» vive in `payables`, non in `fiscal_deadlines`. Lo Scadenzario le mostra
+   già insieme nel filtro «Solo Fiscali / Interni»; qui comparivano solo le altre e la
+   pagina restava a zero (Zago, 16/12/2026: IVA e TARI messe dallo Scadenzario).
+   Si mostrano in sola lettura: pagamento, modifica e annullamento si fanno dallo
+   Scadenzario, che le gestisce. */
+const CATEGORIE_FISCALI = ['fiscale', 'interno']
+type RigaScadenzario = {
+  id: string; supplier_name: string | null; supplier_category: string | null
+  invoice_number: string | null; due_date: string | null; status: string | null
+  gross_amount: number | null; amount_paid: number | null; amount_remaining: number | null
+}
+function tipoDaNome(nome: string): string {
+  const n = nome.toLowerCase()
+  if (/\btari\b/.test(n)) return 'tari'
+  if (/\biva\b/.test(n)) return 'iva_periodica'
+  if (/\binps\b/.test(n)) return 'inps'
+  if (/\bimu\b/.test(n)) return 'imu'
+  return 'altro'
+}
+function daScadenzario(r: RigaScadenzario): Record<string, unknown> {
+  const nome = (r.supplier_name || '').trim()
+  const numero = (r.invoice_number || '').trim()
+  // Addebito automatico e pagato provvisorio: lo Scadenzario li toglie da quelle da pagare.
+  const stato = ['pagato', 'pagato_provvisorio', 'addebito_automatico'].includes(String(r.status)) ? 'paid'
+    : r.status === 'scaduto' ? 'overdue' : 'pending'
+  return {
+    id: `scad_${r.id}`,
+    _daScadenzario: true,
+    _nome: nome,
+    deadline_type: tipoDaNome(nome),
+    title: numero ? `${nome} · ${numero}` : nome,
+    due_date: r.due_date,
+    amount: stato === 'paid' ? Number(r.gross_amount || 0) : Number(r.amount_remaining ?? r.gross_amount ?? 0),
+    amount_paid: Number(r.amount_paid || 0),
+    status: stato,
+    tax_period: null,
+    f24_code: null,
+    bank_transaction_id: null,
+  }
 }
 
 /* ───── Form modal ───── */
@@ -243,18 +287,30 @@ export default function ScadenzeFiscali() {
     if (!COMPANY_ID) return
     setLoading(true)
     try {
-      const [{ data, error }, { data: banks }] = await Promise.all([
+      const [{ data, error }, { data: banks }, { data: scad, error: scadErr }] = await Promise.all([
         supabase
           .from('fiscal_deadlines')
           .select('*')
           .eq('company_id', COMPANY_ID)
           .order('due_date', { ascending: true }),
         supabase.from('bank_accounts').select('id, bank_name').eq('company_id', COMPANY_ID),
+        supabase
+          .from('v_payables_operative')
+          .select('id, supplier_name, supplier_category, invoice_number, due_date, status, gross_amount, amount_paid, amount_remaining')
+          .eq('company_id', COMPANY_ID)
+          .in('supplier_category', CATEGORIE_FISCALI)
+          .not('status', 'in', '(annullato,nota_credito)'),
       ])
+      if (scadErr) console.warn('[scadenze-fiscali] scadenze dello Scadenzario non caricate:', scadErr.message)
+      const dalloScadenzario = ((scad || []) as unknown as RigaScadenzario[]).map(daScadenzario)
       const bmap: Record<string, string> = {}
       ;(banks as { id: string; bank_name: string | null }[] | null)?.forEach(b => { bmap[b.id] = b.bank_name || '—' })
       setBankNames(bmap)
-      if (!error) setDeadlines(data || [])
+      if (!error) {
+        const tutte = [...(data || []), ...dalloScadenzario]
+        tutte.sort((a, b) => String(a.due_date || '').localeCompare(String(b.due_date || '')))
+        setDeadlines(tutte)
+      }
       else toast({ type: 'error', message: 'Errore nel caricamento delle scadenze fiscali' })
     } catch (e) {
       console.error('Load fiscal deadlines error:', e)
@@ -400,12 +456,11 @@ export default function ScadenzeFiscali() {
           </button>
         }
       />
-      {/* Sticky KPI bar */}
-      <div className="sticky top-0 z-40 bg-white/95 backdrop-blur-sm border-b border-slate-200/60 px-6 py-3">
-        <div className="mx-auto">
-
-          {/* KPI bar */}
-          <div className="flex items-center gap-6 mt-3 text-sm flex-wrap">
+      {/* Riepilogo: allineato al titolo e alla tabella (prima era rientrato di 24 px,
+          con un vuoto sopra, e sembrava staccato dal resto della pagina). */}
+      <div className="bg-white rounded-xl border border-slate-200/80 shadow-sm px-4 py-3">
+        <div>
+          <div className="flex items-center gap-x-6 gap-y-2 text-sm flex-wrap">
             {kpi.overdue > 0 && (
               <>
                 <div className="flex items-center gap-1.5">
@@ -513,7 +568,7 @@ export default function ScadenzeFiscali() {
                           title="Pagamento agganciato al movimento bancario">
                           <Landmark size={9} /> in banca
                         </span>
-                      ) : dl.status === 'paid' && (
+                      ) : dl.status === 'paid' && !dl._daScadenzario && (
                         <button type="button" onClick={() => legaAllaBanca(dl)}
                           className="inline-flex items-center gap-1 min-h-[28px] px-2 py-0.5 rounded-full text-[10px] font-medium bg-amber-50 text-amber-700 border border-amber-200 hover:bg-amber-100 transition"
                           title="Pagata senza movimento bancario: tocca per scegliere l'addebito che l'ha pagata">
@@ -522,6 +577,7 @@ export default function ScadenzeFiscali() {
                       )}
                     </div>
                     <div className="text-sm font-medium text-slate-800 mt-1.5 break-words">{dl.title}</div>
+                    {dl._daScadenzario && <div className="text-[11px] text-slate-400">Messa dallo Scadenzario</div>}
                     {(dl.f24_code || dl.tax_period) && (
                       <div className="text-xs text-slate-500 mt-0.5">
                         {dl.f24_code ? `Cod. ${dl.f24_code}` : ''}
@@ -543,6 +599,14 @@ export default function ScadenzeFiscali() {
                         {dl.amount ? `${fmt(dl.amount)} €` : '—'}
                       </div>
                     </div>
+                    {dl._daScadenzario ? (
+                      <div className="mt-2.5">
+                        <Link to={`/scadenzario?search=${encodeURIComponent(String(dl._nome || ''))}`}
+                          className="w-full inline-flex items-center justify-center gap-1.5 min-h-[44px] px-3 text-xs font-medium border border-slate-200 text-slate-600 rounded-lg hover:bg-slate-50 transition">
+                          <ArrowRight size={14} /> Gestisci nello Scadenzario
+                        </Link>
+                      </div>
+                    ) : (
                     <div className="flex items-center gap-2 mt-2.5">
                       {dl.status !== 'paid' && (
                         <button onClick={() => markPaid(dl)}
@@ -560,6 +624,7 @@ export default function ScadenzeFiscali() {
                         <Trash2 size={16} />
                       </button>
                     </div>
+                    )}
                   </div>
                 )
               })}
@@ -604,6 +669,7 @@ export default function ScadenzeFiscali() {
                         <td className="py-2.5 px-4 text-slate-800 max-w-[250px]">
                           <span className="block truncate text-[13px] font-medium" title={dl.title}>{dl.title}</span>
                           {dl.f24_code && <span className="text-[10px] text-slate-400">Cod. {dl.f24_code}</span>}
+                          {dl._daScadenzario && <span className="block text-[10px] text-slate-400">Messa dallo Scadenzario</span>}
                         </td>
                         <td className="py-2.5 px-4 text-xs text-slate-500">
                           {dl.tax_period || '—'}
@@ -620,7 +686,7 @@ export default function ScadenzeFiscali() {
                               title="Pagamento agganciato al movimento bancario">
                               <Landmark size={9} /> in banca
                             </span>
-                          ) : dl.status === 'paid' && (
+                          ) : dl.status === 'paid' && !dl._daScadenzario && (
                             <button type="button" onClick={() => legaAllaBanca(dl)}
                               className="ml-1 inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[10px] font-medium bg-amber-50 text-amber-700 border border-amber-200 hover:bg-amber-100 transition"
                               title="Pagata senza movimento bancario: clicca per scegliere l'addebito che l'ha pagata">
@@ -640,6 +706,13 @@ export default function ScadenzeFiscali() {
                           ) : '—'}
                         </td>
                         <td className="py-2.5 px-4 text-center">
+                          {dl._daScadenzario ? (
+                            <Link to={`/scadenzario?search=${encodeURIComponent(String(dl._nome || ''))}`}
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium border border-slate-200 text-slate-600 rounded-md hover:bg-slate-50 transition"
+                              title="Pagamento, modifica e annullamento si fanno dallo Scadenzario">
+                              <ArrowRight size={12} /> Scadenzario
+                            </Link>
+                          ) : (
                           <div className="flex items-center gap-1 justify-center">
                             {dl.status !== 'paid' && (
                               <button onClick={() => markPaid(dl)}
@@ -659,6 +732,7 @@ export default function ScadenzeFiscali() {
                               <Trash2 size={14} />
                             </button>
                           </div>
+                          )}
                         </td>
                       </tr>
                     )
