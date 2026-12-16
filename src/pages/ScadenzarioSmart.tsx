@@ -2,6 +2,7 @@ import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react'
 import { useSearchParams, Link } from 'react-router-dom';
 import { useToast } from '../components/Toast';
 import { creditNoteResidual } from '../lib/payableOpenAmount';
+import { distribuisciNoteCredito, noteDaLegare, type RigaDaPagare, type UsoNota } from '../lib/noteCreditoRiporto';
 import {
   Calendar, TrendingUp, TrendingDown, Filter, AlertCircle, Clock,
   DollarSign, BarChart3, Eye, EyeOff, ChevronDown, CheckCircle2,
@@ -218,9 +219,52 @@ const ScadenzarioSmart = () => {
   //  - amount: importo NETTO effettivo del bonifico = baseAmount − Σ|NC compensate| (è quello che
   //    incide su saldi banca e distinta)
   //  - ncIds: id dei payables nota-di-credito (stesso fornitore) compensati su questa fattura
-  type PlanEntry = { bankId: string; type: string; amount: number; note: string; baseAmount?: number; ncIds?: string[] }
+  //  - ncUsi / ncUscito: calcolati da `distribuisciNoteCredito` (src/lib/noteCreditoRiporto.ts),
+  //    mai scritti a mano. ncUsi = credito delle note che si scala DAVVERO su questa fattura
+  //    (anche quello arrivato da una nota spuntata su un'altra fattura dello stesso fornitore);
+  //    ncUscito = credito delle note spuntate qui che non ci stava ed è passato alle altre;
+  //    ncAvanzo = credito del fornitore che non trova posto nella selezione e resta sulla nota.
+  type PlanEntry = {
+    bankId: string; type: string; amount: number; note: string; baseAmount?: number; ncIds?: string[]
+    ncUsi?: UsoNota[]; ncUscito?: number; ncAvanzo?: number
+  }
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
-  const [paymentPlan, setPaymentPlan] = useState<Record<string, PlanEntry>>({});
+  const [paymentPlan, setPaymentPlanRaw] = useState<Record<string, PlanEntry>>({});
+  // Ogni modifica del piano ripassa dalla regola delle note di credito: una nota più
+  // grande della fattura non azzera il bonifico perdendo il credito, lo passa alle
+  // altre fatture dello stesso fornitore (Patrizio, 16/12/2026, GGZ a Zago).
+  const ridistribuisciNote = (plan: Record<string, PlanEntry>): Record<string, PlanEntry> => {
+    const righe: RigaDaPagare[] = [];
+    for (const [id, entry] of Object.entries(plan)) {
+      const payable = payables.find(p => p.id === id);
+      if (!payable || payable._isFiscal) continue;
+      const svat = payable.supplier_vat ? String(payable.supplier_vat) : '';
+      const sid = payable.supplier_id ? String(payable.supplier_id) : '';
+      righe.push({
+        id,
+        fornitore: svat ? `v:${svat}` : sid ? `i:${sid}` : `r:${id}`,
+        ordine: `${payable.due_date || ''}|${payable.invoice_date || ''}|${payable.invoice_number || ''}`,
+        base: Number(entry.baseAmount ?? entry.amount) || 0,
+        note: (entry.ncIds || []).map(nid => {
+          const nc = payables.find(x => x.id === nid);
+          return { id: nid, credito: nc ? creditNoteResidual(nc) : 0 };
+        }),
+        ricevePortati: entry.type === 'saldo',
+      });
+    }
+    if (righe.length === 0) return plan;
+    const esito = distribuisciNoteCredito(righe);
+    const out: Record<string, PlanEntry> = { ...plan };
+    for (const r of righe) {
+      const e = esito.righe[r.id];
+      if (!e) continue;
+      out[r.id] = { ...plan[r.id], amount: e.netto, ncUsi: e.usi, ncUscito: e.creditoUscito, ncAvanzo: esito.avanzo[r.fornitore] || 0 };
+    }
+    return out;
+  };
+  const setPaymentPlan = (next: Record<string, PlanEntry> | ((prev: Record<string, PlanEntry>) => Record<string, PlanEntry>)) => {
+    setPaymentPlanRaw(prev => ridistribuisciNote(typeof next === 'function' ? next(prev) : next));
+  };
   const [emailRecipients, setEmailRecipients] = useState('');
   // Destinatari come sono salvati in companies.settings: Annulla nel modale torna qui.
   const [savedEmailRecipients, setSavedEmailRecipients] = useState('');
@@ -232,7 +276,7 @@ const ScadenzarioSmart = () => {
   type ConfirmBank = { bankName: string; iban: string; saldoIniziale: number; totalePagamenti: number; pagamenti: ConfirmPayment[]; saldoFinale?: number }
   // Item grezzo da salvare in distinta SOLO alla conferma esplicita (no side-effect).
   // ncIds: note di credito compensate su questa fattura — alla conferma vengono chiuse in AVERE.
-  type DistintaItem = { payableId: string; bankId: string; amount: number; status: string; note: string; ncIds?: string[]; isFiscal?: boolean }
+  type DistintaItem = { payableId: string; bankId: string; amount: number; status: string; note: string; ncIds?: string[]; ncUsi?: UsoNota[]; isFiscal?: boolean }
 
   // Etichetta del tipo di scadenza fiscale (allineata a Scadenze Fiscali): serve a
   // riconoscere a colpo d'occhio cosa e' una riga da 33 mila (ritenute? IVA? IRAP?)
@@ -555,8 +599,14 @@ const ScadenzarioSmart = () => {
   // Riepilogo NC compensate su una fattura (per causale/note distinta).
   // Include SEMPRE la data di emissione della NC (regola Patrizio: numero + data +
   // importo insieme ovunque compaia una nota di credito).
+  // Con la regola del 16/12/2026 vale il credito DAVVERO scalato su questa fattura
+  // (plan.ncUsi): una nota passata a un'altra fattura compare nella causale di quella.
   const ncBreakdown = (plan: PlanEntry): { num: string; date: string | null; amt: number }[] =>
-    (plan.ncIds || [])
+    plan.ncUsi
+      ? plan.ncUsi
+        .map(u => { const nc = payables.find(p => p.id === u.ncId); return nc ? { num: nc.invoice_number || 'NC', date: (nc.invoice_date as string | null) || null, amt: u.importo } : null; })
+        .filter(Boolean) as { num: string; date: string | null; amt: number }[]
+      : (plan.ncIds || [])
       .map(nid => { const nc = payables.find(p => p.id === nid); return nc ? { num: nc.invoice_number || 'NC', date: (nc.invoice_date as string | null) || null, amt: ncAmountOf(nc) } : null; })
       .filter(Boolean) as { num: string; date: string | null; amt: number }[];
 
@@ -2387,7 +2437,7 @@ const ScadenzarioSmart = () => {
     if (!confirmResult) return [];
     return confirmResult.results.map((r, i) => ({
       fornitore: r.fornitore, fattura: r.fattura, importo: r.importo, bankId: r.bankId || '',
-      conNoteCredito: Boolean(confirmResult.items[i]?.ncIds?.length),
+      conNoteCredito: Array.isArray(confirmResult.items[i]?.ncUsi) ? Boolean(confirmResult.items[i]?.ncUsi?.length) : Boolean(confirmResult.items[i]?.ncIds?.length),
       fiscale: Boolean(confirmResult.items[i]?.isFiscal),
     }));
   }, [confirmResult]);
@@ -2507,6 +2557,8 @@ const ScadenzarioSmart = () => {
           status: (payable.status as string) || 'da_pagare',
           note: `Distinta del ${dataStr} — ${bank?.bank_name || 'N/D'} — ${tipoLabel}${ncNote ? ` — ${ncNote}` : ''}`,
           ncIds: plan.ncIds && plan.ncIds.length ? [...plan.ncIds] : undefined,
+          // Sempre l'array, anche vuoto: vuoto vuol dire «le note spuntate qui sono passate ad altre fatture».
+          ncUsi: Array.isArray(plan.ncUsi) ? plan.ncUsi.map(u => ({ ...u })) : undefined,
           isFiscal,
         });
 
@@ -2720,17 +2772,21 @@ const ScadenzarioSmart = () => {
       // le NC e chiuda la fattura. Best-effort: se la tabella non esiste ancora (migration 090
       // non applicata) l'errore viene ignorato e la distinta resta valida comunque.
       try {
-        const links = items.flatMap(it => (it.ncIds || []).map(ncId => {
+        // Il legame porta il credito DAVVERO scalato su quella fattura (ncUsi): una nota
+        // più grande della fattura dove è stata spuntata passa, intera o divisa, alle altre
+        // fatture dello stesso fornitore (regola del 16/12/2026). apply_credit_note_links
+        // consuma solo l'importo del legame e lascia il resto sulla nota.
+        const links = items.flatMap(it => noteDaLegare(it.ncUsi, it.ncIds, ncId => {
           const nc = payables.find(p => p.id === ncId);
-          return {
-            company_id: COMPANY_ID,
-            payable_id: it.payableId,
-            credit_note_payable_id: ncId,
-            amount: nc ? ncAmountOf(nc) : 0, // credito RESIDUO della NC, non il lordo
-            status: 'pending',
-            origin: 'distinta',
-          };
-        }));
+          return nc ? ncAmountOf(nc) : 0;
+        }).map(x => ({
+          company_id: COMPANY_ID,
+          payable_id: it.payableId,
+          credit_note_payable_id: x.ncId,
+          amount: x.importo, // credito scalato su questa fattura, non il lordo della NC
+          status: 'pending',
+          origin: 'distinta',
+        })));
         if (links.length > 0) {
           const { error: linkErr } = await pcnlTable()
             .upsert(links, { onConflict: 'payable_id,credit_note_payable_id', ignoreDuplicates: true });
@@ -4897,7 +4953,23 @@ const ScadenzarioSmart = () => {
                           });
                           const ncHasSameMonth = ncOptsSorted.some(nc => !ncIsSuccessive(nc));
                           const ncHasOtherMonth = ncOptsSorted.some(ncIsSuccessive);
-                          const ncTot = (plan.ncIds || []).reduce((s, nid) => { const nc = payables.find(x => x.id === nid); return s + (nc ? ncAmountOf(nc) : 0); }, 0);
+                          // Credito scalato DAVVERO su questa fattura (anche quello arrivato da una
+                          // nota spuntata su un'altra fattura) e credito spuntato qui che è passato
+                          // alle altre: regola del 16/12/2026, src/lib/noteCreditoRiporto.ts.
+                          const ncTot = plan.ncUsi
+                            ? plan.ncUsi.reduce((s, u) => s + u.importo, 0)
+                            : (plan.ncIds || []).reduce((s, nid) => { const nc = payables.find(x => x.id === nid); return s + (nc ? ncAmountOf(nc) : 0); }, 0);
+                          const ncUscito = Number(plan.ncUscito) || 0;
+                          const ncAvanzo = Number(plan.ncAvanzo) || 0;
+                          // Dove sono finite le note spuntate qui che non ci stavano
+                          const ncPassate: { ncId: string; rigaId: string; importo: number }[] = [];
+                          for (const sid of selectedIds) {
+                            if (sid === pid) continue;
+                            for (const u of paymentPlan[sid]?.ncUsi || []) {
+                              if (u.riportata && u.daRigaId === pid) ncPassate.push({ ncId: u.ncId, rigaId: sid, importo: u.importo });
+                            }
+                          }
+                          const numDi = (id: string): string => String(payables.find(x => x.id === id)?.invoice_number || 's/n');
                           const baseAmt = plan.type === 'saldo' ? residuo : (Number(plan.baseAmount) || 0);
                           // Residuo della FATTURA che resterà da pagare in un secondo momento
                           // dopo questo acconto (residuo attuale − importo scelto). Con "Saldo"
@@ -5023,15 +5095,45 @@ const ScadenzarioSmart = () => {
                                   sempre insieme (regola: la NC si mostra ovunque con la sua data). */}
                               {ncTot > 0 && (
                                 <div className="mt-1 flex flex-wrap gap-x-3 gap-y-0.5 text-[11px] text-slate-500">
-                                  {(plan.ncIds || []).map(nid => {
-                                    const nc = payables.find(x => x.id === nid);
-                                    if (!nc) return null;
-                                    return (
-                                      <span key={nid}>
-                                        NC {nc.invoice_number || 's/n'}{nc.invoice_date ? ` del ${fmtDate(nc.invoice_date as string)}` : ''} · −{fmt(ncAmountOf(nc))} €
-                                      </span>
-                                    );
-                                  })}
+                                  {plan.ncUsi
+                                    ? plan.ncUsi.map(u => {
+                                      const nc = payables.find(x => x.id === u.ncId);
+                                      if (!nc) return null;
+                                      return (
+                                        <span key={u.ncId} className={u.riportata ? 'text-emerald-700' : ''}>
+                                          NC {nc.invoice_number || 's/n'}{nc.invoice_date ? ` del ${fmtDate(nc.invoice_date as string)}` : ''} · −{fmt(u.importo)} €
+                                          {u.riportata && u.daRigaId ? ` (spuntata sulla fattura ${numDi(u.daRigaId)})` : ''}
+                                        </span>
+                                      );
+                                    })
+                                    : (plan.ncIds || []).map(nid => {
+                                      const nc = payables.find(x => x.id === nid);
+                                      if (!nc) return null;
+                                      return (
+                                        <span key={nid}>
+                                          NC {nc.invoice_number || 's/n'}{nc.invoice_date ? ` del ${fmtDate(nc.invoice_date as string)}` : ''} · −{fmt(ncAmountOf(nc))} €
+                                        </span>
+                                      );
+                                    })}
+                                </div>
+                              )}
+                              {/* Note più grandi della fattura: il credito in più non si perde, passa
+                                  alle altre fatture dello stesso fornitore (Patrizio, 16/12/2026). */}
+                              {ncUscito > 0.005 && (
+                                <div className="mt-1.5 rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-[11px] text-amber-900">
+                                  <div>
+                                    Le note spuntate qui superano la fattura: <span className="font-bold">−{fmt(ncUscito)} €</span> di credito si scalano sulle altre fatture di questo fornitore che hai selezionato.
+                                  </div>
+                                  {ncPassate.length > 0 && (
+                                    <div className="mt-0.5 text-amber-800">
+                                      {ncPassate.map(x => `NC ${numDi(x.ncId)} −${fmt(x.importo)} € sulla fattura ${numDi(x.rigaId)}`).join(' · ')}
+                                    </div>
+                                  )}
+                                  {ncAvanzo > 0.005 && (
+                                    <div className="mt-0.5 font-semibold text-rose-700">
+                                      Restano −{fmt(ncAvanzo)} € di credito sulle note: le fatture selezionate non bastano. Il credito non si perde, resta sulla nota per i prossimi pagamenti.
+                                    </div>
+                                  )}
                                 </div>
                               )}
                             </td>
