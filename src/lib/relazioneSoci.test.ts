@@ -366,6 +366,13 @@ describe('schedeNegozi', () => {
     expect(sn5.totale.risultato.ora - ch.ora!.allestimenti + ch.ora!.generali).toBeCloseTo(-2000)
     expect(sn5.totale.risultato.prima + ch.prima!.generali).toBeCloseTo(-500)
   })
+  it('gli incassi dopo l\'ultimo mese con le paghe restano fuori dalle schede e si contano a parte', () => {
+    const raw6: DatiCruscottoRaw = { ...raw, ricavi: [...raw.ricavi, { o: 'a', y: 2026, m: 4, netto: 250, lordo: 0, ultimo: '2026-04-10' }] }
+    const s6 = costruisciRelazione(costruisciCruscotto(raw6), rel).schedeNegozi!
+    expect(s6.meseConto).toBe(3)
+    expect(s6.ricaviDopo).toBe(250)
+    expect(s6.totale.ricavi.ora).toBe(3600)
+  })
   it('senza risultato dell\'anno le schede si fermano dopo la sede', () => {
     expect(sn.chiusura.ora).toBeNull()
     expect(a.finale.ora).toBeNull()

@@ -404,7 +404,9 @@ export async function creaPdfRelazione(r: Relazione, frasi: string[], o: Opzioni
       font(9, true); coloreRis(t.risultato.ora); doc.text(euroPdf(t.risultato.ora), L - M, y, { align: 'right' })
       y += 6
     }
-    const note = [`Il ${anno} viene dai costi veri: paghe, fatture e affitti di ogni negozio. La merce è al costo dei report MODA, la sede è divisa sui ricavi.`]
+    const note: string[] = []
+    if (sn.ricaviDopo > 0) note.push(`Le schede contano i ricavi da gennaio a ${mC}, l'ultimo mese con le paghe: ${euroPdf(t.ricavi.ora)}. Il totale dei ricavi della prima pagina (${euroPdf(r.ricavi.ora)}, ${pR}) comprende anche gli incassi dopo ${mC}, ${euroPdf(sn.ricaviDopo)}. Restano fuori dalle schede perché i loro costi non ci sono ancora${chiude ? ', ma entrano nel risultato dell\'anno con i costi generali e fine anno' : ''}.`)
+    note.push(`Il ${anno} viene dai costi veri: paghe, fatture e affitti di ogni negozio. La merce è al costo dei report MODA, la sede è divisa sui ricavi.`)
     note.push(sn.conPrima
       ? `Il ${anno0} è una stima: ricavi e merce sono veri, ma di quell'anno non ci sono paghe e fatture divise per negozio, solo il bilancio dell'azienda. I suoi costi (personale, servizi, affitti e oneri diversi, ${euroPdf(sn.costiPrima)} per gennaio-${mC}) sono divisi in proporzione a quanto costa ogni negozio al mese nel ${anno}, per i mesi in cui era aperto nel ${anno0}. Sommate, le schede tornano al conto dell'azienda.`
       : `Manca il bilancio del ${anno0}: il risultato di quell'anno non si può stimare, restano ricavi e merce.`)
