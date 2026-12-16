@@ -28,6 +28,7 @@ import { fetchCommittedByAccount, type CommittedByAccount } from '../lib/committ
 import { controllaRimborso, emailRimborso, normalizzaIban, totaleRimborso, type DatiRimborso, type RigaRimborso } from '../lib/distintaRimborso';
 import { useAuth } from '../hooks/useAuth';
 import RibaDistintaModal from '../components/RibaDistintaModal';
+import { eCategoriaFiscale, righeFiscali } from '../lib/scadenzeFiscali';
 import RibaCreditNotesModal from '../components/RibaCreditNotesModal';
 // Spezzatura (ondata 9): helper/config, UI condivisa e modali dello Scadenzario
 // vivono in src/pages/scadenzario/ — estrazione senza cambi funzionali.
@@ -2118,6 +2119,51 @@ const ScadenzarioSmart = () => {
       const effectiveName = newName
         || (suppliers.find(s => s.id === supplierId)?.ragione_sociale
           || suppliers.find(s => s.id === supplierId)?.name || '') as string;
+
+      // 0b) Nominativo «Fiscale» o «Interno», scadenza singola: si salva in
+      //     fiscal_deadlines come dalla pagina Scadenze fiscali, così NZ e Zago
+      //     lavorano allo stesso modo (Patrizio, 16/12/2026). Le ricorrenti restano
+      //     sul percorso di sempre (ricorrenza + payables), che alimenta le stime.
+      const categoriaNominativo = newName
+        ? (invoiceData.supplierType || 'fornitore')
+        : String(suppliers.find(s => s.id === supplierId)?.category || '');
+      if (!isRecurring && eCategoriaFiscale(categoriaNominativo)) {
+        const righe = righeFiscali({
+          companyId: String(COMPANY_ID),
+          nome: effectiveName,
+          numero: invoiceData.invoiceNumber,
+          rate,
+          metodo: invoiceData.paymentMethod,
+          note: 'Aggiunta dallo Scadenzario.',
+          creataDa: profile?.id ?? null,
+        });
+        // Doppioni: fiscal_deadlines non ha il trigger dei payables, quindi la stessa
+        // scadenza (stesso titolo e stessa data, non annullata) non si inserisce due volte.
+        const { data: gia, error: giaErr } = await supabase.from('fiscal_deadlines')
+          .select('title, due_date')
+          .eq('company_id', String(COMPANY_ID))
+          .neq('status', 'cancelled')
+          .in('title', righe.map(r => r.title))
+          .in('due_date', righe.map(r => r.due_date));
+        if (giaErr) {
+          toast({ type: 'error', message: 'Errore nel controllo delle scadenze fiscali: ' + giaErr.message });
+          return;
+        }
+        const chiavi = new Set(((gia || []) as { title: string; due_date: string }[]).map(g => `${g.title}|${g.due_date}`));
+        if (righe.some(r => chiavi.has(`${r.title}|${r.due_date}`))) {
+          toast({ type: 'warning', message: `Nessuna nuova scadenza: «${righe[0].title}» con quella data c'è già fra le scadenze fiscali.` });
+          return;
+        }
+        const { error: fiscErr } = await supabase.from('fiscal_deadlines').insert(righe as never);
+        if (fiscErr) {
+          toast({ type: 'error', message: 'Errore creazione scadenza fiscale: ' + fiscErr.message });
+          return;
+        }
+        setModals(prev => ({ ...prev, invoice: { open: false, data: null } }));
+        toast({ type: 'success', message: `Scadenza fiscale creata${righe.length > 1 ? ` (${righe.length} rate)` : ''}: la trovi qui e in Scadenze fiscali.` });
+        fetchData();
+        return;
+      }
 
       // 1) Se ricorrente, crea PRIMA la ricorrenza (così posso collegarla alla
       //    payable): il link recurring_cost_id permette la cancellazione a
