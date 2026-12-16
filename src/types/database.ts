@@ -13912,6 +13912,7 @@ export type Database = {
           note: string | null
           outlet_code: string | null
           outlet_id: string | null
+          sigla: string | null
           updated_at: string | null
         }
         Insert: {
@@ -13934,6 +13935,7 @@ export type Database = {
           note?: string | null
           outlet_code?: string | null
           outlet_id?: string | null
+          sigla?: string | null
           updated_at?: string | null
         }
         Update: {
@@ -13956,6 +13958,7 @@ export type Database = {
           note?: string | null
           outlet_code?: string | null
           outlet_id?: string | null
+          sigla?: string | null
           updated_at?: string | null
         }
         Relationships: [

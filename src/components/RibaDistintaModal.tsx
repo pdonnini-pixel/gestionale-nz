@@ -16,6 +16,7 @@ import { leggiDistintaMps } from '../lib/documentiBanca'
 import { extractPdfLines } from '../lib/pdfText'
 import { fmt } from '../pages/scadenzario/helpers'
 import { Upload, CheckCircle2, AlertTriangle, Loader2, ChevronDown, ChevronRight } from 'lucide-react'
+import { nomeConto } from '../lib/nomeConto'
 
 type SupplierLite = { id: string; name?: string | null; partita_iva?: string | null; vat_number?: string | null }
 type RibaPayable = { id: string; supplier_id: string | null; invoice_number: string | null; supplier: string | null; gross_amount: number; due_date: string | null; installment_number: number | null; installment_total: number | null }
@@ -66,7 +67,7 @@ export default function RibaDistintaModal({
   open: boolean
   onClose: () => void
   companyId: string
-  bankAccounts: { id: string; bank_name?: string | null; account_name?: string | null; iban?: string | null }[]
+  bankAccounts: { id: string; bank_name?: string | null; sigla?: string | null; account_name?: string | null; iban?: string | null }[]
   suppliers: SupplierLite[]
   onDone: () => void
 }) {
@@ -295,7 +296,7 @@ export default function RibaDistintaModal({
             <select value={bankId} onChange={e => setBankId(e.target.value)} className="w-full px-3 py-2 rounded-lg border border-slate-200 text-sm bg-white">
               <option value="">— nessuna —</option>
               {bankAccounts.map(b => {
-                const label = [b.bank_name, b.account_name].filter(Boolean).join(' — ') || b.iban || b.id
+                const label = [nomeConto(b), b.account_name].filter(Boolean).join(' — ') || b.iban || b.id
                 return <option key={b.id} value={b.id}>{label}</option>
               })}
             </select>

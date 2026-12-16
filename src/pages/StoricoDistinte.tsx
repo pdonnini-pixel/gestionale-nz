@@ -6,6 +6,7 @@ import { useAuth } from '../hooks/useAuth'
 import { useToast } from '../components/Toast'
 import { Modal } from './scadenzario/SharedUI'
 import PageHeader from '../components/PageHeader'
+import { nomeConto } from '../lib/nomeConto'
 
 // Storico delle distinte di pagamento (disposizioni fornitori).
 // Ogni distinta = insieme di azioni 'disposizione' create nello stesso giorno.
@@ -137,7 +138,8 @@ export default function StoricoDistinte() {
       setLoading(true)
       try {
         const [{ data: banks }, { data }, { data: fiscal }] = await Promise.all([
-          supabase.from('bank_accounts').select('id, bank_name').eq('company_id', COMPANY_ID),
+          // select('*'): la sigla (migration 577) arriva dove c'è, senza errori dove manca.
+          supabase.from('bank_accounts').select('*').eq('company_id', COMPANY_ID),
           supabase
             .from('payable_actions')
             .select('id, amount, bank_account_id, note, performed_at, operator_name, payables!inner(id, invoice_number, supplier_name, gross_amount, status, due_date, payment_date, amount_paid, company_id)')
@@ -154,7 +156,7 @@ export default function StoricoDistinte() {
         ])
         if (!active) return
         const bmap: Record<string, string> = {}
-        ;(banks as { id: string; bank_name: string | null }[] | null)?.forEach(b => { bmap[b.id] = b.bank_name || '—' })
+        ;(banks as { id: string; bank_name: string | null; sigla?: string | null }[] | null)?.forEach(b => { bmap[b.id] = nomeConto(b, '—') })
         setBankNames(bmap)
         // Scadenze fiscali → stessa forma DispRow, così si raggruppano per giorno come le fatture.
         const fiscalRows: DispRow[] = ((fiscal || []) as unknown as Record<string, unknown>[]).map(fd => ({
