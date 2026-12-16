@@ -12,6 +12,7 @@
 // L'unico blocco duro rimasto è una fattura senza banca assegnata.
 import { Landmark, ChevronRight, AlertTriangle, Wallet } from 'lucide-react';
 import { fmt } from './helpers';
+import { nomeConto } from '../../lib/nomeConto';
 
 export type BankAccountLite = {
   id?: string
@@ -75,7 +76,7 @@ export function BulkPaymentBar({
               return (
                 <div key={bid} className="flex items-center gap-1.5 text-xs">
                   <Landmark size={13} className="text-slate-400" />
-                  <span className="font-medium text-slate-700">{ba.bank_name}</span>
+                  <span className="font-medium text-slate-700">{nomeConto(ba)}</span>
                   <span
                     className="text-slate-400"
                     title={hasCommitted ? `Saldo previsionale (reale ${fmt(saldoReale)} € − distinte già disposte)` : 'Saldo attuale'}

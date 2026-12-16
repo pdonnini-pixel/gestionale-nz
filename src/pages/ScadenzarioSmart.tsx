@@ -49,6 +49,7 @@ import { CategoryManagerModal, type SupLite } from './scadenzario/CategoryManage
 import { useCompanyLabels } from '../hooks/useCompanyLabels';
 import { useConferma } from '../components/ui/Conferma'
 import { usePagaScadenzaFiscale, type ScadenzaFiscaleDaPagare } from '../components/PagaScadenzaFiscale'
+import { nomeConto, type ContoConSigla } from '../lib/nomeConto'
 
 // Categorie di nominativo che identificano una scadenza FISCALE/INTERNA creata da
 // "Aggiungi scadenza" (il "tipo" scelto nel modale: Fiscale / Interno). Un payable
@@ -717,7 +718,7 @@ const ScadenzarioSmart = () => {
   //    distinte precedenti (quelle in Storico Distinte). Va detto chiaramente.
   //  - oltre il SALDO REALE: sul conto i soldi non bastano proprio.
   const confirmOverdraftIfNeeded = useCallback(async () => {
-    const nomeBanca = (bid: string) => bankAccounts.find(b => String(b.id) === String(bid))?.bank_name || 'Banca';
+    const nomeBanca = (bid: string) => nomeConto(bankAccounts.find(b => String(b.id) === String(bid)), 'Banca');
     if (overRealBankIds.length > 0) {
       const dettaglio = overRealBankIds.map(bid => `${nomeBanca(bid)}: ${fmt(bankRealBalances[bid] ?? 0)} €`).join(' · ');
       return await askConfirm(
@@ -878,7 +879,7 @@ const ScadenzarioSmart = () => {
       // 2) cash_movement_id -> cash_movements.bank_account_id (riconciliazione
       //    automatica: la banca e' quella su cui e' stato registrato il
       //    movimento bancario abbinato).
-      const bankNameById = new Map<string, string>((accountsData || []).map(b => [b.id, b.bank_name || '']));
+      const bankNameById = new Map<string, string>((accountsData || []).map(b => [b.id, nomeConto(b as unknown as ContoConSigla)]));
       const movementIds = (payablesRaw || []).map(p => p.cash_movement_id).filter((v): v is string => Boolean(v));
       const cashMovBankMap = new Map<string, string>();
       if (movementIds.length > 0) {
@@ -1241,7 +1242,7 @@ const ScadenzarioSmart = () => {
       for (const r of rows) {
         const b = r.bank_account_id ? bankMap.get(String(r.bank_account_id)) : undefined;
         if (b) {
-          r.bank_accounts = { bank_name: b.bank_name, account_name: b.account_name };
+          r.bank_accounts = { bank_name: nomeConto(b as unknown as ContoConSigla), account_name: b.account_name };
         }
       }
 
@@ -1477,7 +1478,7 @@ const ScadenzarioSmart = () => {
   // close_payable_manually, che vuole l'id di un payable vero.
   const nomiBanche = useMemo(() => {
     const m: Record<string, string> = {};
-    bankAccounts.forEach(b => { if (b.id) m[String(b.id)] = String(b.bank_name || '—'); });
+    bankAccounts.forEach(b => { if (b.id) m[String(b.id)] = nomeConto(b, '—'); });
     return m;
   }, [bankAccounts]);
   const pagaFiscale = usePagaScadenzaFiscale({ companyId: COMPANY_ID, bankNames: nomiBanche, onFatto: fetchData });
@@ -1758,7 +1759,7 @@ const ScadenzarioSmart = () => {
       disposizione_date: (fd.disposizione_date as string | null) ?? null,
       disposizione_bank_name: (() => {
         const bid = fd.disposizione_bank_account_id ? String(fd.disposizione_bank_account_id) : '';
-        return bid ? (bankAccounts.find(b => String(b.id) === bid)?.bank_name as string | undefined) || null : null;
+        return bid ? nomeConto(bankAccounts.find(b => String(b.id) === bid)) || null : null;
       })(),
       payment_bank_account_id: (fd.disposizione_bank_account_id as string | null) ?? null,
       outlet_id: null,
@@ -2505,7 +2506,7 @@ const ScadenzarioSmart = () => {
           bankId: plan.bankId || '',
           amount: plan.amount,
           status: (payable.status as string) || 'da_pagare',
-          note: `Distinta del ${dataStr} — ${bank?.bank_name || 'N/D'} — ${tipoLabel}${ncNote ? ` — ${ncNote}` : ''}`,
+          note: `Distinta del ${dataStr} — ${nomeConto(bank, 'N/D')} — ${tipoLabel}${ncNote ? ` — ${ncNote}` : ''}`,
           ncIds: plan.ncIds && plan.ncIds.length ? [...plan.ncIds] : undefined,
           isFiscal,
         });
@@ -2515,7 +2516,7 @@ const ScadenzarioSmart = () => {
           fattura: payable.invoice_number,
           importo: plan.amount,
           bankId: plan.bankId,
-          banca: bank?.bank_name || 'N/D',
+          banca: nomeConto(bank, 'N/D'),
           iban: bank?.iban || '',
           ibanBeneficiario: payable.supplier_iban || '',
           pivaBeneficiario: payable.supplier_vat || '',
@@ -2930,7 +2931,7 @@ const ScadenzarioSmart = () => {
       if (!bank) continue;
       const acubeUuid = (bank as AnyRow & { acube_account_uuid?: string | null }).acube_account_uuid;
       if (!acubeUuid) {
-        skipped.push({ invoice: payable.invoice_number || '—', reason: `Conto ${bank.bank_name} non collegato A-Cube` });
+        skipped.push({ invoice: payable.invoice_number || '—', reason: `Conto ${nomeConto(bank)} non collegato A-Cube` });
         continue;
       }
       const beneficiaryIban = (payable.suppliers as AnyRow | undefined)?.iban || (payable as AnyRow).supplier_iban || '';
@@ -2975,7 +2976,7 @@ const ScadenzarioSmart = () => {
           balance_before: balanceBefore,
         } as never).select().single();
         if (batchErr || !batch) {
-          errors.push(`${bank.bank_name}: errore creazione distinta — ${batchErr?.message || 'sconosciuto'}`);
+          errors.push(`${nomeConto(bank)}: errore creazione distinta — ${batchErr?.message || 'sconosciuto'}`);
           continue;
         }
         const batchId = (batch as { id: string }).id;
@@ -3002,7 +3003,7 @@ const ScadenzarioSmart = () => {
         });
         const { error: itemsErr } = await supabase.from('payment_batch_items').insert(itemsPayload as never);
         if (itemsErr) {
-          errors.push(`${bank.bank_name}: errore inserimento righe — ${itemsErr.message}`);
+          errors.push(`${nomeConto(bank)}: errore inserimento righe — ${itemsErr.message}`);
           continue;
         }
 
@@ -3031,17 +3032,17 @@ const ScadenzarioSmart = () => {
         // 4) chiama Edge Function acube-payment-send
         const { data: fnData, error: fnErr } = await supabase.functions.invoke('acube-payment-send', { body: { batch_id: batchId, stage: 'sandbox' } });
         if (fnErr) {
-          errors.push(`${bank.bank_name} (distinta ${batchNumber}): A-Cube error — ${fnErr.message}`);
+          errors.push(`${nomeConto(bank)} (distinta ${batchNumber}): A-Cube error — ${fnErr.message}`);
           continue;
         }
         const fnResult = fnData as { initiated?: number; failed?: number; items?: Array<{ acube_authorize_url?: string; error?: string }> };
         if ((fnResult.failed ?? 0) > 0) {
           const itemErrs = (fnResult.items || []).filter(i => i.error).map(i => i.error).join('; ');
-          errors.push(`${bank.bank_name} (distinta ${batchNumber}): ${fnResult.failed} item falliti — ${itemErrs}`);
+          errors.push(`${nomeConto(bank)} (distinta ${batchNumber}): ${fnResult.failed} item falliti — ${itemErrs}`);
         }
         // raccogli URL autorizzazione PSD2
         (fnResult.items || []).forEach(it => {
-          if (it.acube_authorize_url) allAuthorizeUrls.push({ batchNumber, bankName: bank.bank_name || '', url: it.acube_authorize_url });
+          if (it.acube_authorize_url) allAuthorizeUrls.push({ batchNumber, bankName: nomeConto(bank), url: it.acube_authorize_url });
         });
       }
 
@@ -3697,7 +3698,7 @@ const ScadenzarioSmart = () => {
                 title="Filtra per banca">
                 <option value="all">Tutte le banche</option>
                 {(bankAccounts || []).map(b => (
-                  <option key={b.id} value={b.id}>{b.bank_name}{b.account_name ? ` — ${b.account_name}` : ''}</option>
+                  <option key={b.id} value={b.id}>{nomeConto(b)}{b.account_name ? ` — ${b.account_name}` : ''}</option>
                 ))}
               </select>
               <input type="date" value={dateRange.start} onChange={(e) => setDateRange({ ...dateRange, start: e.target.value })}
@@ -3717,7 +3718,7 @@ const ScadenzarioSmart = () => {
               </span>
               {incomeBankFilter !== 'all' && (
                 <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-100 text-xs text-slate-600">
-                  {(() => { const b = (bankAccounts || []).find(x => String(x.id) === String(incomeBankFilter)); return b ? String(b.bank_name || 'Banca') : 'Banca'; })()}
+                  {(() => { const b = (bankAccounts || []).find(x => String(x.id) === String(incomeBankFilter)); return b ? nomeConto(b, 'Banca') : 'Banca'; })()}
                   <button onClick={() => setIncomeBankFilter('all')} className="text-slate-400 hover:text-slate-600"><X size={11} /></button>
                 </span>
               )}
@@ -4921,8 +4922,8 @@ const ScadenzarioSmart = () => {
                                       const prev = bankBalances[bidStr] ?? 0;
                                       const reale = bankRealBalances[bidStr] ?? 0;
                                       const label = Math.abs(reale - prev) > 0.005
-                                        ? `${ba.bank_name} (prev. ${fmt(prev)} € · reale ${fmt(reale)} €)`
-                                        : `${ba.bank_name} (${fmt(prev)} €)`;
+                                        ? `${nomeConto(ba)} (prev. ${fmt(prev)} € · reale ${fmt(reale)} €)`
+                                        : `${nomeConto(ba)} (${fmt(prev)} €)`;
                                       return <option key={bidStr} value={bidStr}>{label}</option>;
                                     })}
                                   </select>

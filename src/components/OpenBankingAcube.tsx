@@ -10,7 +10,7 @@
 //   - Selettore Sandbox/Production (visibile solo a super_advisor)
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { Landmark, RefreshCw, Link2, Plus, Loader2, CheckCircle2, AlertCircle, Clock, ExternalLink, Settings } from 'lucide-react'
+import { Landmark, RefreshCw, Link2, Plus, Loader2, CheckCircle2, AlertCircle, Clock, ExternalLink, Settings, Pencil } from 'lucide-react'
 import { supabase } from '../lib/supabase'
 import { Modal } from './ui/Modal'
 import { useToast } from './Toast'
@@ -37,6 +37,8 @@ interface BankAccountRow {
   balance_updated_at: string | null
   acube_account_uuid: string | null
   is_active: boolean | null
+  /** Sigla facoltativa del conto (FDM, FI…), migration 577. Assente dove la colonna non c'è. */
+  sigla?: string | null
 }
 
 interface ConsentRow {
@@ -83,6 +85,9 @@ export default function OpenBankingAcube({ onSynced }: { onSynced?: () => void }
   const [committed, setCommitted] = useState<CommittedByAccount>({})
   const [consents, setConsents] = useState<ConsentRow[]>([])
   const [loadingData, setLoadingData] = useState(false)
+  // Sigla del conto in modifica (FDM, FI…): si legge accanto alla banca anche in distinta.
+  const [siglaEdit, setSiglaEdit] = useState<{ id: string; valore: string } | null>(null)
+  const [siglaSaving, setSiglaSaving] = useState(false)
   const [pendingConnectUrl, setPendingConnectUrl] = useState<string | null>(null)
   const [showOnboardModal, setShowOnboardModal] = useState(false)
   const [onboardForm, setOnboardForm] = useState({ fiscalId: '', businessName: '', email: '' })
@@ -102,7 +107,8 @@ export default function OpenBankingAcube({ onSynced }: { onSynced?: () => void }
 
       const { data: accs } = await supabase
         .from('bank_accounts')
-        .select('id, bank_name, iban, account_name, current_balance, currency, balance_updated_at, acube_account_uuid, is_active')
+        // select('*'): la sigla (migration 577) arriva dove c'è, senza errori dove manca.
+        .select('*')
         .eq('company_id', companyId)
         .not('acube_account_uuid', 'is', null)
         .order('account_name')
@@ -134,6 +140,25 @@ export default function OpenBankingAcube({ onSynced }: { onSynced?: () => void }
   }, [companyId, stage])
 
   useEffect(() => { void loadData() }, [loadData])
+
+  const salvaSigla = async () => {
+    if (!siglaEdit || !companyId) return
+    const valore = siglaEdit.valore.trim().toUpperCase()
+    setSiglaSaving(true)
+    const { error } = await supabase
+      .from('bank_accounts')
+      .update({ sigla: valore || null } as never)
+      .eq('id', siglaEdit.id)
+      .eq('company_id', companyId)
+    setSiglaSaving(false)
+    if (error) {
+      toast({ type: 'error', message: `Sigla non salvata: ${error.message}` })
+      return
+    }
+    setAccounts(prev => prev.map(a => a.id === siglaEdit.id ? { ...a, sigla: valore || null } : a))
+    setSiglaEdit(null)
+    toast({ type: 'success', message: valore ? `Sigla «${valore}» salvata: la vedi anche in distinta.` : 'Sigla tolta.' })
+  }
 
   // ────────── Onboarding: avvia consent flow ──────────
   const openOnboardModal = () => {
@@ -377,9 +402,43 @@ export default function OpenBankingAcube({ onSynced }: { onSynced?: () => void }
                 <div className="min-w-0 flex-1 pr-2">
                   {/* Titolo principale = nome banca (sempre presente, parlante).
                       L'IBAN va sotto come riferimento, non in alto. */}
-                  <div className="text-sm font-semibold text-slate-900 truncate" title={a.bank_name || ''}>
-                    {a.bank_name || 'Banca'}
+                  <div className="text-sm font-semibold text-slate-900 truncate flex items-center gap-1.5" title={a.bank_name || ''}>
+                    <span className="truncate">{a.bank_name || 'Banca'}</span>
+                    {a.sigla ? (
+                      <span className="shrink-0 text-[10px] font-bold px-1.5 py-0.5 rounded bg-blue-50 text-blue-700 border border-blue-200" title="Sigla del conto, riportata anche in distinta">{a.sigla}</span>
+                    ) : null}
+                    {'sigla' in a && siglaEdit?.id !== a.id && (
+                      <button
+                        type="button"
+                        onClick={() => setSiglaEdit({ id: a.id, valore: a.sigla || '' })}
+                        className="shrink-0 p-0.5 rounded text-slate-300 hover:text-slate-600 hover:bg-slate-100"
+                        title={a.sigla ? 'Cambia la sigla del conto' : 'Aggiungi una sigla (es. FDM, FI) per distinguere conti della stessa banca, anche in distinta'}
+                        aria-label="Sigla del conto"
+                      >
+                        <Pencil size={11} />
+                      </button>
+                    )}
                   </div>
+                  {siglaEdit?.id === a.id && (
+                    <div className="mt-1 flex items-center gap-1.5">
+                      <input
+                        autoFocus
+                        type="text"
+                        maxLength={12}
+                        value={siglaEdit.valore}
+                        onChange={e => setSiglaEdit({ id: a.id, valore: e.target.value.toUpperCase() })}
+                        onKeyDown={e => { if (e.key === 'Enter') void salvaSigla(); if (e.key === 'Escape') setSiglaEdit(null) }}
+                        placeholder="es. FDM, FI"
+                        aria-label="Sigla del conto"
+                        className="w-24 px-2 py-1 border border-slate-200 rounded text-xs focus:outline-none focus:ring-2 focus:ring-blue-500"
+                      />
+                      <button type="button" onClick={() => void salvaSigla()} disabled={siglaSaving}
+                        className="text-xs font-medium px-2 py-1 rounded bg-blue-600 text-white hover:bg-blue-700 disabled:opacity-50">
+                        {siglaSaving ? '…' : 'Salva'}
+                      </button>
+                      <button type="button" onClick={() => setSiglaEdit(null)} className="text-xs px-2 py-1 rounded text-slate-500 hover:bg-slate-100">Annulla</button>
+                    </div>
+                  )}
                   {/* Sottotitolo solo se account_name e' un alias significativo,
                       non l'IBAN (fallback A-Cube) o lo stesso bank_name */}
                   {a.account_name && a.account_name !== a.bank_name && a.account_name !== a.iban ? (

@@ -511,6 +511,10 @@ export const PAGE_GUIDES: PageGuide[] = [
         "a": "Mai al momento della conferma della distinta. Una fattura diventa \"pagata\" solo quando il movimento bancario in uscita viene riconosciuto e abbinato a lei (in automatico o a mano in Riconciliazione), oppure se la chiudi tu manualmente. Fino ad allora resta \"in sospeso\"."
       },
       {
+        "q": "Ho due conti della stessa banca: come capisce chi paga da quale conto partire?",
+        "a": "Dai una sigla a ciascun conto in Banche, scheda dei conti collegati: matita accanto al nome della banca, per esempio FDM o FI. Da quel momento la distinta scrive la banca con la sigla (\"BCC di Pontassieve · FDM\") nel titolo di ogni gruppo di pagamenti, insieme all'IBAN del conto, e la stessa sigla compare nella scelta della banca e nello Storico distinte."
+      },
+      {
         "q": "Come invio la mail della distinta se non uso Gmail?",
         "a": "Premi \"Invia email ai destinatari\" nell'anteprima della distinta: la mail parte direttamente dal sistema verso gli indirizzi dell'amministrazione, senza bisogno che tu abbia Gmail loggato o un programma di posta configurato. Parte solo verso gli indirizzi salvati in \"Destinatari Email\": se li hai cambiati, premi Salva prima di inviare (salvarli può solo un amministratore). Se l'invio va a buon fine compare la spunta verde \"Email inviata\" e si sblocca \"Conferma distinta\". Se per qualsiasi motivo il sistema non riesce a inviare, puoi usare \"Apri in Gmail\" o \"Copia testo\" e poi spuntare \"ho inviato la distinta a mano\" per proseguire."
       },
@@ -674,7 +678,7 @@ export const PAGE_GUIDES: PageGuide[] = [
       },
       {
         "heading": "Conti Bancari e Open Banking",
-        "body": "In questa scheda colleghi le banche vere dell'azienda tramite Open Banking (fornitore A-Cube): una volta collegata, il gestionale riceve automaticamente saldi e movimenti, senza bisogno di caricare estratti conto a mano. Per ogni banca collegata vedi il nome, l'IBAN, il saldo aggiornato e da quanto tempo non viene sincronizzata. Se su quel conto ci sono distinte di pagamento ancora da saldare, sotto il saldo reale compare anche il previsionale (\"prev.\"), cioè il saldo al netto di quelle distinte: il saldo reale resta il numero principale e non viene mai modificato. In alto viene mostrato anche lo stato del consenso della banca (attivo, in attesa, scaduto o revocato) e il totale disponibile su tutti i conti collegati (con il previsionale complessivo quando ci sono distinte aperte).",
+        "body": "In questa scheda colleghi le banche vere dell'azienda tramite Open Banking (fornitore A-Cube): una volta collegata, il gestionale riceve automaticamente saldi e movimenti, senza bisogno di caricare estratti conto a mano. Per ogni banca collegata vedi il nome, l'IBAN, il saldo aggiornato e da quanto tempo non viene sincronizzata. Se su quel conto ci sono distinte di pagamento ancora da saldare, sotto il saldo reale compare anche il previsionale (\"prev.\"), cioè il saldo al netto di quelle distinte: il saldo reale resta il numero principale e non viene mai modificato. Accanto al nome della banca puoi scrivere una sigla del conto (matita piccola, per esempio FDM o FI): serve quando la stessa banca ha più conti divisi per area. La sigla compare anche nello Scadenzario, nella distinta dei pagamenti e nello Storico distinte, così chi esegue i bonifici sa da quale conto pagare. In alto viene mostrato anche lo stato del consenso della banca (attivo, in attesa, scaduto o revocato) e il totale disponibile su tutti i conti collegati (con il previsionale complessivo quando ci sono distinte aperte).",
         "steps": [
           "Per collegare la prima banca, clicca \"Collega prima banca\" e compila P.IVA, ragione sociale ed email dell'azienda.",
           "Clicca \"Avvia consenso\": si apre una nuova finestra sul sito della banca, dove dai il consenso PSD2 (accesso in sola lettura ai conti).",

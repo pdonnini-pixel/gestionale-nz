@@ -879,12 +879,12 @@ function TabPanoramica({ accounts, transactions, payables, committedByAccount, c
 // ═══ TAB 2: CONTI BANCARI ═══
 // ═══════════════════════════════════════════════════════════════════
 
-type AccountFormT = { bank_name: string; account_name: string; iban: string; account_type: string; current_balance: number; credit_line?: number; outlet_code?: string; note?: string; id?: string; color?: string }
+type AccountFormT = { bank_name: string; account_name: string; iban: string; account_type: string; current_balance: number; credit_line?: number; outlet_code?: string; sigla?: string | null; note?: string; id?: string; color?: string }
 function AddAccountModal({ isOpen, onClose, onSave, editAccount }: { isOpen: boolean; onClose: () => void; onSave: (data: AccountFormT) => void | Promise<void>; editAccount: AccountFormT | null }) {
   const labels = useCompanyLabels()
   const [form, setForm] = useState({
     bank_name: '', account_name: '', iban: '', account_type: 'conto_corrente',
-    current_balance: 0, credit_line: 0, outlet_code: '', color: '#3b82f6', note: '',
+    current_balance: 0, credit_line: 0, outlet_code: '', sigla: '', color: '#3b82f6', note: '',
   })
   const [saving, setSaving] = useState(false)
 
@@ -898,13 +898,14 @@ function AddAccountModal({ isOpen, onClose, onSave, editAccount }: { isOpen: boo
         current_balance: editAccount.current_balance || 0,
         credit_line: editAccount.credit_line || 0,
         outlet_code: editAccount.outlet_code || '',
+        sigla: editAccount.sigla || '',
         color: editAccount.color || '#3b82f6',
         note: editAccount.note || '',
       })
     } else {
       setForm({
         bank_name: '', account_name: '', iban: '', account_type: 'conto_corrente',
-        current_balance: 0, credit_line: 0, outlet_code: '', color: '#3b82f6', note: '',
+        current_balance: 0, credit_line: 0, outlet_code: '', sigla: '', color: '#3b82f6', note: '',
       })
     }
   }, [isOpen, editAccount])
@@ -913,7 +914,14 @@ function AddAccountModal({ isOpen, onClose, onSave, editAccount }: { isOpen: boo
     if (!form.bank_name.trim()) return
     setSaving(true)
     try {
-      await onSave(form)
+      // La sigla si manda solo se scritta o se il conto l'aveva già: dove la colonna
+      // non esiste (Made) il salvataggio resta quello di prima.
+      const { sigla, ...resto } = form
+      const siglaPulita = sigla.trim().toUpperCase()
+      const daSalvare: AccountFormT = (siglaPulita || editAccount?.sigla)
+        ? { ...resto, sigla: siglaPulita || null }
+        : resto
+      await onSave(daSalvare)
       onClose()
     } finally {
       setSaving(false)
@@ -935,10 +943,18 @@ function AddAccountModal({ isOpen, onClose, onSave, editAccount }: { isOpen: boo
               className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" placeholder="es. C/C Principale" />
           </div>
         </div>
-        <div>
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+          <div className="sm:col-span-2">
           <label className="block text-xs font-medium text-slate-500 mb-1">IBAN</label>
           <input type="text" value={form.iban} onChange={e => setForm({ ...form, iban: e.target.value.toUpperCase() })}
             className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm font-mono focus:outline-none focus:ring-2 focus:ring-blue-500" placeholder="IT..." />
+          </div>
+          <div>
+            <label className="block text-xs font-medium text-slate-500 mb-1" title="Si legge accanto alla banca anche nella distinta pagamenti">Sigla del conto</label>
+            <input type="text" maxLength={12} value={form.sigla} onChange={e => setForm({ ...form, sigla: e.target.value.toUpperCase() })}
+              className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" placeholder="es. FDM, FI" />
+            <p className="mt-1 text-[11px] text-slate-400">Facoltativa: distingue conti della stessa banca, anche in distinta.</p>
+          </div>
         </div>
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
           <div>
