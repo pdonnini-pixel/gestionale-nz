@@ -134,7 +134,10 @@ Deno.serve(async (req: Request) => {
       if (!uuid) continue;
       const iban: string | null = acc.iban ?? acc.IBAN ?? null;
       const name: string = acc.name ?? acc.title ?? iban ?? "Conto";
+      // In acube_accounts resta il saldo di A-Cube; in bank_accounts quello
+      // della banca, non il «previsto» (migration 577).
       const balance: number | null = acc.balance != null ? Number(acc.balance) : null;
+      const saldo: number | null = saldoBanca(acc);
       const enabled: boolean = acc.enabled ?? true;
       const currency: string = (acc.currencyCode ?? acc.currency_code ?? "EUR").toUpperCase();
 
@@ -176,7 +179,7 @@ Deno.serve(async (req: Request) => {
         currency,
         is_active: enabled,
         is_manual: false,
-        current_balance: balance,
+        current_balance: saldo,
         balance_updated_at: new Date().toISOString(),
         acube_account_uuid: uuid,
         updated_at: new Date().toISOString(),
@@ -187,7 +190,7 @@ Deno.serve(async (req: Request) => {
         await supabase.from("bank_accounts").insert(bankPayload);
       }
       bankUp++;
-      summary.push({ uuid, iban, name, balance });
+      summary.push({ uuid, iban, name, balance: saldo });
     }
 
     // Aggiorna consent: granted_at = ora se prima richiesta riuscita
@@ -199,6 +202,37 @@ Deno.serve(async (req: Request) => {
     return jsonError(500, `Internal error: ${e instanceof Error ? e.message : String(e)}`);
   }
 });
+
+// Copia in TypeScript di public.acube_saldo_banca (migration 577): se A-Cube ha
+// scelto il saldo «expected» (previsto) e la banca ne manda un altro, si prende
+// quello, in quest'ordine; altrimenti resta il saldo di A-Cube. Chi cambia
+// l'una cambia l'altra.
+const TIPI_SALDO_BANCA = ["closingBooked", "interimBooked", "interimAvailable", "authorised"];
+// deno-lint-ignore no-explicit-any
+function saldoBanca(acc: any): number | null {
+  const bal = acc?.balance != null && acc.balance !== "" ? Number(acc.balance) : null;
+  if (bal == null || !Number.isFinite(bal)) return bal;
+  let saldi: Array<{ balanceType?: string; balanceAmount?: { amount?: string } }> = [];
+  try {
+    const raw = acc?.extra?.rawBalance;
+    const parsed = typeof raw === "string" ? JSON.parse(raw) : raw;
+    if (Array.isArray(parsed?.balances)) saldi = parsed.balances;
+  } catch {
+    return bal;
+  }
+  const importo = (tipo: string): number | null => {
+    const b = saldi.find((x) => x?.balanceType === tipo && x?.balanceAmount?.amount != null);
+    const n = b ? Number(b.balanceAmount!.amount) : NaN;
+    return Number.isFinite(n) ? n : null;
+  };
+  const previsto = importo("expected");
+  if (previsto == null || previsto !== bal) return bal;
+  for (const tipo of TIPI_SALDO_BANCA) {
+    const v = importo(tipo);
+    if (v != null) return v;
+  }
+  return bal;
+}
 
 function jsonOk(p: unknown): Response { return new Response(JSON.stringify(p), { status: 200, headers: { ...corsHeaders, "Content-Type": "application/json" } }); }
 function jsonError(status: number, message: string): Response { return new Response(JSON.stringify({ error: message }), { status, headers: { ...corsHeaders, "Content-Type": "application/json" } }); }
