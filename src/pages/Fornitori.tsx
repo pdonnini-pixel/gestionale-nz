@@ -188,7 +188,7 @@ export default function Fornitori() {
   // place quando si salva dal pannello Gestione.
   const [ruleModeBySupplier, setRuleModeBySupplier] = useState<Record<string, AllocationMode>>({});
   // Negozi della regola attiva (supplier_id → [{nome, %}]): servono a scrivere
-  // «Diretto · Valdichiana» nel badge e il centro di costo vero in Condizioni.
+  // il negozio nel badge («Valdichiana») e il centro di costo vero in Condizioni.
   // Il vecchio campo suppliers.cost_center non segue la divisione salvata.
   const [ruleOutletsBySupplier, setRuleOutletsBySupplier] = useState<Record<string, { name: string; pct: number | null; valore: number | null }[]>>({});
   const [loading, setLoading] = useState(true);
@@ -370,12 +370,14 @@ export default function Fornitori() {
     setRuleOutletsBySupplier(outletMap);
   }
 
-  // Testo breve della divisione: «Diretto · Valdichiana», «Split % · 8 outlet».
+  // Testo breve della divisione: un negozio solo → il suo nome («Valdichiana»,
+  // Patrizio 16/12/2026: «Diretto» accanto al negozio non aggiunge niente);
+  // più negozi → modalità e quanti sono («Split % · 8 outlet»).
   function etichettaDivisione(supplierId: string): string {
     const mode = ruleModeBySupplier[supplierId];
     if (!mode) return '';
     const outs = ruleOutletsBySupplier[supplierId] || [];
-    if (outs.length === 1) return `${MODE_META[mode].label} · ${outs[0].name}`;
+    if (outs.length === 1) return outs[0].name;
     if (outs.length > 1) return `${MODE_META[mode].label} · ${outs.length} ${labels.pointOfSalePluralLower}`;
     return MODE_META[mode].label;
   }
