@@ -2209,7 +2209,11 @@ const ScadenzarioSmart = () => {
           return;
         }
 
-        if (gia.length > 0 && annullate.length < gia.length) {
+        if (gia.length === 0) {
+          // Nessuna scadenza a mano con quel numero: il database ha scartato la riga perché
+          // la stessa scadenza c'è già, nata dalla fattura elettronica (migration 579).
+          toast({ type: 'warning', message: `Nessuna nuova scadenza: la ${doc} c'è già, è arrivata con la fattura elettronica. La trovi nello Scadenzario cercando il numero.` });
+        } else if (gia.length > 0 && annullate.length < gia.length) {
           toast({ type: 'info', message: `La scadenza ${doc} esisteva già: è stata aggiornata con i dati inseriti, non ne è stata creata una seconda.` });
         } else {
           toast({ type: 'warning', message: `Nessuna nuova scadenza: la ${doc} esiste già${annullate.length ? ' ed è annullata' : ''}. La trovi nello Scadenzario con il filtro di stato «Annullato».` });
