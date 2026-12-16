@@ -512,7 +512,7 @@ export const PAGE_GUIDES: PageGuide[] = [
       },
       {
         "q": "Ho due conti della stessa banca: come capisce chi paga da quale conto partire?",
-        "a": "Dai una sigla a ciascun conto in Banche, scheda dei conti collegati: matita accanto al nome della banca, per esempio FDM o FI. Da quel momento la distinta scrive la banca con la sigla (\"BCC di Pontassieve · FDM\") nel titolo di ogni gruppo di pagamenti, insieme all'IBAN del conto, e la stessa sigla compare nella scelta della banca e nello Storico distinte."
+        "a": "Dai una sigla a ciascun conto in Banche, scheda dei conti collegati: matita accanto al nome della banca, per esempio FDM o FI. Da quel momento la distinta scrive la banca con la sigla (\"BCC di Pontassieve · FDM\") nel titolo di ogni gruppo di pagamenti, insieme all'IBAN del conto, e la stessa sigla compare nella scelta della banca, nello Storico distinte e nella colonna «Conto» dei pagati, anche quando il pagamento è stato abbinato a un movimento della banca."
       },
       {
         "q": "Come invio la mail della distinta se non uso Gmail?",

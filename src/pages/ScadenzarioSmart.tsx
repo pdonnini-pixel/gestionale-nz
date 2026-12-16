@@ -1006,16 +1006,22 @@ const ScadenzarioSmart = () => {
           // è stata pagata davvero. La colonna CONTO le usa per non spacciare più la
           // banca "prevista" per quella reale del movimento.
           payment_source: (row.payment_source as string | null) ?? null,
-          payment_real_bank_name: (row.payment_real_bank_name as string | null) ?? null,
+          // Con la sigla del conto (FDM, FI…) quando il conto è fra quelli attivi:
+          // la vista dà l'id del conto reale e quello previsto, il nome lo fa nomeConto.
+          payment_real_bank_name: (row.payment_real_bank_id ? bankNameById.get(String(row.payment_real_bank_id)) : null)
+            || (row.payment_real_bank_name as string | null) || null,
           payment_movement_date: (row.payment_movement_date as string | null) ?? null,
           payment_movement_amount: (row.payment_movement_amount as number | null) ?? null,
           payment_movement_description: (row.payment_movement_description as string | null) ?? null,
-          payment_planned_bank_name: (row.payment_planned_bank_name as string | null) ?? null,
+          payment_planned_bank_name: (extra.payment_bank_account_id ? bankNameById.get(String(extra.payment_bank_account_id)) : null)
+            || (row.payment_planned_bank_name as string | null) || null,
           bank_transaction_id: (row.bank_transaction_id as string | null) ?? null,
           // Nome banca per la colonna CONTO / ordinamento. Priorità alla REALTÀ del
           // movimento: (1) banca reale del movimento riconciliato, poi i fallback
           // storici (2) banca diretta payment_bank_account_id, (3) via cash_movement.
           payment_bank_name: (() => {
+            const realById = row.payment_real_bank_id ? bankNameById.get(String(row.payment_real_bank_id)) : null;
+            if (realById) return realById;
             const real = (row.payment_real_bank_name as string | null) || null;
             if (real) return real;
             const direct = extra.payment_bank_account_id ? bankNameById.get(String(extra.payment_bank_account_id)) : null;
