@@ -195,6 +195,7 @@ function SchedeNegoziSezione({ r, sn }: { r: Relazione; sn: NonNullable<Relazion
         </div>
       )}
       <div className="mt-2 space-y-1 text-xs text-slate-500">
+        {(sn.ricaviDopo > 0 || sn.ricaviSenzaModa > 0) && <p>Le schede contano i ricavi da gennaio a {mC}, l'ultimo mese con le paghe: {euro(t.ricavi.ora)}. Il totale in alto ({euro(r.ricavi.ora)}, {periodoRicavi(r)}) comprende anche gli incassi dopo {mC}, {euro(sn.ricaviDopo)}{sn.ricaviSenzaModa > 0 ? <>, e i ricavi dei negozi senza report MODA, {euro(sn.ricaviSenzaModa)}</> : null}. Restano fuori dalle schede perché i loro costi non ci sono ancora{chiude ? ", ma entrano nel risultato dell'anno con i costi generali e fine anno" : ''}.</p>}
         <p>Il {r.anno} viene dai costi veri: paghe, fatture e affitti di ogni negozio. La merce è al costo dei report MODA, la sede è divisa sui ricavi.</p>
         {sn.conPrima
           ? <p>Il {r.anno - 1} è una stima: ricavi e merce sono veri, ma di quell'anno non ci sono paghe e fatture divise per negozio, solo il bilancio dell'azienda. I suoi costi (personale, servizi, affitti e oneri diversi, {euro(sn.costiPrima)} per gennaio-{mC}) sono divisi in proporzione a quanto costa ogni negozio al mese nel {r.anno}, per i mesi in cui era aperto nel {r.anno - 1}. Sommate, le schede tornano al conto dell'azienda.</p>
