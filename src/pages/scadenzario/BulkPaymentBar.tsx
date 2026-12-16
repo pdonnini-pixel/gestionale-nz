@@ -22,11 +22,15 @@ export type BankAccountLite = {
 }
 
 export function BulkPaymentBar({
-  selectedCount, selectedTotal, bankSpending, bankBalances, bankBaseBalances, bankRealBalances, bankCommitted, bankAccounts,
+  selectedCount, selectedTotal, ncScalate = 0, ncAvanzo = 0, bankSpending, bankBalances, bankBaseBalances, bankRealBalances, bankCommitted, bankAccounts,
   overCommittedCount, overRealCount, missingBankCount, isSaving, onClear, onConfirm,
 }: {
   selectedCount: number
   selectedTotal: number
+  /** credito delle note di credito davvero scalato sulle fatture selezionate (positivo) */
+  ncScalate?: number
+  /** credito che resta sulle note perché le fatture selezionate non bastano (positivo) */
+  ncAvanzo?: number
   /** id banca -> importo in uscita stimato per la selezione corrente */
   bankSpending: Record<string, number>
   /** id banca -> residuo stimato sul previsionale (previsionale di partenza - spesa selezionata) */
@@ -108,7 +112,7 @@ export function BulkPaymentBar({
         )}
         <div className="flex items-center justify-between gap-8">
           <div className="flex items-center gap-4">
-            <span className="text-sm font-medium text-slate-900">{selectedCount} fattura{selectedCount !== 1 ? 'e' : ''}</span>
+            <span className="text-sm font-medium text-slate-900">{selectedCount} {selectedCount === 1 ? 'fattura' : 'fatture'}</span>
             <span className="text-lg font-bold">{fmt(selectedTotal)} €</span>
             {overRealCount > 0 && <span className="text-sm font-medium text-red-600">Oltre il saldo reale</span>}
             {overRealCount === 0 && overCommittedCount > 0 && (
@@ -120,7 +124,7 @@ export function BulkPaymentBar({
               </span>
             )}
           </div>
-          <div className="flex gap-3">
+          <div className="flex gap-3 shrink-0">
             <button onClick={onClear}
               className="px-4 py-2 text-slate-600 bg-slate-100 hover:bg-slate-200 rounded-lg text-sm font-medium">
               Annulla
@@ -155,6 +159,24 @@ export function BulkPaymentBar({
             </button>
           </div>
         </div>
+        {/* Note di credito della selezione: il totale qui sopra è già al netto di quelle
+            scalate; quello che avanza resta sulle note e non è nel totale (16/12/2026). */}
+        {(ncScalate > 0.005 || ncAvanzo > 0.005) && (
+          <div className="mt-2 pt-2 border-t border-slate-100 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs">
+            {ncScalate > 0.005 && (
+              <span className="text-emerald-700">
+                Note di credito scalate: <span className="font-bold">−{fmt(ncScalate)} €</span> (il totale è già al netto)
+              </span>
+            )}
+            {ncAvanzo > 0.005 && (
+              <span className="flex items-center gap-1 font-medium text-rose-700">
+                <AlertTriangle size={13} />
+                Credito che avanza sulle note: <span className="font-bold">−{fmt(ncAvanzo)} €</span>, non è scalato da nessuna parte.
+                Seleziona altre fatture dello stesso fornitore, oppure usa «Compensa con nota di credito» sulla fattura.
+              </span>
+            )}
+          </div>
+        )}
       </div>
     </div>
   );
