@@ -234,16 +234,20 @@ const ScadenzarioSmart = () => {
   // Ogni modifica del piano ripassa dalla regola delle note di credito: una nota più
   // grande della fattura non azzera il bonifico perdendo il credito, lo passa alle
   // altre fatture dello stesso fornitore (Patrizio, 16/12/2026, GGZ a Zago).
+  // Chiave del fornitore per il riporto delle note: P.IVA, poi supplier_id (PAYMENT_PLAN_NOTES).
+  const chiaveFornitore = (payable: AnyRow): string => {
+    const svat = payable.supplier_vat ? String(payable.supplier_vat) : '';
+    const sid = payable.supplier_id ? String(payable.supplier_id) : '';
+    return svat ? `v:${svat}` : sid ? `i:${sid}` : `r:${String(payable.id || '')}`;
+  };
   const ridistribuisciNote = (plan: Record<string, PlanEntry>): Record<string, PlanEntry> => {
     const righe: RigaDaPagare[] = [];
     for (const [id, entry] of Object.entries(plan)) {
       const payable = payables.find(p => p.id === id);
       if (!payable || payable._isFiscal) continue;
-      const svat = payable.supplier_vat ? String(payable.supplier_vat) : '';
-      const sid = payable.supplier_id ? String(payable.supplier_id) : '';
       righe.push({
         id,
-        fornitore: svat ? `v:${svat}` : sid ? `i:${sid}` : `r:${id}`,
+        fornitore: chiaveFornitore(payable),
         ordine: `${payable.due_date || ''}|${payable.invoice_date || ''}|${payable.invoice_number || ''}`,
         base: Number(entry.baseAmount ?? entry.amount) || 0,
         note: (entry.ncIds || []).map(nid => {
@@ -785,6 +789,28 @@ const ScadenzarioSmart = () => {
     }
     return true;
   }, [overRealBankIds, overCommittedBankIds, bankAccounts, bankRealBalances, committedByAccount, askConfirm]);
+
+  // Per la barra in fondo (Patrizio, 16/12/2026: «nella barra in fondo vedo qualcosa che
+  // mi faccia capire che il dato è quello?»): credito delle note davvero scalato sulla
+  // selezione e credito che avanza sulle note perché le fatture selezionate non bastano.
+  // L'avanzo è per fornitore (ogni riga del fornitore porta lo stesso valore): si conta una volta.
+  const noteSelezione = useMemo(() => {
+    let scalate = 0;
+    const avanzoPerFornitore = new Map<string, number>();
+    for (const id of selectedIds) {
+      const plan = paymentPlan[id];
+      if (!plan) continue;
+      scalate += (plan.ncUsi || []).reduce((s, u) => s + u.importo, 0);
+      const av = Number(plan.ncAvanzo) || 0;
+      if (av > 0.005) {
+        const payable = payables.find(p => p.id === id);
+        if (payable) avanzoPerFornitore.set(chiaveFornitore(payable), av);
+      }
+    }
+    const avanzo = Array.from(avanzoPerFornitore.values()).reduce((s, v) => s + v, 0);
+    return { scalate: Math.round(scalate * 100) / 100, avanzo: Math.round(avanzo * 100) / 100 };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedIds, paymentPlan, payables]);
 
   const selectedTotal = useMemo(() => {
     return Array.from(selectedIds).reduce((sum, id) => {
@@ -5315,6 +5341,8 @@ const ScadenzarioSmart = () => {
           <BulkPaymentBar
             selectedCount={selectedIds.size}
             selectedTotal={selectedTotal}
+            ncScalate={noteSelezione.scalate}
+            ncAvanzo={noteSelezione.avanzo}
             bankSpending={bankSpending}
             bankBalances={bankBalances}
             bankBaseBalances={bankBaseBalances}
