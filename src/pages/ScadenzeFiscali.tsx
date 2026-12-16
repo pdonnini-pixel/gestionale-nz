@@ -83,7 +83,9 @@ function tipoDaNome(nome: string): string {
 function daScadenzario(r: RigaScadenzario): Record<string, unknown> {
   const nome = (r.supplier_name || '').trim()
   const numero = (r.invoice_number || '').trim()
-  const stato = r.status === 'pagato' ? 'paid' : r.status === 'scaduto' ? 'overdue' : 'pending'
+  // Addebito automatico e pagato provvisorio: lo Scadenzario li toglie da quelle da pagare.
+  const stato = ['pagato', 'pagato_provvisorio', 'addebito_automatico'].includes(String(r.status)) ? 'paid'
+    : r.status === 'scaduto' ? 'overdue' : 'pending'
   return {
     id: `scad_${r.id}`,
     _daScadenzario: true,
@@ -297,7 +299,7 @@ export default function ScadenzeFiscali() {
           .select('id, supplier_name, supplier_category, invoice_number, due_date, status, gross_amount, amount_paid, amount_remaining')
           .eq('company_id', COMPANY_ID)
           .in('supplier_category', CATEGORIE_FISCALI)
-          .neq('status', 'annullato'),
+          .not('status', 'in', '(annullato,nota_credito)'),
       ])
       if (scadErr) console.warn('[scadenze-fiscali] scadenze dello Scadenzario non caricate:', scadErr.message)
       const dalloScadenzario = ((scad || []) as unknown as RigaScadenzario[]).map(daScadenzario)
