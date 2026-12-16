@@ -188,7 +188,7 @@ export default function Fornitori() {
   // place quando si salva dal pannello Gestione.
   const [ruleModeBySupplier, setRuleModeBySupplier] = useState<Record<string, AllocationMode>>({});
   // Negozi della regola attiva (supplier_id → [{nome, %}]): servono a scrivere
-  // «Diretto · Valdichiana» nel badge e il centro di costo vero in Condizioni.
+  // il negozio nel badge («Valdichiana») e il centro di costo vero in Condizioni.
   // Il vecchio campo suppliers.cost_center non segue la divisione salvata.
   const [ruleOutletsBySupplier, setRuleOutletsBySupplier] = useState<Record<string, { name: string; pct: number | null; valore: number | null }[]>>({});
   const [loading, setLoading] = useState(true);
