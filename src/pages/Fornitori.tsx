@@ -187,6 +187,10 @@ export default function Fornitori() {
   // Caricata con UNA query aggregata in loadData (no N+1) e aggiornata in
   // place quando si salva dal pannello Gestione.
   const [ruleModeBySupplier, setRuleModeBySupplier] = useState<Record<string, AllocationMode>>({});
+  // Negozi della regola attiva (supplier_id → [{nome, %}]): servono a scrivere
+  // «Diretto · Valdichiana» nel badge e il centro di costo vero in Condizioni.
+  // Il vecchio campo suppliers.cost_center non segue la divisione salvata.
+  const [ruleOutletsBySupplier, setRuleOutletsBySupplier] = useState<Record<string, { name: string; pct: number }[]>>({});
   const [loading, setLoading] = useState(true);
 
   // UI state
@@ -310,10 +314,7 @@ export default function Fornitori() {
         fetchAllPayables(COMPANY_ID),
         // Regole di divisione attive: UNA query aggregata (supplier_id +
         // allocation_mode) per popolare la colonna "Divisione" senza N+1.
-        supabase.from('supplier_allocation_rules')
-          .select('supplier_id, allocation_mode')
-          .eq('company_id', COMPANY_ID)
-          .eq('is_active', true),
+        caricaRegoleDivisione(),
         // Disposizioni in distinta + NC compensate: per il "da pagare" al netto
         // delle quote in sospeso (stessa fonte dello Scadenzario).
         fetchDisposizioniMap(COMPANY_ID).catch((e: unknown) => {
@@ -323,24 +324,66 @@ export default function Fornitori() {
       ]);
 
       if (suppRes.error) console.warn('suppliers load:', suppRes.error.message);
-      if (rulesRes.error) console.warn('allocation rules load:', rulesRes.error.message);
 
       setSuppliers((suppRes.data || []) as unknown as SupplierRow[]);
       setAllPayables(payables);
       setDisposizioni(dispMap);
-      const ruleMap: Record<string, AllocationMode> = {};
-      (rulesRes.data || []).forEach((r: Record<string, unknown>) => {
-        const sid = r.supplier_id as string | null;
-        const mode = r.allocation_mode as AllocationMode | null;
-        if (sid && mode) ruleMap[sid] = mode;
-      });
-      setRuleModeBySupplier(ruleMap);
+      applicaRegoleDivisione(rulesRes);
     } catch (err) {
       console.error('Load error:', err);
     } finally {
       clearTimeout(timeoutId);
       setLoading(false);
     }
+  }
+
+  // Regole di divisione attive con i loro negozi: UNA query (no N+1).
+  async function caricaRegoleDivisione() {
+    if (!COMPANY_ID) return [] as Record<string, unknown>[];
+    const { data, error } = await supabase.from('supplier_allocation_rules')
+      .select('supplier_id, allocation_mode, supplier_allocation_details(percentage, outlets(name))')
+      .eq('company_id', COMPANY_ID)
+      .eq('is_active', true);
+    if (error) console.warn('allocation rules load:', error.message);
+    return (data || []) as unknown as Record<string, unknown>[];
+  }
+
+  function applicaRegoleDivisione(rows: Record<string, unknown>[]) {
+    const ruleMap: Record<string, AllocationMode> = {};
+    const outletMap: Record<string, { name: string; pct: number }[]> = {};
+    rows.forEach(r => {
+      const sid = r.supplier_id as string | null;
+      const mode = r.allocation_mode as AllocationMode | null;
+      if (!sid || !mode) return;
+      ruleMap[sid] = mode;
+      const det = (r.supplier_allocation_details as { percentage: number | string | null; outlets: { name: string | null } | null }[] | null) || [];
+      outletMap[sid] = det
+        .map(d => ({ name: d.outlets?.name || '?', pct: Number(d.percentage) || 0 }))
+        .sort((a, b) => b.pct - a.pct);
+    });
+    setRuleModeBySupplier(ruleMap);
+    setRuleOutletsBySupplier(outletMap);
+  }
+
+  // Testo breve della divisione: «Diretto · Valdichiana», «Split % · 8 outlet».
+  function etichettaDivisione(supplierId: string): string {
+    const mode = ruleModeBySupplier[supplierId];
+    if (!mode) return '';
+    const outs = ruleOutletsBySupplier[supplierId] || [];
+    if (outs.length === 1) return `${MODE_META[mode].label} · ${outs[0].name}`;
+    if (outs.length > 1) return `${MODE_META[mode].label} · ${outs.length} ${labels.pointOfSalePluralLower}`;
+    return MODE_META[mode].label;
+  }
+
+  // Centro di costo da mostrare in Condizioni: la regola di divisione attiva
+  // se c'è, altrimenti il vecchio campo dell'anagrafica.
+  function centroDiCosto(s: SupplierRow): string | null | undefined {
+    const outs = ruleOutletsBySupplier[s.id];
+    if (ruleModeBySupplier[s.id] && outs && outs.length > 0) {
+      if (outs.length === 1) return outs[0].name;
+      return outs.map(o => `${o.name} ${o.pct.toLocaleString('it-IT', { maximumFractionDigits: 2 })}%`).join(', ');
+    }
+    return s.cost_center === 'all' ? `Tutti ${labels.art.i}` : (s.cost_center as string | null | undefined);
   }
 
   // ─── PANNELLO GESTIONE ─────────────────────────────────────────
@@ -376,6 +419,8 @@ export default function Fornitori() {
       else delete next[supplierId];
       return next;
     });
+    // Rilegge i negozi della regola appena salvata (badge e Condizioni)
+    caricaRegoleDivisione().then(applicaRegoleDivisione).catch(() => {});
     showToast(mode ? `Divisione "${MODE_META[mode].label}" salvata` : 'Divisione rimossa');
   }
 
@@ -1073,7 +1118,7 @@ export default function Fornitori() {
             />
             <Detail label="Banca pag." value={s.payment_bank_account_id ? (bankLabelById[String(s.payment_bank_account_id)] || '—') : '—'} />
             <Detail label="Categoria" value={s.category as string | null | undefined} />
-            <Detail label="Centro costo" value={s.cost_center === 'all' ? `Tutti ${labels.art.i}` : (s.cost_center as string | null | undefined)} />
+            <Detail label="Centro costo" value={centroDiCosto(s)} />
             <Detail label="Stato" value={s.is_active !== false ? '✓ Attivo' : '✗ Disattivato'} />
             {(s.note || s.notes) ? (
               <>
@@ -1524,7 +1569,7 @@ export default function Fornitori() {
                         </td>
                         <td className="px-3 py-2.5 text-center">
                           {ruleModeBySupplier[s.id] ? (
-                            <span className="inline-block px-2 py-0.5 bg-violet-100 text-violet-700 rounded-full text-xs font-medium">{MODE_META[ruleModeBySupplier[s.id]].label}</span>
+                            <span className="inline-block px-2 py-0.5 bg-violet-100 text-violet-700 rounded-full text-xs font-medium">{etichettaDivisione(s.id)}</span>
                           ) : activeOutletCount >= 2 ? (
                             <span className="inline-block px-2 py-0.5 bg-amber-100 text-amber-700 rounded-full text-xs font-medium">manca</span>
                           ) : (
@@ -1677,7 +1722,7 @@ export default function Fornitori() {
                           <span className="px-2 py-0.5 bg-slate-100 text-slate-600 rounded text-xs">{String(s.category)}</span>
                         ) : null}
                         {ruleModeBySupplier[s.id] ? (
-                          <span className="px-2 py-0.5 bg-violet-100 text-violet-700 rounded-full text-xs font-medium">{MODE_META[ruleModeBySupplier[s.id]].label}</span>
+                          <span className="px-2 py-0.5 bg-violet-100 text-violet-700 rounded-full text-xs font-medium">{etichettaDivisione(s.id)}</span>
                         ) : activeOutletCount >= 2 ? (
                           <span className="px-2 py-0.5 bg-amber-100 text-amber-700 rounded-full text-xs font-medium">divisione da definire</span>
                         ) : null}
