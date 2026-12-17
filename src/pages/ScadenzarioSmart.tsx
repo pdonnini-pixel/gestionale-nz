@@ -25,6 +25,7 @@ import { GlassTooltip, AXIS_STYLE, GRID_STYLE } from '../components/ChartTheme';
 import { supabase } from '../lib/supabase';
 import { todayYMD } from '../lib/dateLocal';
 import { fetchCommittedByAccount, type CommittedByAccount } from '../lib/committedBalance';
+import { componiBonifici, testoMailDistinta, type Bonifico, type RigaDistinta } from '../lib/distintaBonifici';
 import { controllaRimborso, emailRimborso, normalizzaIban, totaleRimborso, type DatiRimborso, type RigaRimborso } from '../lib/distintaRimborso';
 import { useAuth } from '../hooks/useAuth';
 import RibaDistintaModal from '../components/RibaDistintaModal';
@@ -279,10 +280,11 @@ const ScadenzarioSmart = () => {
   const [confirmDialog, setConfirmDialog] = useState<{ message: string; resolve: (v: boolean) => void } | null>(null);
   const askConfirm = useCallback((message: string) => new Promise<boolean>((resolve) => setConfirmDialog({ message, resolve })), []);
   type ConfirmPayment = { fornitore: string; fattura: string; importo: number; bankId: string; banca: string; iban: string; ibanBeneficiario: string; pivaBeneficiario: string; tipo: string; metodo: string; note: string }
-  type ConfirmBank = { bankName: string; iban: string; saldoIniziale: number; totalePagamenti: number; pagamenti: ConfirmPayment[]; saldoFinale?: number }
+  type ConfirmBank = { bankId: string; bankName: string; iban: string; saldoIniziale: number; totalePagamenti: number; pagamenti: ConfirmPayment[]; saldoFinale?: number; bonifici: Bonifico[] }
   // Item grezzo da salvare in distinta SOLO alla conferma esplicita (no side-effect).
   // ncIds: note di credito compensate su questa fattura — alla conferma vengono chiuse in AVERE.
-  type DistintaItem = { payableId: string; bankId: string; amount: number; status: string; note: string; ncIds?: string[]; ncUsi?: UsoNota[]; isFiscal?: boolean }
+  // bonificoN / causale: il bonifico della distinta che paga questa riga (distinta a bonifici, 17/12/2026).
+  type DistintaItem = { payableId: string; bankId: string; amount: number; status: string; note: string; ncIds?: string[]; ncUsi?: UsoNota[]; isFiscal?: boolean; bonificoN?: number; causale?: string }
 
   // Etichetta del tipo di scadenza fiscale (allineata a Scadenze Fiscali): serve a
   // riconoscere a colpo d'occhio cosa e' una riga da 33 mila (ritenute? IVA? IRAP?)
@@ -2600,8 +2602,10 @@ const ScadenzarioSmart = () => {
       }
     }
     setIsSaving(true);
-    const results = [];
+    const results: ConfirmPayment[] = [];
     const items: DistintaItem[] = [];
+    // Righe per comporre i bonifici: stesso indice di results e items.
+    const righeBonifici: RigaDistinta[] = [];
     const dataStr = new Date().toLocaleDateString('it-IT');
 
     try {
@@ -2645,9 +2649,25 @@ const ScadenzarioSmart = () => {
           isFiscal,
         });
 
+        righeBonifici.push({
+          idx: results.length,
+          bankId: String(plan.bankId || ''),
+          fornitoreChiave: isFiscal ? `fiscale:${id}` : chiaveFornitore(payable),
+          fornitore: payable.suppliers?.ragione_sociale || payable.suppliers?.name || 'N/A',
+          numero: String(payable.invoice_number || 's/n'),
+          data: (payable.invoice_date as string | null) || null,
+          tipo: tipoLabel,
+          netto: Number(plan.amount) || 0,
+          note: isFiscal ? [] : (plan.ncUsi || []).map(u => {
+            const nc = payables.find(x => x.id === u.ncId);
+            return { ncId: u.ncId, numero: String(nc?.invoice_number || 'NC'), data: (nc?.invoice_date as string | null) || null, importo: u.importo };
+          }),
+          fiscale: isFiscal,
+        });
+
         results.push({
           fornitore: payable.suppliers?.ragione_sociale || payable.suppliers?.name || 'N/A',
-          fattura: payable.invoice_number,
+          fattura: String(payable.invoice_number ?? ''),
           importo: plan.amount,
           bankId: plan.bankId,
           banca: nomeConto(bank, 'N/D'),
@@ -2661,17 +2681,19 @@ const ScadenzarioSmart = () => {
       }
 
       // Raggruppa per banca con saldi prima/dopo
-      type BankAgg = { bankName: string; iban: string; saldoIniziale: number; totalePagamenti: number; pagamenti: Array<typeof results[number]>; saldoFinale?: number }
+      type BankAgg = { bankId: string; bonifici: Bonifico[]; bankName: string; iban: string; saldoIniziale: number; totalePagamenti: number; pagamenti: Array<typeof results[number]>; saldoFinale?: number }
       const bankMap: Record<string, BankAgg> = {};
       results.forEach(r => {
         if (!bankMap[r.bankId]) {
           const ba = bankAccounts.find(b => b.id === r.bankId);
           bankMap[r.bankId] = {
+            bankId: String(r.bankId || ''),
             bankName: r.banca,
             iban: (ba?.iban as string) || '',
             saldoIniziale: Number(ba?.current_balance) || 0,
             totalePagamenti: 0,
             pagamenti: [],
+            bonifici: [],
           };
         }
         bankMap[r.bankId].totalePagamenti += r.importo;
@@ -2684,16 +2706,33 @@ const ScadenzarioSmart = () => {
       const banks = Object.values(bankMap);
       const totaleComplessivo = results.reduce((s, r) => s + r.importo, 0);
 
-      // Costruisci email strutturata
-      const emailSubject = `Disposizione pagamenti fornitori - ${dataStr}`;
-      const emailBody = `Buongiorno,\n\ndi seguito la disposizione dei pagamenti fornitori da eseguire in data odierna (${dataStr}).\n\n` +
-        banks.map(b => {
-          const header = `═══ ${b.bankName} ═══\nIBAN: ${b.iban}\nSaldo attuale: ${fmt(b.saldoIniziale)} €\n`;
-          const rows = b.pagamenti.map((r, i) => `  ${i+1}. ${r.fornitore}${r.pivaBeneficiario ? ' (P.IVA: ' + r.pivaBeneficiario + ')' : ''}\n     Fattura: ${r.fattura} | ${r.tipo} | Importo: ${fmt(r.importo)} €${r.ibanBeneficiario ? '\n     IBAN beneficiario: ' + r.ibanBeneficiario : ''}${r.metodo ? '\n     Metodo: ' + r.metodo : ''}${r.note ? '\n     Note: ' + r.note : ''}`).join('\n');
-          const footer = `\n  Totale banca: ${fmt(b.totalePagamenti)} €\n  Saldo residuo stimato: ${fmt(b.saldoFinale)} €`;
-          return header + rows + footer;
-        }).join('\n\n') +
-        `\n\n${'─'.repeat(40)}\nTOTALE COMPLESSIVO: ${fmt(totaleComplessivo)} €\nNumero operazioni: ${results.length}\n\nCordiali saluti`;
+      // Bonifici: pacchetti di al massimo 6 documenti per fornitore e banca, con la
+      // causale che li cita tutti (src/lib/distintaBonifici.ts). Mail, anteprima e
+      // Storico Distinte mostrano la stessa composizione.
+      const bonifici = componiBonifici(righeBonifici);
+      for (const bon of bonifici) {
+        const banca = banks.find(x => x.bankId === bon.bankId);
+        if (banca) banca.bonifici.push(bon);
+        for (const i of bon.righe) {
+          if (items[i]) { items[i].bonificoN = bon.n; items[i].causale = bon.causale; }
+        }
+      }
+      const { subject: emailSubject, body: emailBody } = testoMailDistinta({
+        dataStr,
+        banche: banks.map(b => ({ nome: b.bankName, iban: b.iban, saldoIniziale: b.saldoIniziale, bonifici: b.bonifici })),
+        beneficiario: (bon) => {
+          const prime = bon.righe.map(i => results[i]).filter(Boolean);
+          const r0 = prime[0];
+          const noteLibere = [...new Set(bon.righe.map(i => paymentPlan[items[i]?.payableId || '']?.note).filter(Boolean) as string[])];
+          return {
+            piva: r0?.pivaBeneficiario || '',
+            iban: r0?.ibanBeneficiario || '',
+            metodo: r0?.metodo || '',
+            note: noteLibere.join(' — '),
+          };
+        },
+        fmt,
+      });
 
       setConfirmResult({ results, banks, totaleComplessivo, emailBody, emailSubject, items } as unknown as NonNullable<ConfirmResult>);
       setDistintaSaved(false);
@@ -2735,6 +2774,17 @@ const ScadenzarioSmart = () => {
       // e NON vanno ricontate. pendingByPayable parte dal valore del payable in stato e si
       // aggiorna man mano (più righe stessa fattura nella stessa distinta).
       const pendingByPayable = new Map<string, number>();
+      // Distinta a bonifici (migration 580): le righe confermate insieme hanno la stessa
+      // distinta_id, e quelle dello stesso bonifico lo stesso bonifico_n, così lo Storico
+      // le tiene separate dalle altre distinte del giorno e la riconciliazione abbina il
+      // movimento al pacchetto intero. Dove le colonne non ci sono si salva come prima.
+      const distintaId = crypto.randomUUID();
+      let colonneBonifico = true;
+      const conBonifico = (riga: Record<string, unknown>, it: DistintaItem) => colonneBonifico
+        ? { ...riga, distinta_id: distintaId, bonifico_n: it.bonificoN ?? null, bonifico_causale: it.causale ?? null }
+        : riga;
+      const colonnaMancante = (e: { code?: string; message?: string } | null) =>
+        Boolean(e && (e.code === '42703' || e.code === 'PGRST204' || /distinta_id|bonifico_/.test(e.message || '')));
 
       let inserted = 0, skipped = 0;
       const errors: string[] = [];
@@ -2804,7 +2854,7 @@ const ScadenzarioSmart = () => {
           ? (pendingByPayable.get(it.payableId) as number)
           : (Number(pay?.disposizione_amount_pending) || 0);
         if ((Number(it.amount) || 0) <= 0 || pending + (Number(it.amount) || 0) > remaining + 0.01) { skipped++; continue; }
-        const { error: actErr } = await supabase.from('payable_actions').insert({
+        const riga = {
           payable_id: it.payableId,
           action_type: 'disposizione',
           old_status: it.status,
@@ -2812,7 +2862,12 @@ const ScadenzarioSmart = () => {
           amount: it.amount,
           bank_account_id: it.bankId || null,
           note: it.note,
-        } as never);
+        };
+        let { error: actErr } = await supabase.from('payable_actions').insert(conBonifico(riga, it) as never);
+        if (colonneBonifico && colonnaMancante(actErr)) {
+          colonneBonifico = false;
+          ({ error: actErr } = await supabase.from('payable_actions').insert(riga as never));
+        }
         if (actErr) {
           errors.push(`${it.payableId}: ${actErr.message}`);
           continue;
@@ -2828,17 +2883,25 @@ const ScadenzarioSmart = () => {
       // disposizione_*). UPDATE solo se non già in distinta (disposizione_date NULL) → dedup.
       for (const it of fiscalItems) {
         const realId = it.payableId.startsWith('fiscal_') ? it.payableId.substring('fiscal_'.length) : it.payableId;
-        const { data: updated, error: fErr } = await supabase
+        const valori: Record<string, unknown> = {
+          disposizione_date: new Date().toISOString(),
+          disposizione_bank_account_id: it.bankId || null,
+          disposizione_amount: it.amount,
+          disposizione_note: it.note,
+        };
+        const aggiorna = (v: Record<string, unknown>) => supabase
           .from('fiscal_deadlines')
-          .update({
-            disposizione_date: new Date().toISOString(),
-            disposizione_bank_account_id: it.bankId || null,
-            disposizione_amount: it.amount,
-            disposizione_note: it.note,
-          } as never)
+          .update(v as never)
           .eq('id', realId)
           .is('disposizione_date', null)
           .select('id');
+        let { data: updated, error: fErr } = await aggiorna(colonneBonifico
+          ? { ...valori, disposizione_distinta_id: distintaId, disposizione_bonifico_n: it.bonificoN ?? null }
+          : valori);
+        if (colonneBonifico && colonnaMancante(fErr)) {
+          colonneBonifico = false;
+          ({ data: updated, error: fErr } = await aggiorna(valori));
+        }
         if (fErr) { errors.push(`${it.payableId}: ${fErr.message}`); continue; }
         if (!updated || (updated as unknown[]).length === 0) { skipped++; continue; } // già in distinta
         inserted++;
@@ -5940,36 +6003,53 @@ const ScadenzarioSmart = () => {
                     </div>
                   </div>
 
-                  {/* Lista pagamenti */}
-                  <div className="divide-y divide-slate-50">
-                    {bank.pagamenti.map((p, pIdx) => (
-                      <div key={pIdx} className="px-4 py-2.5 bg-white hover:bg-slate-50/50">
-                        <div className="flex items-center justify-between">
-                          <div className="flex-1 min-w-0">
-                            <UiTooltip content={p.fornitore || ''}><div className="text-sm font-medium text-slate-800 truncate">{p.fornitore}</div></UiTooltip>
-                            <div className="flex items-center gap-2 mt-0.5 flex-wrap">
-                              <span className="text-xs text-slate-500">Fatt. {p.fattura}</span>
-                              {p.metodo && <span className="text-xs text-slate-400">• {p.metodo}</span>}
-                              <span className={`text-xs px-1.5 py-0.5 rounded ${p.tipo.startsWith('SALDO') ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-700'}`}>{p.tipo}</span>
+                  {/* Bonifici: documenti al lordo, note di credito in negativo, importo e causale
+                      (come nella mail e nello Storico Distinte). */}
+                  <div className="divide-y divide-slate-100">
+                    {bank.bonifici.map(bon => {
+                      const r0 = confirmResult.results[bon.righe[0]];
+                      return (
+                        <div key={bon.n} className="bg-white">
+                          <div className="px-4 pt-2.5 pb-1 flex items-center justify-between gap-3">
+                            <UiTooltip content={bon.fornitore}>
+                              <div className="text-sm font-semibold text-slate-800 truncate">
+                                {bon.fiscale ? 'Versamento' : 'Bonifico'} {bon.n} · {bon.fornitore}
+                                {bon.pacchetti > 1 && <span className="ml-1.5 text-xs font-normal text-slate-400">pacchetto {bon.pacchetto} di {bon.pacchetti}</span>}
+                              </div>
+                            </UiTooltip>
+                            {r0?.metodo && <span className="text-xs text-slate-400 shrink-0">{r0.metodo}</span>}
+                          </div>
+                          {!rimborso.attivo && (r0?.ibanBeneficiario || r0?.pivaBeneficiario) && (
+                            <div className="px-4 pb-1 flex items-center gap-3 text-xs">
+                              {r0?.ibanBeneficiario && <span className="text-slate-500 font-mono bg-slate-50 px-2 py-0.5 rounded">IBAN: {r0.ibanBeneficiario}</span>}
+                              {r0?.pivaBeneficiario && <span className="text-slate-400">P.IVA: {r0.pivaBeneficiario}</span>}
                             </div>
+                          )}
+                          {bon.documenti.map((d, dIdx) => (
+                            <div key={dIdx} className={`px-4 py-1 flex items-center justify-between text-sm ${d.tipo === 'NC' ? 'text-rose-700' : 'text-slate-700'}`}>
+                              <span className="min-w-0 truncate">
+                                {d.tipo === 'NC' ? 'Nota di credito' : d.tipo === 'F24' ? '' : 'Fattura'} {d.numero}
+                                {d.data && <span className="text-xs text-slate-400"> del {fmtDate(d.data)}</span>}
+                                {d.tipo === 'SF' && d.etichetta && d.etichetta !== 'SALDO' && (
+                                  <span className="ml-2 text-xs px-1.5 py-0.5 rounded bg-amber-100 text-amber-700">{d.etichetta}</span>
+                                )}
+                              </span>
+                              <span className="ml-4 font-medium shrink-0">{d.importo < 0 ? '−' : ''}{fmt(Math.abs(d.importo))} €</span>
+                            </div>
+                          ))}
+                          <div className="mt-1 px-4 py-2 bg-blue-50/60 border-t border-blue-100">
+                            <div className="flex items-center justify-between">
+                              <span className="text-xs font-semibold text-slate-600">Importo {bon.fiscale ? 'versamento' : 'bonifico'}</span>
+                              <span className="text-sm font-bold text-slate-900">{fmt(bon.importo)} €</span>
+                            </div>
+                            {!bon.fiscale && <div className="mt-0.5 text-xs font-mono text-slate-500 break-all">Causale: {bon.causale}</div>}
+                            {[...new Set(bon.righe.map(i => paymentPlan[confirmResult.items[i]?.payableId || '']?.note).filter(Boolean))].map(n => (
+                              <div key={n} className="mt-0.5 text-xs text-slate-500 italic">{n}</div>
+                            ))}
                           </div>
-                          <div className="text-sm font-bold text-slate-900 ml-4">{fmt(p.importo)} €</div>
                         </div>
-                        {!rimborso.attivo && (p.ibanBeneficiario || p.pivaBeneficiario) && (
-                          <div className="mt-1.5 flex items-center gap-3 text-xs">
-                            {p.ibanBeneficiario && (
-                              <span className="text-slate-500 font-mono bg-slate-50 px-2 py-0.5 rounded">IBAN: {p.ibanBeneficiario}</span>
-                            )}
-                            {p.pivaBeneficiario && (
-                              <span className="text-slate-400">P.IVA: {p.pivaBeneficiario}</span>
-                            )}
-                          </div>
-                        )}
-                        {p.note && (
-                          <div className="mt-1 text-xs text-slate-500 italic">{p.note}</div>
-                        )}
-                      </div>
-                    ))}
+                      );
+                    })}
                   </div>
                 </div>
               );

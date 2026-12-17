@@ -2677,3 +2677,43 @@ Ora:
 
 Si chiude come le altre spese con carta, con l'estratto della carta. Al 04/12/2026: NZ 1 scadenza MP22
 (riscritta dalla 541), Zago 0.
+
+## Distinta a bonifici: pacchetti di 6 documenti, NC scalate sul bonifico (17/12/2026, migration 580)
+
+Patrizio, sulla distinta del 16/12/2026 (Zago, MPS · FI, 22 operazioni GGZ): la mail e lo
+Storico mostravano le fatture una per una, con ogni nota di credito legata a una sola
+fattura, mentre in banca si fa **un bonifico** per più fatture e le NC si scalano sul
+totale. E una causale «saldo fatture come da elenco» non basta: il fornitore non riceve
+l'elenco, quindi non sa cosa gli è stato pagato.
+
+Regole:
+- **La distinta è fatta di bonifici.** Per banca e fornitore le fatture e le NC da scalare
+  formano bonifici di **al massimo 6 documenti** (`MAX_DOCUMENTI_BONIFICO`) e causale entro
+  140 caratteri; oltre, il fornitore riceve più bonifici («pacchetto 1 di 2»). Le fatture
+  che condividono una NC stanno nello stesso bonifico. Le scadenze fiscali sono un
+  versamento ciascuna. Libreria pura: `src/lib/distintaBonifici.ts` (`componiBonifici`,
+  `causaleBonifico`, `testoMailDistinta`), test sui numeri veri GGZ del 16/12
+  (bonifici 1.525,00 / 7.930,07 / 21.469,38 / 12.988,91 / 21.342,62 = 65.255,98).
+- **La causale cita i numeri**: sigla del fornitore senza forma societaria, poi «SF n» per
+  ogni fattura e «NC n» per ogni nota («ACC SF n» per un acconto). Si tiene corta perché i
+  bonifici GGZ del 03/11 con 12 documenti avevano la causale troncata dalla banca e si sono
+  abbinati a mano.
+- **Fattura al lordo, NC in negativo** sotto la prima fattura che la usa, una volta sola;
+  la disposizione (`payable_actions.amount`) resta il netto, come prima.
+- **Mail, anteprima e Storico hanno la stessa forma.** Lo Storico non raggruppa più per
+  giorno: ogni conferma ha un `distinta_id`, e le distinte di prima si separano quando fra
+  due registrazioni passano più di 5 minuti o cambia il giorno di Roma
+  (`src/lib/storicoDistinte.ts`). Nato dalle 4 scadenze MPS · FDM confermate alle 12:35 del
+  16/12 che lo Storico mostrava dentro la distinta FI delle 13:05.
+- **Colonne nuove** (580): `payable_actions.distinta_id`, `bonifico_n`, `bonifico_causale`;
+  `fiscal_deadlines.disposizione_distinta_id`, `disposizione_bonifico_n`. Dove mancano
+  (Made) il frontend riprova senza.
+- **Abbinamento al pacchetto**: `try_match_distinta_bank_transaction`, quando nessuna
+  scadenza da sola fa l'importo, cerca i bonifici della distinta (stessa banca, data del
+  movimento fra −3 e +20 giorni dalla conferma, tutte le scadenze aperte e senza
+  movimento) la cui somma delle disposizioni fa il movimento entro 0,02. Chiude solo se il
+  bonifico è **uno**; poi `apply_credit_note_links` consuma le NC. Non contraddice la 364
+  («col solo nome mai chiusura»): l'ancora non è il nome ma il bonifico disposto, con
+  importo esatto e banca. Due bonifici con lo stesso importo restano a mano.
+- Prova su Zago dentro una transazione annullata: un movimento da −7.930,07 ha chiuso da
+  solo il pacchetto 1 GGZ (5 fatture, la 15357/01 a 9.106,26 con la NC 14247/01 consumata).
