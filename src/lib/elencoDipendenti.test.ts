@@ -125,3 +125,46 @@ describe('outletDaFiliale e data dal nome', () => {
     expect(dataDalNomeFile('Elenco_dipendenti_01_10_2026.xlsx')).toBe('2026-10-01');
   });
 });
+
+describe('elenco del 17/12/2026: tempo pieno a 0, contratto intermittente, amministratore, filiale di Roma', () => {
+  const m = [
+    HEADER,
+    [1, 'GALLO', 'MASSIMO', 'GLLMSM72S12D612X', new Date(2024, 5, 8), null, null, 'Amministratore', 0, 'LOC PIAN DI RONA - REGGELLO'],
+    [28, 'PIENA', 'ELISA', 'PNILSE97H41D612N', new Date(2025, 4, 6), 'Impiegato', '2 Livello', 'Tempo indeterminato', 0, 'BARBERINO OUTLET'],
+    [123, 'CHIAMATA', 'VANESSA', 'CHMVNS90A41H501X', new Date(2026, 11, 16), 'Impiegato', '4 Livello', 'Intermittente senza obbligo disponib.', 0, 'ROMA OUTLET VILLAGE', new Date(2026, 11, 16)],
+  ];
+  const { righe } = parseElenco(m);
+  const riga = (c: string) => righe.find((r) => r.cognome === c)!;
+
+  it('lo 0 nella colonna del part time è il tempo pieno: 40 ore, non 0', () => {
+    expect(riga('PIENA').partTimePct).toBeNull();
+    expect(valoriDaAggiornare(riga('PIENA')).ore_settimanali).toBe(40);
+    expect(confrontaElenco([riga('PIENA')], [dip({ id: 'p', codice_fiscale: 'PNILSE97H41D612N', matricola: '0000028', data_assunzione: '2025-05-06', qualifica: 'Impiegato', livello: '2 Livello', contratto_tipo: 'indeterminato', filiale: 'BARBERINO OUTLET' })]).invariati).toBe(1);
+  });
+
+  it('l\'intermittente è il contratto a chiamata, senza part time né ore', () => {
+    const r = riga('CHIAMATA');
+    expect(r.tipo).toBe('a_chiamata');
+    expect(r.partTimePct).toBeNull();
+    expect(r.scadenza).toBeNull();
+    expect(valoriDaAggiornare(r).ore_settimanali).toBeNull();
+  });
+
+  it('l\'amministratore non si allinea e non risulta fra i mancanti', () => {
+    expect(riga('GALLO').tipo).toBe('amministratore');
+    const e = confrontaElenco([riga('GALLO')], [dip({ id: 'g', codice_fiscale: 'GLLMSM72S12D612X', contratto_tipo: 'amministratore', qualifica: 'Amministratore' })]);
+    expect(e.aggiornati).toHaveLength(0);
+    expect(e.nuovi).toHaveLength(0);
+    expect(e.mancanti).toHaveLength(0);
+  });
+
+  it('ROMA OUTLET VILLAGE va a ROMA SORATTE; una parola in comune con più negozi non decide', () => {
+    const negozi = [{ id: 'r', name: 'ROMA SORATTE' }, { id: 'b', name: 'BARBERINO' }, { id: 's', name: 'SEDE / MAGAZZINO', payroll_filiali: ['PIAN DI RONA'] }];
+    expect(outletDaFiliale('ROMA OUTLET VILLAGE', negozi)?.id).toBe('r');
+    expect(outletDaFiliale('BARBERINO OUTLET', negozi)?.id).toBe('b');
+    expect(outletDaFiliale('LOC PIAN DI RONA - REGGELLO', negozi)?.id).toBe('s');
+    expect(outletDaFiliale('ROMA EST', [...negozi, { id: 'r2', name: 'ROMA EST' }])?.id).toBe('r2');
+    expect(outletDaFiliale('ROMA CENTRO', [...negozi, { id: 'r3', name: 'ROMA TIBURTINA' }])).toBeNull();
+    expect(outletDaFiliale('OUTLET VILLAGE', negozi)).toBeNull();
+  });
+});

@@ -3,7 +3,7 @@
 // sostituisce l'anagrafica. Qui si legge il file e si confronta con i dipendenti a
 // database; la scrittura la fa la pagina Dipendenti dopo la conferma.
 
-export type TipoContratto = 'indeterminato' | 'determinato' | string;
+export type TipoContratto = 'indeterminato' | 'determinato' | 'a_chiamata' | 'amministratore' | string;
 
 export interface RigaElenco {
   matricola: string;
@@ -130,13 +130,22 @@ function tipoContratto(v: unknown): TipoContratto | null {
   if (!s) return null;
   if (s.includes('indeterminato')) return 'indeterminato';
   if (s.includes('determinato')) return 'determinato';
+  // «Intermittente senza obbligo disponib.» (elenco del 17/12/2026): in anagrafica è il contratto a chiamata.
+  if (s.includes('intermittente') || s.includes('chiamata')) return 'a_chiamata';
+  if (s.includes('amministratore')) return 'amministratore';
   return String(v).trim();
 }
 
-/** Nel file la quota è una frazione (0,875) o una percentuale (87,5). 100% = full time = null. */
+/** Contratti senza un monte ore settimanale: niente part time e niente ore. */
+const senzaOre = (tipo: TipoContratto | null) => tipo === 'a_chiamata' || tipo === 'amministratore';
+
+/**
+ * Nel file la quota è una frazione (0,875) o una percentuale (87,5). Full time = null:
+ * lo studio lo scrive 100% oppure 0 (elenco del 17/12/2026, dove lo 0 aveva dato 0 ore a otto persone a tempo pieno).
+ */
 function partTime(v: unknown): number | null {
   const n = numero(v);
-  if (n == null) return null;
+  if (n == null || n <= 0) return null;
   const pct = n <= 1 ? n * 100 : n;
   const r = Math.round(pct * 100) / 100;
   return r >= 100 ? null : r;
@@ -172,7 +181,7 @@ export function parseElenco(matrix: unknown[][]): { righe: RigaElenco[]; errore:
       qualifica: testo(cell(r, 'qualifica')),
       livello: testo(cell(r, 'livello')),
       tipo,
-      partTimePct: partTime(cell(r, 'partTimePct')),
+      partTimePct: senzaOre(tipo) ? null : partTime(cell(r, 'partTimePct')),
       filiale: testo(cell(r, 'filiale')),
       // I dati del determinato valgono solo per i determinati: per gli altri si azzerano.
       scadenza: td ? dataIso(cell(r, 'scadenza')) : null,
@@ -187,8 +196,8 @@ export function parseElenco(matrix: unknown[][]): { righe: RigaElenco[]; errore:
   return { righe, errore: righe.length ? null : 'Il file non contiene righe di dipendenti.' };
 }
 
-/** Una riga senza tipo di contratto (l'amministratore) non porta dati da allineare. */
-const rigaSenzaDati = (r: RigaElenco) => !r.tipo && !r.assunzione;
+/** L'amministratore (senza tipo di contratto, o «Amministratore» nel file) non porta dati da allineare. */
+const rigaSenzaDati = (r: RigaElenco) => r.tipo === 'amministratore' || (!r.tipo && !r.assunzione);
 
 const fmtNum = (n: number | null) => (n == null ? '—' : String(Math.round(n * 100) / 100).replace('.', ','));
 const fmtData = (d: string | null) => (d ? d.slice(0, 10).split('-').reverse().join('/') : '—');
@@ -323,7 +332,7 @@ export function valoriDaRiga(r: RigaElenco) {
     level: r.livello,
     contratto_tipo: r.tipo,
     part_time_pct: r.partTimePct,
-    ore_settimanali: Math.round((r.partTimePct ?? 100) * 0.4 * 10) / 10,
+    ore_settimanali: senzaOre(r.tipo) ? null : Math.round((r.partTimePct ?? 100) * 0.4 * 10) / 10,
     filiale: r.filiale,
     scadenza_td: r.scadenza,
     durata_mesi: r.durataMesi,
@@ -335,13 +344,23 @@ export function valoriDaRiga(r: RigaElenco) {
   };
 }
 
-/** Outlet a cui appartiene una filiale del file: nome dell'outlet contenuto nella filiale, oppure le filiali paghe dichiarate sull'outlet. */
+/**
+ * Outlet a cui appartiene una filiale del file: le filiali paghe dichiarate sull'outlet, poi il nome
+ * dell'outlet contenuto nella filiale, infine la prima parola del nome dell'outlet presente come parola
+ * nella filiale, solo se un outlet soltanto la ha («ROMA OUTLET VILLAGE» -> «ROMA SORATTE»).
+ */
 export function outletDaFiliale<T extends { id: string; name: string; payroll_filiali?: string[] | null }>(filiale: string | null, outlets: T[]): T | null {
   const f = norm(filiale);
   if (!f) return null;
-  return outlets.find((o) => (o.payroll_filiali || []).some((p) => f.includes(norm(p))))
-    || outlets.find((o) => f.includes(norm(o.name)))
-    || null;
+  const diretto = outlets.find((o) => (o.payroll_filiali || []).some((p) => f.includes(norm(p))))
+    || outlets.find((o) => f.includes(norm(o.name)));
+  if (diretto) return diretto;
+  const parole = new Set(f.split(/[^a-zà-ù0-9]+/).filter((p) => p.length >= 3));
+  const perParola = outlets.filter((o) => {
+    const prima = norm(o.name).split(/[^a-zà-ù0-9]+/).find((p) => p.length >= 3);
+    return !!prima && parole.has(prima);
+  });
+  return perParola.length === 1 ? perParola[0] : null;
 }
 
 /** Data dell'elenco dal nome del file («Elenco_dipendenti_01_10_2026.xlsx»). */
