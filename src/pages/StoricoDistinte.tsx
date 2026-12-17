@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { Fragment, useCallback, useEffect, useMemo, useState } from 'react'
 import { ClipboardList, ChevronDown, ChevronRight, Landmark, CheckCircle2, Clock, Loader2, Trash2, AlertTriangle } from 'lucide-react'
 import { supabase } from '../lib/supabase'
 import { righePagate } from '../lib/distintePagate'
@@ -7,9 +7,13 @@ import { useToast } from '../components/Toast'
 import { Modal } from './scadenzario/SharedUI'
 import PageHeader from '../components/PageHeader'
 import { nomeConto } from '../lib/nomeConto'
+import { raggruppaDistinte, bonificiDellaDistinta, giornoOraRoma } from '../lib/storicoDistinte'
 
 // Storico delle distinte di pagamento (disposizioni fornitori).
-// Ogni distinta = insieme di azioni 'disposizione' create nello stesso giorno.
+// Ogni distinta = le disposizioni confermate insieme (distinta_id, migration 580); per
+// quelle di prima, le disposizioni salvate di seguito senza pause di più di 5 minuti
+// (src/lib/storicoDistinte.ts). Dentro la distinta le righe si leggono per bonifico:
+// fatture al lordo, note di credito in negativo, importo e causale del bonifico.
 // Per ogni distinta: lista fatture + totale complessivo + totale per banca
 // (con quota gia' effettivamente pagata/riconciliata).
 
@@ -20,6 +24,10 @@ interface DispRow {
   note: string | null
   performed_at: string
   operator_name: string | null
+  // Distinta a bonifici (migration 580): NULL sulle disposizioni di prima.
+  distinta_id?: string | null
+  bonifico_n?: number | null
+  bonifico_causale?: string | null
   payables: {
     id: string
     invoice_number: string | null
@@ -38,7 +46,9 @@ interface DispRow {
 
 interface BankAgg { bankId: string; bankName: string; total: number; count: number; paidTotal: number; paidCount: number }
 interface Distinta {
-  giorno: string           // YYYY-MM-DD
+  chiave: string           // distinta_id o istante della prima riga
+  giorno: string           // YYYY-MM-DD (Roma)
+  ora: string              // HH:MM (Roma) della conferma
   righe: DispRow[]
   totale: number
   totalePagato: number
@@ -137,23 +147,31 @@ export default function StoricoDistinte() {
     ;(async () => {
       setLoading(true)
       try {
-        const [{ data: banks }, { data }, { data: fiscal }] = await Promise.all([
+        // Colonne della distinta a bonifici (migration 580): dove non ci sono, la
+        // lettura si ripete senza e lo Storico separa le distinte per orario.
+        const BASE_AZ = 'id, amount, bank_account_id, note, performed_at, operator_name, payables!inner(id, invoice_number, supplier_name, gross_amount, status, due_date, payment_date, amount_paid, company_id)'
+        const BASE_FD = 'id, title, deadline_type, amount, amount_paid, status, due_date, paid_date, disposizione_date, disposizione_bank_account_id, disposizione_amount, disposizione_note'
+        const leggiAzioni = (colonne: string) => supabase
+          .from('payable_actions')
+          .select(colonne)
+          .eq('action_type', 'disposizione')
+          .eq('payables.company_id', COMPANY_ID)
+          .order('performed_at', { ascending: false })
+        const leggiFiscali = (colonne: string) => supabase
+          .from('fiscal_deadlines')
+          .select(colonne)
+          .eq('company_id', COMPANY_ID)
+          .not('disposizione_date', 'is', null)
+          .order('disposizione_date', { ascending: false })
+        const [{ data: banks }, azioni, fiscali] = await Promise.all([
           // select('*'): la sigla (migration 577) arriva dove c'è, senza errori dove manca.
           supabase.from('bank_accounts').select('*').eq('company_id', COMPANY_ID),
-          supabase
-            .from('payable_actions')
-            .select('id, amount, bank_account_id, note, performed_at, operator_name, payables!inner(id, invoice_number, supplier_name, gross_amount, status, due_date, payment_date, amount_paid, company_id)')
-            .eq('action_type', 'disposizione')
-            .eq('payables.company_id', COMPANY_ID)
-            .order('performed_at', { ascending: false }),
+          leggiAzioni(`${BASE_AZ}, distinta_id, bonifico_n, bonifico_causale`),
           // Disposizioni delle scadenze fiscali (F24/interne): stanno su fiscal_deadlines.
-          supabase
-            .from('fiscal_deadlines')
-            .select('id, title, deadline_type, amount, amount_paid, status, due_date, paid_date, disposizione_date, disposizione_bank_account_id, disposizione_amount, disposizione_note')
-            .eq('company_id', COMPANY_ID)
-            .not('disposizione_date', 'is', null)
-            .order('disposizione_date', { ascending: false }),
+          leggiFiscali(`${BASE_FD}, disposizione_distinta_id, disposizione_bonifico_n`),
         ])
+        const { data } = azioni.error ? await leggiAzioni(BASE_AZ) : azioni
+        const { data: fiscal } = fiscali.error ? await leggiFiscali(BASE_FD) : fiscali
         if (!active) return
         const bmap: Record<string, string> = {}
         ;(banks as { id: string; bank_name: string | null; sigla?: string | null }[] | null)?.forEach(b => { bmap[b.id] = nomeConto(b, '—') })
@@ -166,6 +184,9 @@ export default function StoricoDistinte() {
           note: (fd.disposizione_note as string | null) ?? null,
           performed_at: String(fd.disposizione_date),
           operator_name: null,
+          distinta_id: (fd.disposizione_distinta_id as string | null | undefined) ?? null,
+          bonifico_n: fd.disposizione_bonifico_n != null ? Number(fd.disposizione_bonifico_n) : null,
+          bonifico_causale: null,
           payables: {
             id: `fiscal_${String(fd.id)}`,
             invoice_number: (fd.title as string | null) || (fd.deadline_type as string | null) || '—',
@@ -217,15 +238,10 @@ export default function StoricoDistinte() {
   const isPaid = useCallback((r: DispRow) => pagate.has(r.id), [pagate])
 
   const distinte: Distinta[] = useMemo(() => {
-    const byDay = new Map<string, DispRow[]>()
-    for (const r of rows) {
-      const g = (r.performed_at || '').slice(0, 10)
-      if (!g) continue
-      if (!byDay.has(g)) byDay.set(g, [])
-      byDay.get(g)!.push(r)
-    }
     const out: Distinta[] = []
-    for (const [giorno, righe] of byDay) {
+    for (const gr of raggruppaDistinte(rows)) {
+      const righe = gr.righe
+      const { giorno, ora } = giornoOraRoma(gr.inizio)
       let totale = 0, totalePagato = 0
       const bankMap = new Map<string, BankAgg>()
       for (const r of righe) {
@@ -239,9 +255,9 @@ export default function StoricoDistinte() {
         agg.total += amt; agg.count += 1
         if (paid) { agg.paidTotal += amt; agg.paidCount += 1 }
       }
-      out.push({ giorno, righe, totale, totalePagato, banche: [...bankMap.values()].sort((a, b) => b.total - a.total) })
+      out.push({ chiave: gr.chiave, giorno, ora, righe, totale, totalePagato, banche: [...bankMap.values()].sort((a, b) => b.total - a.total) })
     }
-    return out.sort((a, b) => (a.giorno < b.giorno ? 1 : -1))
+    return out
   }, [rows, bankNames, isPaid])
 
   const totali = useMemo(() => {
@@ -249,6 +265,66 @@ export default function StoricoDistinte() {
     const p = distinte.reduce((s, d) => s + d.totalePagato, 0)
     return { distinte: distinte.length, righe: rows.length, totale: t, pagato: p }
   }, [distinte, rows.length])
+
+  // Importo della disposizione (già al netto delle note di credito).
+  const importoRiga = (r: DispRow) => Number(r.amount ?? r.payables?.gross_amount ?? 0)
+
+  // Una riga di scadenza della tabella. «importo» è quello da mostrare: per una fattura
+  // con note di credito è il lordo (disposizione + note), le note stanno sotto in negativo.
+  const rigaScadenza = (d: Distinta, r: DispRow, importo: number) => {
+    const amt = importo
+    const paid = isPaid(r)
+    const deletable = canDeleteRow(r)
+    return (
+      <tr key={r.id} className="border-b border-slate-50 last:border-0">
+        <td className="py-2 px-4 text-slate-800">
+          {r.payables?.supplier_name || '—'}
+          {rimborsi[r.id] && (
+            <span className="ml-2 inline-flex items-center px-1.5 py-0.5 rounded bg-violet-100 text-violet-700 text-[11px] font-medium"
+              title="Fattura anticipata da questa persona: si chiude con il bonifico di rimborso a lei, non con un pagamento al fornitore">
+              Rimborso a {rimborsi[r.id]}
+            </span>
+          )}
+        </td>
+        <td className="py-2 px-4 text-slate-500">{r.payables?.invoice_number || '—'}</td>
+        <td className="py-2 px-4 text-slate-500">{bankNames[r.bank_account_id || ''] || 'Banca non indicata'}</td>
+        <td className="py-2 px-4 text-right font-medium text-slate-800">€ {fmt(amt)}</td>
+        <td className="py-2 px-4 text-center">
+          {paid ? (
+            <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-medium ${isAcconto(r, paid) ? 'bg-sky-100 text-sky-700' : 'bg-emerald-100 text-emerald-700'}`}
+              title={isAcconto(r, paid) ? 'Acconto versato: la disposizione è conclusa, la fattura resta aperta per il residuo' : undefined}>
+              <CheckCircle2 size={11} /> {isAcconto(r, paid) ? 'Acconto' : 'Pagato'}
+            </span>
+          ) : (
+            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-100 text-amber-700 text-[11px] font-medium">
+              <Clock size={11} /> In distinta
+            </span>
+          )}
+        </td>
+        <td className="py-2 px-4 text-center">
+          {deletable && (
+            <button
+              onClick={() => setDeleteTarget({ giorno: d.giorno, rows: [r], scope: 'row' })}
+              title="Rimuovi questa scadenza dalla distinta"
+              className="p-1.5 rounded-lg text-rose-500 hover:bg-rose-50"
+            >
+              <Trash2 size={14} />
+            </button>
+          )}
+        </td>
+      </tr>
+    )
+  }
+
+  const riassuntoDistinta = (d: Distinta) => {
+    const bonifici = bonificiDellaDistinta(d.righe, importoRiga)
+    const nuove = bonifici.some(b => b.n != null)
+    const note = bonifici.reduce((t, b) => t + b.note.length, 0)
+    if (!nuove) return `${d.righe.length} scadenz${d.righe.length === 1 ? 'a' : 'e'}${note ? ` · ${note} not${note === 1 ? 'a' : 'e'} di credito scalat${note === 1 ? 'a' : 'e'}` : ''}`
+    return `${bonifici.length} bonific${bonifici.length === 1 ? 'o' : 'i'} · ${d.righe.length} scadenz${d.righe.length === 1 ? 'a' : 'e'}${note ? ` · ${note} not${note === 1 ? 'a' : 'e'} di credito` : ''}`
+  }
+
+  const fmtData = (iso: string) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(0, 4)}`
 
   const fmtGiorno = (g: string) => {
     const d = new Date(g + 'T00:00:00')
@@ -287,13 +363,13 @@ export default function StoricoDistinte() {
         ) : (
           <div className="space-y-4">
             {distinte.map(d => {
-              const isOpen = open[d.giorno] ?? false
+              const isOpen = open[d.chiave] ?? false
               const deletableRows = d.righe.filter(canDeleteRow)
               return (
-                <div key={d.giorno} className="rounded-xl border border-slate-200 overflow-hidden">
+                <div key={d.chiave} className="rounded-xl border border-slate-200 overflow-hidden">
                   <div className="w-full flex items-stretch">
                     <button
-                      onClick={() => setOpen(o => ({ ...o, [d.giorno]: !isOpen }))}
+                      onClick={() => setOpen(o => ({ ...o, [d.chiave]: !isOpen }))}
                       className="flex-1 min-w-0 px-4 py-3 text-left hover:bg-slate-50"
                     >
                       {/* Data e totali sulla PRIMA riga, chip banca sotto: con 4-5 banche dai
@@ -306,8 +382,8 @@ export default function StoricoDistinte() {
                             spezzava la riga parola per parola. */}
                         <div className="min-w-0 flex-1 flex flex-col sm:flex-row sm:items-start sm:gap-3">
                           <div className="min-w-0 flex-1">
-                            <div className="font-semibold text-slate-800 leading-snug">Distinta del {fmtGiorno(d.giorno)}</div>
-                            <div className="text-xs text-slate-400">{d.righe.length} scadenz{d.righe.length === 1 ? 'a' : 'e'}</div>
+                            <div className="font-semibold text-slate-800 leading-snug">Distinta del {fmtGiorno(d.giorno)}{d.ora && <span className="font-normal text-slate-500"> · ore {d.ora}</span>}</div>
+                            <div className="text-xs text-slate-400">{riassuntoDistinta(d)}</div>
                           </div>
                           <div className="shrink-0 mt-1 sm:mt-0 sm:text-right">
                             <div className="text-base font-bold text-slate-900">€ {fmt(d.totale)}</div>
@@ -380,48 +456,50 @@ export default function StoricoDistinte() {
                             </tr>
                           </thead>
                           <tbody>
-                            {d.righe.map(r => {
-                              const paid = isPaid(r)
-                              const amt = Number(r.amount ?? r.payables?.gross_amount ?? 0)
-                              const deletable = canDeleteRow(r)
+                            {bonificiDellaDistinta(d.righe, importoRiga).map(bon => {
+                              const semplice = bon.n == null && bon.note.length === 0
+                              if (semplice) return rigaScadenza(d, bon.righe[0], importoRiga(bon.righe[0]))
+                              const tuttiPagati = bon.righe.every(isPaid)
                               return (
-                                <tr key={r.id} className="border-b border-slate-50 last:border-0">
-                                  <td className="py-2 px-4 text-slate-800">
-                                    {r.payables?.supplier_name || '—'}
-                                    {rimborsi[r.id] && (
-                                      <span className="ml-2 inline-flex items-center px-1.5 py-0.5 rounded bg-violet-100 text-violet-700 text-[11px] font-medium"
-                                        title="Fattura anticipata da questa persona: si chiude con il bonifico di rimborso a lei, non con un pagamento al fornitore">
-                                        Rimborso a {rimborsi[r.id]}
-                                      </span>
-                                    )}
-                                  </td>
-                                  <td className="py-2 px-4 text-slate-500">{r.payables?.invoice_number || '—'}</td>
-                                  <td className="py-2 px-4 text-slate-500">{bankNames[r.bank_account_id || ''] || 'Banca non indicata'}</td>
-                                  <td className="py-2 px-4 text-right font-medium text-slate-800">€ {fmt(amt)}</td>
-                                  <td className="py-2 px-4 text-center">
-                                    {paid ? (
-                                      <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-medium ${isAcconto(r, paid) ? 'bg-sky-100 text-sky-700' : 'bg-emerald-100 text-emerald-700'}`}
-                                        title={isAcconto(r, paid) ? 'Acconto versato: la disposizione è conclusa, la fattura resta aperta per il residuo' : undefined}>
-                                        <CheckCircle2 size={11} /> {isAcconto(r, paid) ? 'Acconto' : 'Pagato'}
-                                      </span>
-                                    ) : (
-                                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-100 text-amber-700 text-[11px] font-medium">
-                                        <Clock size={11} /> In distinta
-                                      </span>
-                                    )}
-                                  </td>
-                                  <td className="py-2 px-4 text-center">
-                                    {deletable && (
-                                      <button
-                                        onClick={() => setDeleteTarget({ giorno: d.giorno, rows: [r], scope: 'row' })}
-                                        title="Rimuovi questa scadenza dalla distinta"
-                                        className="p-1.5 rounded-lg text-rose-500 hover:bg-rose-50"
-                                      >
-                                        <Trash2 size={14} />
-                                      </button>
-                                    )}
-                                  </td>
-                                </tr>
+                                <Fragment key={bon.chiave}>
+                                  <tr className="bg-slate-50/70 border-t border-slate-200">
+                                    <td colSpan={6} className="py-2 px-4 text-xs text-slate-600">
+                                      <span className="font-semibold text-slate-800">{bon.n != null ? `Bonifico ${bon.n}` : 'Bonifico'} · {bon.righe[0].payables?.supplier_name || '—'}</span>
+                                      <span className="text-slate-400"> · {bon.righe.length} fattur{bon.righe.length === 1 ? 'a' : 'e'}{bon.note.length ? ` e ${bon.note.length} not${bon.note.length === 1 ? 'a' : 'e'} di credito` : ''}</span>
+                                    </td>
+                                  </tr>
+                                  {bon.righe.map(r => {
+                                    const credito = bon.note.filter(n => n.rigaId === r.id).reduce((t, n) => t + n.importo, 0)
+                                    return (
+                                      <Fragment key={r.id}>
+                                        {rigaScadenza(d, r, importoRiga(r) + credito)}
+                                        {bon.note.filter(n => n.rigaId === r.id).map((n, i) => (
+                                          <tr key={`${r.id}-nc-${i}`} className="border-b border-slate-50 text-rose-700">
+                                            <td className="py-1.5 px-4">Nota di credito</td>
+                                            <td className="py-1.5 px-4">{n.numero}{n.data ? <span className="text-xs text-rose-400"> del {fmtData(n.data)}</span> : null}</td>
+                                            <td className="py-1.5 px-4 text-xs">scalata sul bonifico</td>
+                                            <td className="py-1.5 px-4 text-right font-medium">€ −{fmt(n.importo)}</td>
+                                            <td className="py-1.5 px-4 text-center"><span className="inline-flex px-2 py-0.5 rounded-md bg-rose-100 text-rose-700 text-[11px] font-medium">Scalata</span></td>
+                                            <td />
+                                          </tr>
+                                        ))}
+                                      </Fragment>
+                                    )
+                                  })}
+                                  <tr className="bg-blue-50/60 border-b-2 border-blue-100">
+                                    <td colSpan={3} className="py-2 px-4">
+                                      <div className="text-sm font-semibold text-slate-800">Importo bonifico</div>
+                                      {bon.causale && <div className="text-xs font-mono text-slate-500 break-all">Causale: {bon.causale}</div>}
+                                    </td>
+                                    <td className="py-2 px-4 text-right font-bold text-slate-900">€ {fmt(bon.importo)}</td>
+                                    <td className="py-2 px-4 text-center">
+                                      {tuttiPagati
+                                        ? <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-100 text-emerald-700 text-[11px] font-medium"><CheckCircle2 size={11} /> Pagato</span>
+                                        : <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-100 text-amber-700 text-[11px] font-medium"><Clock size={11} /> Da fare</span>}
+                                    </td>
+                                    <td />
+                                  </tr>
+                                </Fragment>
                               )
                             })}
                           </tbody>
