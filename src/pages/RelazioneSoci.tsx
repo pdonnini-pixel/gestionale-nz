@@ -334,7 +334,7 @@ export default function RelazioneSoci() {
   const titolo = 'Relazione ai soci'
   if (!ammesso) return (
     <div className="min-h-screen bg-white"><div className="mx-auto max-w-[1600px] space-y-6 p-4 sm:p-6"><PageHeader title={titolo} subtitle="I numeri della crescita per l'assemblea" />
-      <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800">Questa pagina è riservata al Super Advisor e all'amministratore (profilo CEO).</div></div></div>
+      <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800">Questa pagina è riservata al Super Advisor, all'amministratore (profilo CEO) e alla contabilità.</div></div></div>
   )
   if (caricamento && !rel) return <div className="flex items-center gap-2 p-8 text-sm text-slate-500"><Loader2 className="animate-spin" size={16} /> Preparo la relazione…</div>
   if (errore) return (
