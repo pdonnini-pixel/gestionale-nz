@@ -56,6 +56,10 @@ COMMENT ON COLUMN public.payable_actions.bonifico_causale IS
 CREATE INDEX IF NOT EXISTS idx_payable_actions_distinta_bonifico
   ON public.payable_actions (distinta_id, bonifico_n)
   WHERE distinta_id IS NOT NULL;
+-- Per la ricerca del pacchetto: solo le distinte nella finestra del movimento.
+CREATE INDEX IF NOT EXISTS idx_payable_actions_distinta_data
+  ON public.payable_actions (performed_at)
+  WHERE distinta_id IS NOT NULL;
 
 ALTER TABLE public.fiscal_deadlines ADD COLUMN IF NOT EXISTS disposizione_distinta_id uuid;
 ALTER TABLE public.fiscal_deadlines ADD COLUMN IF NOT EXISTS disposizione_bonifico_n integer;
@@ -128,6 +132,9 @@ BEGIN
         AND a.bonifico_n IS NOT NULL
         AND a.rimborso_group_id IS NULL
         AND p.company_id = v_bt.company_id
+        -- stessa finestra dell'HAVING, prima dell'aggregazione (usa l'indice)
+        AND a.performed_at >= (v_bt.transaction_date - 21)
+        AND a.performed_at <  (v_bt.transaction_date + 4)
       GROUP BY a.distinta_id, a.bonifico_n
       HAVING count(*) >= 2
         AND bool_and(a.amount IS NOT NULL AND a.amount > 0)
@@ -142,11 +149,39 @@ BEGIN
        OR (v_net IS NOT NULL AND abs(pk.tot - v_net) <= 0.02);
 
     IF v_pk_n = 1 THEN
+      -- Blocca le scadenze del pacchetto e ricontrolla che nessun altro movimento
+      -- le abbia prese nel frattempo (sync concorrenti).
+      PERFORM 1
+      FROM public.payables p
+      JOIN public.payable_actions a ON a.payable_id = p.id
+      WHERE a.action_type = 'disposizione'
+        AND a.distinta_id = v_pk_distinta AND a.bonifico_n = v_pk_bonifico
+        AND a.rimborso_group_id IS NULL
+        AND p.company_id = v_bt.company_id
+      FOR UPDATE OF p;
+      IF EXISTS (
+        SELECT 1
+        FROM public.payables p
+        JOIN public.payable_actions a ON a.payable_id = p.id
+        WHERE a.action_type = 'disposizione'
+          AND a.distinta_id = v_pk_distinta AND a.bonifico_n = v_pk_bonifico
+          AND a.rimborso_group_id IS NULL
+          AND p.company_id = v_bt.company_id
+          AND p.bank_transaction_id IS NOT NULL
+      ) THEN
+        v_pk_n := 0;
+      END IF;
+    END IF;
+
+    IF v_pk_n = 1 THEN
       FOR v_riga IN
         SELECT a.payable_id, a.amount
         FROM public.payable_actions a
+        JOIN public.payables p ON p.id = a.payable_id
         WHERE a.action_type = 'disposizione'
           AND a.distinta_id = v_pk_distinta AND a.bonifico_n = v_pk_bonifico
+          AND a.rimborso_group_id IS NULL
+          AND p.company_id = v_bt.company_id
         ORDER BY a.performed_at, a.id
       LOOP
         SELECT * INTO v_only FROM public.payables WHERE id = v_riga.payable_id;
@@ -158,7 +193,7 @@ BEGIN
             payment_date = v_bt.transaction_date,
             bank_transaction_id = p_bt_id,
             updated_at = now()
-        WHERE id = v_riga.payable_id;
+        WHERE id = v_riga.payable_id AND bank_transaction_id IS NULL;
 
         v_nc := 0;
         SELECT amount_remaining INTO v_remaining FROM public.payables WHERE id = v_riga.payable_id;

@@ -2658,10 +2658,13 @@ const ScadenzarioSmart = () => {
           data: (payable.invoice_date as string | null) || null,
           tipo: tipoLabel,
           netto: Number(plan.amount) || 0,
-          note: isFiscal ? [] : (plan.ncUsi || []).map(u => {
-            const nc = payables.find(x => x.id === u.ncId);
-            return { ncId: u.ncId, numero: String(nc?.invoice_number || 'NC'), data: (nc?.invoice_date as string | null) || null, importo: u.importo };
-          }),
+          // Stesse note di ncBreakdown (causale salvata): ncUsi, o in ripiego ncIds.
+          note: isFiscal ? [] : (plan.ncUsi || (plan.ncIds || []).map(nid => ({ ncId: nid, importo: (() => { const nc = payables.find(x => x.id === nid); return nc ? ncAmountOf(nc) : 0; })() })))
+            .filter(u => payables.some(x => x.id === u.ncId))
+            .map(u => {
+              const nc = payables.find(x => x.id === u.ncId);
+              return { ncId: u.ncId, numero: String(nc?.invoice_number || 'NC'), data: (nc?.invoice_date as string | null) || null, importo: u.importo };
+            }),
           fiscale: isFiscal,
         });
 
@@ -2787,6 +2790,7 @@ const ScadenzarioSmart = () => {
         Boolean(e && (e.code === '42703' || e.code === 'PGRST204' || /distinta_id|bonifico_/.test(e.message || '')));
 
       let inserted = 0, skipped = 0;
+      const bonificiIncompleti = new Set<number>();
       const errors: string[] = [];
       if (rimborso.attivo) {
         // RIMBORSO: tutte le righe o nessuna. Il bonifico è uno e vale la somma: una
@@ -2853,7 +2857,7 @@ const ScadenzarioSmart = () => {
         const pending = pendingByPayable.has(it.payableId)
           ? (pendingByPayable.get(it.payableId) as number)
           : (Number(pay?.disposizione_amount_pending) || 0);
-        if ((Number(it.amount) || 0) <= 0 || pending + (Number(it.amount) || 0) > remaining + 0.01) { skipped++; continue; }
+        if ((Number(it.amount) || 0) <= 0 || pending + (Number(it.amount) || 0) > remaining + 0.01) { skipped++; if (it.bonificoN) bonificiIncompleti.add(it.bonificoN); continue; }
         const riga = {
           payable_id: it.payableId,
           action_type: 'disposizione',
@@ -2951,7 +2955,14 @@ const ScadenzarioSmart = () => {
       } else if (rimborso.attivo) {
         toast({ type: 'success', message: `Distinta di rimborso confermata: ${inserted} fatture, un bonifico di ${fmt(totaleRimborso(rimborsoRighe))} € a ${rimborso.nome.trim()}. Si chiudono da sole quando il bonifico arriva in banca.` });
       } else if (skipped > 0) {
-        toast({ type: 'success', message: `Distinta confermata: ${inserted} aggiunte${skipped > 0 ? `, ${skipped} già in distinta (saltate)` : ''}.` });
+        const incompleti = [...bonificiIncompleti].sort((a, b) => a - b);
+        toast({
+          type: incompleti.length > 0 ? 'warning' : 'success',
+          message: `Distinta confermata: ${inserted} aggiunte, ${skipped} già in distinta (saltate).`
+            + (incompleti.length > 0
+              ? ` Bonifico ${incompleti.join(', ')}: manca una scadenza rispetto alla mail, quando arriva in banca va abbinato a mano.`
+              : ''),
+        });
       } else {
         toast({ type: 'success', message: `Distinta confermata: ${inserted} scadenze in distinta.` });
       }
@@ -6013,8 +6024,8 @@ const ScadenzarioSmart = () => {
                           <div className="px-4 pt-2.5 pb-1 flex items-center justify-between gap-3">
                             <UiTooltip content={bon.fornitore}>
                               <div className="text-sm font-semibold text-slate-800 truncate">
-                                {bon.fiscale ? 'Versamento' : 'Bonifico'} {bon.n} · {bon.fornitore}
-                                {bon.pacchetti > 1 && <span className="ml-1.5 text-xs font-normal text-slate-400">pacchetto {bon.pacchetto} di {bon.pacchetti}</span>}
+                                {rimborso.attivo ? 'Fatture di' : bon.fiscale ? 'Versamento' : `Bonifico ${bon.n} ·`} {bon.fornitore}
+                                {!rimborso.attivo && bon.pacchetti > 1 && <span className="ml-1.5 text-xs font-normal text-slate-400">pacchetto {bon.pacchetto} di {bon.pacchetti}</span>}
                               </div>
                             </UiTooltip>
                             {r0?.metodo && <span className="text-xs text-slate-400 shrink-0">{r0.metodo}</span>}
@@ -6039,10 +6050,10 @@ const ScadenzarioSmart = () => {
                           ))}
                           <div className="mt-1 px-4 py-2 bg-blue-50/60 border-t border-blue-100">
                             <div className="flex items-center justify-between">
-                              <span className="text-xs font-semibold text-slate-600">Importo {bon.fiscale ? 'versamento' : 'bonifico'}</span>
+                              <span className="text-xs font-semibold text-slate-600">{rimborso.attivo ? "Totale fatture" : `Importo ${bon.fiscale ? "versamento" : "bonifico"}`}</span>
                               <span className="text-sm font-bold text-slate-900">{fmt(bon.importo)} €</span>
                             </div>
-                            {!bon.fiscale && <div className="mt-0.5 text-xs font-mono text-slate-500 break-all">Causale: {bon.causale}</div>}
+                            {!bon.fiscale && !rimborso.attivo && <div className="mt-0.5 text-xs font-mono text-slate-500 break-all">Causale: {bon.causale}</div>}
                             {[...new Set(bon.righe.map(i => paymentPlan[confirmResult.items[i]?.payableId || '']?.note).filter(Boolean))].map(n => (
                               <div key={n} className="mt-0.5 text-xs text-slate-500 italic">{n}</div>
                             ))}

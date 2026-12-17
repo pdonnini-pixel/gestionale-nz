@@ -18697,6 +18697,8 @@ export type Database = {
           deadline_type: string
           description: string | null
           disposizione_amount: number | null
+          disposizione_bonifico_n: number | null
+          disposizione_distinta_id: string | null
           disposizione_bank_account_id: string | null
           disposizione_date: string | null
           disposizione_note: string | null
@@ -18725,6 +18727,8 @@ export type Database = {
           deadline_type: string
           description?: string | null
           disposizione_amount?: number | null
+          disposizione_bonifico_n?: number | null
+          disposizione_distinta_id?: string | null
           disposizione_bank_account_id?: string | null
           disposizione_date?: string | null
           disposizione_note?: string | null
@@ -18753,6 +18757,8 @@ export type Database = {
           deadline_type?: string
           description?: string | null
           disposizione_amount?: number | null
+          disposizione_bonifico_n?: number | null
+          disposizione_distinta_id?: string | null
           disposizione_bank_account_id?: string | null
           disposizione_date?: string | null
           disposizione_note?: string | null
@@ -23020,6 +23026,9 @@ export type Database = {
           action_type: string
           amount: number | null
           bank_account_id: string | null
+          bonifico_causale: string | null
+          bonifico_n: number | null
+          distinta_id: string | null
           id: string
           new_due_date: string | null
           new_status: Database["public"]["Enums"]["payable_status"] | null
@@ -23038,6 +23047,9 @@ export type Database = {
           action_type: string
           amount?: number | null
           bank_account_id?: string | null
+          bonifico_causale?: string | null
+          bonifico_n?: number | null
+          distinta_id?: string | null
           id?: string
           new_due_date?: string | null
           new_status?: Database["public"]["Enums"]["payable_status"] | null
@@ -23056,6 +23068,9 @@ export type Database = {
           action_type?: string
           amount?: number | null
           bank_account_id?: string | null
+          bonifico_causale?: string | null
+          bonifico_n?: number | null
+          distinta_id?: string | null
           id?: string
           new_due_date?: string | null
           new_status?: Database["public"]["Enums"]["payable_status"] | null
