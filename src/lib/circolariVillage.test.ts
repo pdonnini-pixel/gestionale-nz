@@ -63,6 +63,25 @@ describe('nomi e negozi', () => {
     expect(negozioDelVillage('Barberino Designer Outlet', negozi)).toBeNull();
     expect(negozioDelVillage('Valdichiana e Franciacorta', negozi)).toBeNull();
   });
+
+  it('riconosce il negozio anche dal nome del centro commerciale', () => {
+    const conCentro = [
+      { id: 'rso', nome: 'ROMA SORATTE', centro: 'Roma Outlet Village' },
+      { id: 'vlm', nome: 'VALMONTONE', centro: 'Valmontone Outlet' },
+      { id: 'trn', nome: 'TORINO', centro: 'Torino Outlet Village (Fase 2)' },
+      { id: 'brb', nome: 'BARBERINO', centro: 'McArthurGlen Barberino' },
+      { id: 'sed', nome: 'SEDE / MAGAZZINO', centro: null },
+    ];
+    expect(negozioDelVillage('Roma Outlet Village', conCentro)?.id).toBe('rso');
+    expect(negozioDelVillage('ROMA OUTLET VILLAGE - Arcus Real Estate', conCentro)?.id).toBe('rso');
+    expect(negozioDelVillage('Valmontone Outlet', conCentro)?.id).toBe('vlm');
+    expect(negozioDelVillage('Torino Outlet Village', conCentro)?.id).toBe('trn');
+    expect(negozioDelVillage('Outlet Village', conCentro)).toBeNull();
+    // il centro viene dopo il nome e deve tornare per intero
+    expect(negozioDelVillage('McArthurGlen Serravalle Designer Outlet', conCentro)).toBeNull();
+    expect(negozioDelVillage('McArthurGlen Valmontone', conCentro)?.id).toBe('vlm');
+    expect(negozioDelVillage('Barberino Designer Outlet McArthurGlen', conCentro)?.id).toBe('brb');
+  });
 });
 
 describe('giorni liberi e regole', () => {

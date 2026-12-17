@@ -144,21 +144,41 @@ export function stessoNome(a: string, b: string): boolean {
 
 const PAROLE_GENERICHE = new Set(['outlet', 'village', 'designer', 'shopping', 'center', 'centre', 'mall', 'sede', 'magazzino', 'the', 'di', 'del', 'della']);
 
+/** Le parole che distinguono un nome (del negozio o del suo centro), senza quelle generiche. */
+function paroleDistintive(nome: string | null | undefined): string[] {
+  return normalizza(nome ?? '').split(' ').filter((p) => p.length >= 3 && !PAROLE_GENERICHE.has(p));
+}
+
+/** Il nome del negozio compare nel nome del village: tutte le parole, oppure la più lunga se ha almeno 6 lettere. */
+function nomeNelVillage(v: string, nome: string): boolean {
+  const parole = paroleDistintive(nome);
+  if (!parole.length) return false;
+  if (parole.every((p) => v.includes(` ${p} `))) return true;
+  const lunga = [...parole].sort((a, b) => b.length - a.length)[0];
+  return lunga.length >= 6 && v.includes(` ${lunga} `);
+}
+
+/** Il centro commerciale compare nel nome del village: tutte le sue parole distintive, senza scorciatoie. */
+function centroNelVillage(v: string, centro: string | null | undefined): boolean {
+  const parole = paroleDistintive(centro);
+  return parole.length > 0 && parole.every((p) => v.includes(` ${p} `));
+}
+
 /**
  * Il negozio del village scritto nella circolare: quello il cui nome compare nel nome del village
  * (tutte le parole, oppure la parola più lunga se ha almeno 6 lettere: «Roma Soratte» con
- * «Soratte Outlet»). Null se non torna nessuno, o se ne tornano due.
+ * «Soratte Outlet»). Se il nome non trova nessun negozio, si prova il nome del centro commerciale
+ * (`outlets.mall_name`), che deve comparire per intero: «ROMA SORATTE» è in «Roma Outlet Village»
+ * (Patrizio, 17/12/2026, circolare 12.2026 non riconosciuta). Il centro viene solo dopo il nome,
+ * così un nome che già funzionava non cambia esito («McArthurGlen Barberino» non attira le altre
+ * circolari McArthurGlen). Null se non torna nessuno, o se ne tornano due.
  */
-export function negozioDelVillage<N extends { id: string; nome: string }>(village: string, negozi: N[]): N | null {
+export function negozioDelVillage<N extends { id: string; nome: string; centro?: string | null }>(village: string, negozi: N[]): N | null {
   const v = ` ${normalizza(village)} `;
-  const trovati = negozi.filter((n) => {
-    const parole = normalizza(n.nome).split(' ').filter((p) => p.length >= 3 && !PAROLE_GENERICHE.has(p));
-    if (!parole.length) return false;
-    if (parole.every((p) => v.includes(` ${p} `))) return true;
-    const lunga = [...parole].sort((a, b) => b.length - a.length)[0];
-    return lunga.length >= 6 && v.includes(` ${lunga} `);
-  });
-  return trovati.length === 1 ? trovati[0] : null;
+  const perNome = negozi.filter((n) => nomeNelVillage(v, n.nome));
+  if (perNome.length) return perNome.length === 1 ? perNome[0] : null;
+  const perCentro = negozi.filter((n) => centroNelVillage(v, n.centro));
+  return perCentro.length === 1 ? perCentro[0] : null;
 }
 
 // ── Sovrapposizioni ─────────────────────────────────────────────────────

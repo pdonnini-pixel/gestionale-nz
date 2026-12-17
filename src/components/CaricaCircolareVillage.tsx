@@ -19,7 +19,8 @@ type Props = {
   companyId: string;
   outletId: string;
   nomeNegozio: string;
-  negozi: { id: string; nome: string }[];
+  /** centro = nome del centro commerciale (outlets.mall_name), usato anche per riconoscere il village */
+  negozi: { id: string; nome: string; centro?: string | null }[];
   puoScrivere: boolean;
   /** dopo ogni circolare salvata: la pagina ricarica gli eventi */
   onCaricata?: () => void;
