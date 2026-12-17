@@ -9,7 +9,6 @@ import { supabase } from '../lib/supabase'
 import { getCurrentTenant } from '../lib/tenants'
 import { useAuth } from '../hooks/useAuth'
 import { usePeriod } from '../hooks/usePeriod'
-import { useRole } from '../hooks/useRole'
 import { caricaAnnoProiettato } from '../lib/annoProiettatoDb'
 import { costruisciCruscotto, somma, type DatiCruscottoRaw } from '../lib/cruscotto'
 import {
@@ -292,9 +291,9 @@ export default function RelazioneSoci() {
   const { profile } = useAuth()
   const companyId = profile?.company_id ?? null
   const { year } = usePeriod()
-  const { hasRole } = useRole()
-  // come in Budget & Controllo: chi non approva i budget vede solo i centri non in bozza
-  const soloApprovati = !hasRole('budget_approver')
+  // Il risultato che comanda è lo stesso per chiunque guardi (Patrizio, 17/12/2026: Denise, senza il
+  // permesso di approvare i budget, con il preventivo in bozza vedeva la stima invece dell'anno proiettato).
+  const soloApprovati = false
   const [avvisoBudget, setAvvisoBudget] = useState<string | null>(null)
   const ammesso = !!profile?.role && RUOLI_RELAZIONE_SOCI.includes(profile.role)
   const [rel, setRel] = useState<Relazione | null>(null)

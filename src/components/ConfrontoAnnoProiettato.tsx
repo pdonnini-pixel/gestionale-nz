@@ -7,7 +7,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { AlertCircle, RefreshCw, Store } from 'lucide-react'
 import { supabase } from '../lib/supabase'
-import { useRole } from '../hooks/useRole'
 import { costruisciCruscotto, type DatiCruscottoRaw } from '../lib/cruscotto'
 import { contoNegozi, schedeNegozi, type ContoNegozi, type SchedeNegozi } from '../lib/relazioneSoci'
 import { caricaAnnoProiettato } from '../lib/annoProiettatoDb'
@@ -23,8 +22,8 @@ const colore = (v: number | null | undefined) => (v == null ? 'text-slate-400' :
 interface Dati { sn: SchedeNegozi | null; cn: ContoNegozi | null; proiezione: AnnoProiettato | null; avviso: string | null }
 
 export default function ConfrontoAnnoProiettato({ companyId, year }: { companyId: string; year: number }) {
-  const { hasRole } = useRole()
-  const soloApprovati = !hasRole('budget_approver')
+  // stesso numero per chiunque guardi, anche con il preventivo in bozza (Patrizio, 17/12/2026)
+  const soloApprovati = false
   const [dati, setDati] = useState<Dati | null>(null)
   const [errore, setErrore] = useState<string | null>(null)
   const [caricamento, setCaricamento] = useState(true)
