@@ -384,6 +384,8 @@ export interface SchedaNegozio {
   risultato: { ora: number | null; prima: number | null } // dopo la sede, prima di allestimenti e ammortamenti
   /** allestimenti del negozio nel periodo (quest'anno; l'anno prima sono negli ammortamenti del bilancio) */
   allestimenti: number
+  /** quota delle imposte dell'anno, divisa sui ricavi (positiva = costo); null senza risultato dell'anno */
+  imposte: { ora: number | null; prima: number | null }
   /** quota dei costi generali e del resto dell'anno, divisa sui ricavi; null senza risultato dell'anno */
   generali: { ora: number | null; prima: number | null }
   /** risultato nel conto dell'anno: sommati, i negozi danno il risultato dell'azienda */
@@ -399,7 +401,9 @@ export interface SchedaNegozio {
  */
 export interface ChiusuraSchede {
   risultato: number
-  /** costi generali e resto dell'anno divisi sui negozi (negativo = costo) */
+  /** imposte dell'anno, divise sui negozi (positive = costo) */
+  imposte: number
+  /** costi generali e resto dell'anno divisi sui negozi, imposte escluse (negativo = costo) */
   generali: number
   allestimenti: number
 }
@@ -425,7 +429,7 @@ export const VOCI_COSTI_PRIMA = ['totale_personale', 'servizi', 'godimento_beni_
 
 export function schedeNegozi(
   c: Cruscotto, cn: ContoNegozi | null, bilancioPrima: Record<string, number> | null,
-  anno: { ora: { risultato: number; fonte: 'budget' | 'stima' } | null; prima: number | null } = { ora: null, prima: null },
+  anno: { ora: { risultato: number; fonte: 'budget' | 'stima'; imposte?: number } | null; prima: number | null; impostePrima?: number } = { ora: null, prima: null },
 ): SchedeNegozi | null {
   if (!cn) return null
   const M = cn.meseConto
@@ -471,7 +475,7 @@ export function schedeNegozi(
       prima: ricPrima > 0 && mercePrima != null ? sedePrima * x.ric0 / ricPrima : 0,
     }
     return {
-      nome: r.nome, allestimenti: x.allestimenti, generali: { ora: null, prima: null }, finale: { ora: null, prima: null },
+      nome: r.nome, allestimenti: x.allestimenti, imposte: { ora: null, prima: null }, generali: { ora: null, prima: null }, finale: { ora: null, prima: null },
       mesi: { ora: x.mesi1, prima: x.mesi0 },
       ricavi: { ora: r.ricavi, prima: x.ric0 },
       mediaMese: { ora: x.mesi1 ? r.ricavi / x.mesi1 : null, prima: x.mesi0 ? x.ric0 / x.mesi0 : null },
@@ -490,28 +494,34 @@ export function schedeNegozi(
     ora: margine('ora') - somma(schede.map(s => s.costi.ora)) - sedeOra,
     prima: margine('prima') - somma(schede.map(s => s.costi.prima)) - sedePrima,
   }
-  // dal risultato delle schede a quello dell'anno: gli allestimenti al loro negozio, il resto sui ricavi
+  // dal risultato delle schede a quello dell'anno: gli allestimenti al loro negozio, le imposte e il resto
+  // sui ricavi (Patrizio, 17/12/2026: le imposte di Budget & Controllo in una riga loro, poi i costi
+  // generali che portano al risultato che comanda)
   const allestOra = somma(schede.map(s => s.allestimenti))
   const chiusura: SchedeNegozi['chiusura'] = { ora: null, prima: null }
   if (anno.ora && ricOra > 0) {
-    const generali = anno.ora.risultato - totRis.ora + allestOra
-    chiusura.ora = { risultato: anno.ora.risultato, fonte: anno.ora.fonte, generali, allestimenti: allestOra }
+    const imposte = anno.ora.imposte || 0
+    const generali = anno.ora.risultato - totRis.ora + allestOra + imposte
+    chiusura.ora = { risultato: anno.ora.risultato, fonte: anno.ora.fonte, imposte, generali, allestimenti: allestOra }
     // sulle schede con un risultato: i costi dei negozi senza MODA entrano nei costi generali da dividere
     const con = schede.filter(s => s.risultato.ora != null)
-    const daDividere = anno.ora.risultato - somma(con.map(s => s.risultato.ora as number)) + somma(con.map(s => s.allestimenti))
+    const daDividere = anno.ora.risultato - somma(con.map(s => s.risultato.ora as number)) + somma(con.map(s => s.allestimenti)) + imposte
     for (const s of con) {
+      s.imposte.ora = imposte * s.ricavi.ora / ricOra
       s.generali.ora = daDividere * s.ricavi.ora / ricOra
-      s.finale.ora = (s.risultato.ora as number) - s.allestimenti + s.generali.ora
+      s.finale.ora = (s.risultato.ora as number) - s.allestimenti - s.imposte.ora + s.generali.ora
     }
   }
   if (anno.prima != null && bilancioPrima && k > 0 && ricPrima > 0) {
-    const generali = anno.prima - totRis.prima
-    chiusura.prima = { risultato: anno.prima, generali, allestimenti: 0 }
+    const imposte = anno.impostePrima || 0
+    const generali = anno.prima - totRis.prima + imposte
+    chiusura.prima = { risultato: anno.prima, imposte, generali, allestimenti: 0 }
     const con = schede.filter(s => s.risultato.prima != null)
-    const daDividere = anno.prima - somma(con.map(s => s.risultato.prima as number))
+    const daDividere = anno.prima - somma(con.map(s => s.risultato.prima as number)) + imposte
     for (const s of con) {
+      s.imposte.prima = imposte * s.ricavi.prima / ricPrima
       s.generali.prima = daDividere * s.ricavi.prima / ricPrima
-      s.finale.prima = (s.risultato.prima as number) + s.generali.prima
+      s.finale.prima = (s.risultato.prima as number) - s.imposte.prima + s.generali.prima
     }
   }
   return {
@@ -656,7 +666,10 @@ export function costruisciRelazione(c: Cruscotto, raw: DatiRelazioneRaw, proiezi
     primaNumeri, proiezione: bilancioOra || !proiezione || !(proiezione.ricavi > 0) ? null : proiezione,
   }
   const ra = risultatoAnno(rel)
-  rel.schedeNegozi = schedeNegozi(c, cn, bilancioPrima, { ora: ra ? { risultato: ra.risultato, fonte: ra.fonte } : null, prima: primaNumeri?.risultato ?? null })
+  rel.schedeNegozi = schedeNegozi(c, cn, bilancioPrima, {
+    ora: ra ? { risultato: ra.risultato, fonte: ra.fonte, imposte: ra.imposte } : null,
+    prima: primaNumeri?.risultato ?? null, impostePrima: bilancioPrima?.imposte || 0,
+  })
   return rel
 }
 
@@ -664,9 +677,9 @@ export function costruisciRelazione(c: Cruscotto, raw: DatiRelazioneRaw, proiezi
  * Il risultato dell'anno da raccontare: l'anno proiettato di Budget & Controllo quando c'è (il numero
  * che conta, Patrizio 09/12/2026), altrimenti la stima dai costi delle fatture.
  */
-export function risultatoAnno(r: Relazione): { ricavi: number; risultato: number; fonte: 'budget' | 'stima' } | null {
-  if (r.proiezione) return { ricavi: r.proiezione.ricavi, risultato: r.proiezione.risultato, fonte: 'budget' }
-  if (r.stima) return { ricavi: r.stima.ricavi, risultato: r.stima.risultato, fonte: 'stima' }
+export function risultatoAnno(r: Relazione): { ricavi: number; risultato: number; imposte: number; fonte: 'budget' | 'stima' } | null {
+  if (r.proiezione) return { ricavi: r.proiezione.ricavi, risultato: r.proiezione.risultato, imposte: r.proiezione.imposte, fonte: 'budget' }
+  if (r.stima) return { ricavi: r.stima.ricavi, risultato: r.stima.risultato, imposte: r.stima.imposte, fonte: 'stima' }
   return null
 }
 

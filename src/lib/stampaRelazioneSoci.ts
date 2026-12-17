@@ -319,7 +319,7 @@ export async function creaPdfRelazione(r: Relazione, frasi: string[], o: Opzioni
     y = titolo('Schede dei negozi, anno su anno', chiude
       ? `Gennaio-${mC}, ${anno0} contro ${anno}, stessi mesi, poi la quota di ogni negozio dei costi generali e della fine dell'anno: sommate, le schede danno il risultato dell'anno. Importi senza IVA.`
       : `Gennaio-${mC}, ${anno0} contro ${anno}, stessi mesi. Importi senza IVA, prima di allestimenti, ammortamenti, interessi e imposte.`, 30)
-    const W = (L - 2 * M - 6) / 2, HC = chiude ? 60 : 48
+    const W = (L - 2 * M - 6) / 2, HC = chiude ? 65 : 48
     const eO = (v: number | null) => (v == null ? '-' : euroPdf(v))
     const coloreRis = (v: number | null) => colore(v == null ? GRIGIO : v >= 0 ? VERDE : ROSSO)
     sn.schede.forEach((s, i) => {
@@ -351,6 +351,7 @@ export async function creaPdfRelazione(r: Relazione, frasi: string[], o: Opzioni
       if (chiude) {
         righe.push(['Dopo la sede', aperto ? s.risultato.prima : null, s.risultato.ora, false])
         righe.push(['Allestimenti', null, s.allestimenti, true])
+        righe.push(['Imposte', s.imposte.prima, s.imposte.ora, true])
         righe.push(['Costi generali e fine anno', s.generali.prima == null ? null : -s.generali.prima, s.generali.ora == null ? null : -s.generali.ora, true])
       }
       righe.forEach(([voce, a, b, meno], k) => {
@@ -378,6 +379,7 @@ export async function creaPdfRelazione(r: Relazione, frasi: string[], o: Opzioni
       const passaggi: string[][] = [
         [`Negozi dopo la sede (gennaio-${mC})`, ch.prima ? euroPdf(t.risultato.prima) : '-', euroPdf(t.risultato.ora)],
         ['Allestimenti dei negozi', ch.prima ? euroPdf(0) : '-', euroPdf(-ch.ora.allestimenti)],
+        ["Imposte dell'anno, divise sui ricavi", ch.prima ? euroPdf(-ch.prima.imposte) : '-', euroPdf(-ch.ora.imposte)],
         ['Costi generali e fine anno, divisi sui ricavi', ch.prima ? euroPdf(ch.prima.generali) : '-', euroPdf(ch.ora.generali)],
         ["Risultato dell'anno", ch.prima ? euroPdf(ch.prima.risultato) : '-', euroPdf(ch.ora.risultato)],
       ]

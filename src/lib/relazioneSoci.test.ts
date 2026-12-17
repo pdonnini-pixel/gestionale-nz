@@ -346,6 +346,21 @@ describe('schedeNegozi', () => {
     expect(a4.finale.prima!).toBeCloseTo(-500) // l'anno prima un negozio solo: prende tutto
     expect(b4.finale.prima).toBeNull()
   })
+  it('le imposte dell\'anno hanno una riga loro, divisa sui ricavi, e i costi generali chiudono al risultato', () => {
+    const c4 = costruisciCruscotto(raw)
+    const cn = costruisciRelazione(c4, rel).contoNegozi
+    const sn = schedeNegozi(c4, cn, { totale_personale: 4800 }, { ora: { risultato: -2000, fonte: 'budget', imposte: 360 }, prima: -500, impostePrima: 60 })!
+    const a = sn.schede.find(s => s.nome === 'Alfa')!, b = sn.schede.find(s => s.nome === 'Beta')!
+    expect(sn.chiusura.ora!.imposte).toBe(360)
+    expect(a.imposte.ora! + b.imposte.ora!).toBeCloseTo(360)
+    expect(a.imposte.ora! / b.imposte.ora!).toBeCloseTo(3000 / 600)
+    expect(a.finale.ora! + b.finale.ora!).toBeCloseTo(-2000)
+    expect(a.imposte.prima!).toBeCloseTo(60)
+    expect(a.finale.prima!).toBeCloseTo(-500)
+    const ch = sn.chiusura
+    expect(sn.totale.risultato.ora - ch.ora!.allestimenti - ch.ora!.imposte + ch.ora!.generali).toBeCloseTo(-2000)
+    expect(sn.totale.risultato.prima - ch.prima!.imposte + ch.prima!.generali).toBeCloseTo(-500)
+  })
   it('con un negozio senza MODA la somma delle schede torna lo stesso al risultato dell\'anno', () => {
     const raw5: DatiCruscottoRaw = {
       ...raw,

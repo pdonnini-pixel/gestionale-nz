@@ -82,6 +82,7 @@ function SchedaNegozioCard({ s, anno, conPrima, chiude }: { s: NonNullable<Relaz
   ]
   const dopo: typeof righe = chiude ? [
     { voce: 'Allestimenti', prima: null, ora: s.allestimenti, meno: true },
+    { voce: 'Imposte', prima: s.imposte.prima, ora: s.imposte.ora, meno: true },
     { voce: 'Costi generali e fine anno', prima: s.generali.prima == null ? null : -s.generali.prima, ora: s.generali.ora == null ? null : -s.generali.ora, meno: true },
   ] : []
   const fin = chiude ? s.finale : s.risultato
@@ -157,6 +158,7 @@ function SchedeNegoziSezione({ r, sn }: { r: Relazione; sn: NonNullable<Relazion
   const passaggi: { voce: string; prima: number | null; ora: number | null }[] = ch.ora ? [
     { voce: `Negozi dopo la sede (gennaio-${mC})`, prima: ch.prima ? t.risultato.prima : null, ora: t.risultato.ora },
     { voce: 'Allestimenti dei negozi', prima: ch.prima ? 0 : null, ora: -ch.ora.allestimenti },
+    { voce: "Imposte dell'anno, divise sui ricavi", prima: ch.prima ? -ch.prima.imposte : null, ora: -ch.ora.imposte },
     { voce: "Costi generali e fine anno, divisi sui ricavi", prima: ch.prima ? ch.prima.generali : null, ora: ch.ora.generali },
     { voce: "Risultato dell'anno", prima: ch.prima ? ch.prima.risultato : null, ora: ch.ora.risultato },
   ] : []

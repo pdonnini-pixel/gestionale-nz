@@ -2,8 +2,8 @@ import { useState, useEffect, useMemo, useCallback } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 
 // Vista ConfrontoOutlet — persistita in URL come ?view=
-type ConfrontoView = 'budget' | 'actual' | 'variance'
-const VALID_CONFRONTO_VIEWS: ConfrontoView[] = ['budget', 'actual', 'variance']
+type ConfrontoView = 'proiettato' | 'budget' | 'actual' | 'variance'
+const VALID_CONFRONTO_VIEWS: ConfrontoView[] = ['proiettato', 'budget', 'actual', 'variance']
 import { supabase } from '../lib/supabase'
 import { useAuth } from '../hooks/useAuth'
 import { usePeriod } from '../hooks/usePeriod'
@@ -11,6 +11,7 @@ import { useCompanyLabels } from '../hooks/useCompanyLabels'
 import ExportMenu from '../components/ExportMenu'
 import PageHeader from '../components/PageHeader'
 import CostiDaFattureOutlet from '../components/CostiDaFattureOutlet'
+import ConfrontoAnnoProiettato from '../components/ConfrontoAnnoProiettato'
 import {
   Store, TrendingUp, Users, DollarSign, RefreshCw, ChevronDown, ChevronUp,
   ArrowUpRight, ArrowDownRight, BarChart3, Target, Percent, Building2, AlertCircle,
@@ -652,12 +653,12 @@ export default function ConfrontoOutlet() {
   // (90% pro-quota ricavi, stessa logica della quota sede), nella vista annuale.
   const [imposteTotal, setImposteTotal] = useState(0)
   const [loading, setLoading] = useState(true)
-  // viewMode persistito in URL come ?view=… (default 'budget')
+  // viewMode persistito in URL come ?view=… (default 'proiettato': comanda il risultato di Budget & Controllo, Patrizio 17/12/2026)
   const [searchParams, setSearchParams] = useSearchParams()
   const viewParam = searchParams.get('view')
   const viewMode: ConfrontoView = VALID_CONFRONTO_VIEWS.includes(viewParam as ConfrontoView)
     ? (viewParam as ConfrontoView)
-    : 'budget'
+    : 'proiettato'
   const setViewMode = (next: ConfrontoView) => {
     const params = new URLSearchParams(searchParams)
     params.set('view', next)
@@ -1310,6 +1311,7 @@ export default function ConfrontoOutlet() {
         </span>
         <div className="flex rounded-lg border border-slate-200 overflow-hidden">
           {([
+            { value: 'proiettato', label: 'Anno proiettato' },
             { value: 'budget', label: 'Preventivo' },
             { value: 'actual', label: 'Consuntivo' },
             { value: 'variance', label: 'Scostamento' },
@@ -1327,7 +1329,7 @@ export default function ConfrontoOutlet() {
             </button>
           ))}
         </div>
-        <div className="ml-auto">
+        {viewMode !== 'proiettato' && <div className="ml-auto">
           <ExportMenu
             data={outletMetrics
               .filter((o): o is OutletMetric & { calculatedMetrics: CalculatedMetrics } => o.calculatedMetrics !== null)
@@ -1358,9 +1360,10 @@ export default function ConfrontoOutlet() {
             filename={`confronto_${labels.pointOfSaleLower.replace(/\s+/g, '_')}`}
             title={`Confronto ${labels.pointOfSalePlural}`}
           />
-        </div>
+        </div>}
       </div>
 
+      {viewMode === 'proiettato' && COMPANY_ID ? <ConfrontoAnnoProiettato companyId={COMPANY_ID} year={year} /> : (<>
       {/* KPI aggregati */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
         <div className="rounded-2xl p-5 shadow-lg" style={{ background: 'linear-gradient(135deg, #ffffff 0%, #f8fafc 100%)', border: '1px solid rgba(99,102,241,0.08)' }}>
@@ -1547,6 +1550,7 @@ export default function ConfrontoOutlet() {
           )}
         </div>
       </div>
+      </>)}
       </div>
     </div>
   )
