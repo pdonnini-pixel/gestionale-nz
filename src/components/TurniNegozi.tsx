@@ -337,7 +337,7 @@ export default function TurniNegozi({ companyId, soloNegozi }: Props) {
       {scelto && sotto === 'calendario' && (
         <Blocco colore="viola" n={3} salvataggio="subito" titolo="Eventi e giorni speciali" sotto={`di ${nomeNegozio(scelto)}`}>
           <CaricaCircolareVillage key={scelto.id} companyId={companyId} outletId={scelto.id} nomeNegozio={nomeNegozio(scelto)}
-            negozi={negozi.map((n) => ({ id: n.id, nome: nomeNegozio(n) }))} puoScrivere={puoScrivere} onCaricata={() => setVersione((v) => v + 1)} />
+            negozi={negozi.map((n) => ({ id: n.id, nome: nomeNegozio(n), centro: n.mall_name ?? null }))} puoScrivere={puoScrivere} onCaricata={() => setVersione((v) => v + 1)} />
           <EventiDelNegozio key={`${scelto.id}-${versione}`} companyId={companyId} outletId={scelto.id} nomeNegozio={nomeNegozio(scelto)}
             negozi={negozi.map((n) => ({ id: n.id, nome: nomeNegozio(n) }))} puoScrivere={puoScrivere} puoFabbisogno={puoFabbisogno} onSalvato={() => setVersione((v) => v + 1)} />
         </Blocco>

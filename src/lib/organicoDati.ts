@@ -15,6 +15,8 @@ export interface NegozioRif {
   name: string | null;
   is_active: boolean | null;
   opening_date: string | null;
+  /** il centro commerciale del negozio (outlets.mall_name), es. «Roma Outlet Village» */
+  mall_name?: string | null;
   /** la referente del negozio (outlets.referente_employee_id) */
   referente_employee_id?: string | null;
   /** la vice responsabile (outlets.vice_referente_employee_id, migration 393) */
@@ -46,10 +48,10 @@ const num = (v: unknown): number | null => (v == null || v === '' ? null : Numbe
  */
 async function leggiNegozi(companyId: string): Promise<{ data: NegozioRif[] | null; error: { message: string } | null; conVice: boolean }> {
   const conVice = await supabase.from('outlets')
-    .select('id, code, name, is_active, opening_date, referente_employee_id, vice_referente_employee_id' as 'id')
+    .select('id, code, name, is_active, opening_date, mall_name, referente_employee_id, vice_referente_employee_id' as 'id')
     .eq('company_id', companyId).order('name');
   if (!conVice.error) return { data: conVice.data as unknown as NegozioRif[], error: null, conVice: true };
-  const senza = await supabase.from('outlets').select('id, code, name, is_active, opening_date, referente_employee_id').eq('company_id', companyId).order('name');
+  const senza = await supabase.from('outlets').select('id, code, name, is_active, opening_date, mall_name, referente_employee_id').eq('company_id', companyId).order('name');
   return { data: senza.data as NegozioRif[] | null, error: senza.error, conVice: false };
 }
 
