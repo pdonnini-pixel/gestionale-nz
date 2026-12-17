@@ -14,8 +14,8 @@
 import { confrontoMese, contoNegozio, fino, mesePieno, paritaInsieme, parita, somma, stimaChiusura, type Cruscotto, type Negozio } from './cruscotto'
 import type { AnnoProiettato } from './annoProiettato'
 
-/** Chi vede la relazione: Super Advisor e CEO (il profilo dell'amministratore). Lo stesso elenco è nella funzione SQL (533). */
-export const RUOLI_RELAZIONE_SOCI = ['super_advisor', 'ceo']
+/** Chi vede la relazione: Super Advisor, CEO (il profilo dell'amministratore) e contabile (dal 17/12/2026). Lo stesso elenco è nella funzione SQL (533, 580). */
+export const RUOLI_RELAZIONE_SOCI = ['super_advisor', 'ceo', 'contabile']
 
 export interface NegozioGeoRaw { id: string; citta: string | null; provincia: string | null; regione: string | null; mq: number | string | null }
 export interface DatiRelazioneRaw {

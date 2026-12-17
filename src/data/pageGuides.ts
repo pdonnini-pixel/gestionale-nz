@@ -108,7 +108,7 @@ export const PAGE_GUIDES: PageGuide[] = [
     "path": "/relazione-soci",
     "icon": "BarChart3",
     "title": "Relazione ai soci",
-    "description": "I numeri della crescita da portare in assemblea dei soci: l'anno scelto contro l'anno prima, da inizio anno, con la presenza nelle regioni, le persone (chi lavora con noi, chi entra nei negozi, chi compra), i capi venduti, le classifiche dei negozi e il risultato dell'anno. La vedono solo il Super Advisor e l'amministratore (profilo CEO). L'anno è quello del selettore generale. La pagina legge soltanto: non cambia nessun dato.",
+    "description": "I numeri della crescita da portare in assemblea dei soci: l'anno scelto contro l'anno prima, da inizio anno, con la presenza nelle regioni, le persone (chi lavora con noi, chi entra nei negozi, chi compra), i capi venduti, le classifiche dei negozi e il risultato dell'anno. La vedono il Super Advisor, l'amministratore (profilo CEO) e la contabilità (profilo Contabile). L'anno è quello del selettore generale. La pagina legge soltanto: non cambia nessun dato.",
     "sections": [
       {
         "heading": "I sei numeri in alto",
@@ -150,7 +150,7 @@ export const PAGE_GUIDES: PageGuide[] = [
     "faq": [
       {
         "q": "Perché non vedo la pagina nel menu?",
-        "a": "È riservata al Super Advisor e all'amministratore, che deve avere il profilo CEO. Il profilo lo assegna il Super Advisor in Impostazioni."
+        "a": "È riservata al Super Advisor, all'amministratore (profilo CEO) e alla contabilità (profilo Contabile). Il profilo lo assegna il Super Advisor in Impostazioni."
       },
       {
         "q": "Da dove viene il risultato dell'anno?",

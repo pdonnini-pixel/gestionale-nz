@@ -65,7 +65,8 @@ function buildSections(labels: CompanyLabels): NavSection[] {
       label: 'Cruscotto',
       items: [
         { to: '/', icon: LayoutDashboard, label: 'Dashboard', roles: ['super_advisor', 'ceo', 'cfo', 'coo', 'contabile'] },
-        { to: '/relazione-soci', icon: Presentation, label: 'Relazione ai soci', roles: ['super_advisor', 'ceo'] },
+        // Anche la contabilità (Patrizio, 17/12/2026)
+        { to: '/relazione-soci', icon: Presentation, label: 'Relazione ai soci', roles: ['super_advisor', 'ceo', 'contabile'] },
       ],
     },
     {
