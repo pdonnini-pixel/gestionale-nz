@@ -157,6 +157,9 @@ export function annoProiettatoAzienda(args: {
   soloApprovati?: boolean
 }): AnnoProiettato | null {
   const { centriCosto, conti, preventivo, confronto, imposte, soloApprovati } = args
+  // Senza un preventivo non c'è un anno da proiettare: con i soli ricavi del consuntivo il «risultato»
+  // sarebbe uguale ai ricavi (Zago 2026, 16/12/2026: +332.629 senza un euro di costi).
+  if (!preventivo.some(e => !!e.cost_center && e.cost_center !== RETTIFICA_BILANCIO)) return null
   const attivi = centriCosto.filter(c => c.is_active !== false)
   const hq = attivi.find(c => c.role === 'hq') || attivi.find(c => c.code === 'sede_magazzino')
   const negozi = attivi.filter(c => c.role !== 'hq' && c.role !== 'non_operational' && c.code !== 'sede' && c !== hq)

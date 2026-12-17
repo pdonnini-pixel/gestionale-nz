@@ -45,6 +45,13 @@ describe('annoProiettatoAzienda', () => {
     expect(p.costi).toBeCloseTo(420_000 + 5_000 + 2_500, 2)
   })
 
+  it('senza preventivo non c\'è un anno proiettato, anche con i ricavi del consuntivo', () => {
+    const confronto = [1, 2, 3].map(m => ({ cost_center: 'neg1', account_code: '510100', month: m, entry_type: 'cons_monthly', amount: 60_000 }))
+    expect(annoProiettatoAzienda({ centriCosto: centri, conti, preventivo: [], confronto, imposte: 0 })).toBeNull()
+    // la sola rettifica di bilancio non è un preventivo
+    expect(annoProiettatoAzienda({ centriCosto: centri, conti, preventivo: mesi('rettifica_bilancio', '610100', -50_000), confronto, imposte: 0 })).toBeNull()
+  })
+
   it('chi non approva i budget vede solo i centri non in bozza', () => {
     const p = annoProiettatoAzienda({ centriCosto: centri, conti, preventivo, confronto: [], imposte: 0, soloApprovati: true })!
     expect(p.centri).toEqual(['sede', 'neg1'])
