@@ -8,7 +8,7 @@ import { supabase } from './supabase';
 import { aggiungiGiorni } from './organico';
 import { coppieFeriali, coppieDeiLunedi } from './ottimizzaTurni';
 import type { Turno } from './turni';
-import { caricaTraffico, storicoProprioBasta } from './organicoDati';
+import { caricaTraffico, storicoProprioBasta, eSede } from './organicoDati';
 import { ingressiPerGiorno } from './eventiTurni';
 
 export interface GiornoLibero { giorno: number; origine: 'sistema' | 'manuale' }
@@ -142,6 +142,8 @@ export async function salvaRiposi(companyId: string, employeeId: string, preferi
  * Valmontone), come fanno i turni. `fonte` dice da dove vengono.
  */
 export async function caricaIngressiGiornalieri(companyId: string, outletId: string): Promise<{ ingressi: Map<string, number>; fonte: 'propria' | 'riferimento' | 'nessuna'; riferimentoId: string | null }> {
+  // la Sede non usa MODA (Patrizio, 18/12/2026), come nei turni
+  if (await eSede(outletId)) return { ingressi: new Map(), fonte: 'nessuna', riferimentoId: null };
   const sue = await caricaTraffico(companyId, outletId);
   // Stessa regola dei turni: il riferimento resta finche' il negozio non ha MESI_STORICO_PROPRIO mesi di traffico suo.
   if (sue.length && storicoProprioBasta(sue)) return { ingressi: ingressiPerGiorno(sue), fonte: 'propria', riferimentoId: null };
