@@ -109,7 +109,20 @@ Deno.serve(async (req: Request) => {
       const { data: prof } = ids.length
         ? await admin.from("user_profiles").select("email").in("id", ids).eq("role", "operatore_cassa").eq("company_id", g.company_id).neq("is_active", false)
         : { data: [] };
-      recipients = [...((prof as { email: string | null }[] | null) ?? []).map((p) => p.email ?? ""), (negozio?.email as string | null) ?? ""];
+      // anche il profilo personale del gestionale della referente e della vice (migration 581): ci
+      // entrano senza PIN. Stesso collegamento della 581 (responsabile_dipendente), mai cassa o app.
+      const { data: guida } = await admin.from("outlets").select("referente_employee_id, vice_referente_employee_id").eq("id", g.outlet_id).maybeSingle();
+      const schede = [guida?.referente_employee_id, guida?.vice_referente_employee_id].filter((x): x is string => typeof x === "string");
+      const { data: legami } = schede.length
+        ? await admin.from("responsabile_dipendente").select("user_id").in("employee_id", schede).eq("company_id", g.company_id)
+        : { data: [] };
+      const idGuide = ((legami as { user_id: string }[] | null) ?? []).map((l) => l.user_id);
+      const { data: profGuide } = idGuide.length
+        ? await admin.from("user_profiles").select("email, role").in("id", idGuide).eq("company_id", g.company_id).neq("is_active", false)
+        : { data: [] };
+      const mailGuide = ((profGuide as { email: string | null; role: string | null }[] | null) ?? [])
+        .filter((p) => !["operatore_cassa", "dipendente"].includes(String(p.role ?? ""))).map((p) => p.email ?? "");
+      recipients = [...((prof as { email: string | null }[] | null) ?? []).map((p) => p.email ?? ""), (negozio?.email as string | null) ?? "", ...mailGuide];
     } else {
       const { data: hr } = await admin.from("organico_hr").select("user_id").eq("company_id", g.company_id);
       const ids = ((hr as { user_id: string }[] | null) ?? []).map((a) => a.user_id);
@@ -140,8 +153,7 @@ Deno.serve(async (req: Request) => {
       inviato: {
         subject: `Turni di ${mese} da guardare: ${nomeNegozio}`,
         righe: [`${g.inviato_da_nome ?? "L'azienda"} ha mandato il piano dei turni di ${mese} per ${nomeNegozio}.`,
-          "La referente o la vice lo apre dal computer del negozio, nella pagina «Turni del negozio» (link qui sotto), e mette il suo PIN, lo stesso dell'app: può cambiare i turni e rinviarli all'azienda.",
-          "Chi non ha ancora il PIN lo chiede all'HR, che lo crea in Dipendenti, Presenze, App del dipendente.",
+          "La referente o la vice lo apre dal link qui sotto (pagina «Turni del negozio»): con il suo profilo del gestionale entra senza PIN; dal computer del negozio mette il suo PIN, lo stesso dell'app. Può cambiare i turni e rinviarli all'azienda.",
           g.nota_azienda ? `Nota: ${g.nota_azienda}` : ""],
       },
       rinviato: {
@@ -153,7 +165,7 @@ Deno.serve(async (req: Request) => {
       deciso: {
         subject: `Turni di ${mese} pronti da pubblicare: ${nomeNegozio}`,
         righe: [`${g.deciso_da_nome ?? "L'azienda"} ha deciso le modifiche al piano dei turni di ${mese}.`,
-          "La referente o la vice lo pubblica dal computer del negozio, nella pagina «Turni del negozio»: tutto il mese o una settimana alla volta.",
+          "La referente o la vice lo pubblica dalla pagina «Turni del negozio» (con il suo profilo o dal computer del negozio): tutto il mese o una settimana alla volta.",
           g.nota_decisione ? `Nota: ${g.nota_decisione}` : ""],
       },
       pubblicato: {
