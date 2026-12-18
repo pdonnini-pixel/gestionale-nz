@@ -830,8 +830,7 @@ export default function PianiMensili({ companyId, outletId, nomeNegozio, dati, p
         persone: esito.persone,
         ...(b.bloccate?.lunedi.length ? { settimaneBloccate: b.bloccate.lunedi } : {}),
         // «In negozio»: le persone necessarie a organico pieno (mai piu' di quelle in servizio)
-        bisogno: Object.fromEntries(esito.necessari.filter((g) => !g.chiuso && g.data.startsWith(mese))
-          .map((g) => [g.data, { apre: g.apre, chiude: g.chiude, esigenza: g.fabbisogno, esatto: g.esatto?.map((x) => Math.round(x * 100) / 100), minimo: g.minimo }])),
+        bisogno: bisognoDelMese(esito),
         ...(ipotesi ? {
           ipotesi: {
             persone: persone.map(({ scheda, perGiorno }) => ({
@@ -1297,6 +1296,9 @@ export default function PianiMensili({ companyId, outletId, nomeNegozio, dati, p
       : `Settimana ${quando} sbloccata: al prossimo «Ricalcola il mese» il sistema può rifare i suoi turni proposti.`;
   });
 
+  // «In negozio»: le persone necessarie a organico pieno (mai piu' di quelle in servizio), giorno per giorno
+  const bisognoDelMese = (esito: EsitoPianoMese): Riepilogo['bisogno'] => Object.fromEntries(esito.necessari.filter((g) => !g.chiuso && g.data.startsWith(mese))
+    .map((g) => [g.data, { apre: g.apre, chiude: g.chiude, esigenza: g.fabbisogno, esatto: g.esatto?.map((x) => Math.round(x * 100) / 100), minimo: g.minimo }]));
   const ricalcola = async (cosa: string[] | 'mese', base?: BaseMese, extra?: Partial<Riepilogo>): Promise<boolean> => {
     if (!pianoAperto || pianoAperto.simulazione) return false;
     if (chiuso) { toast({ type: 'warning', message: 'Il mese è chiuso: i turni non si ricalcolano.' }); return false; }
@@ -1338,6 +1340,9 @@ export default function PianiMensili({ companyId, outletId, nomeNegozio, dati, p
       oreVuote: esito.giorni.filter((g) => !g.chiuso && g.data.startsWith(mese)).reduce((a, g) => a + copertura(g, [...esito.turni, ...fermi.map((t): Turno => ({ employeeId: t.employee_id, data: t.data, inizio: t.inizio, fine: t.fine, pausaMinuti: t.pausa_minuti ?? 0 }))]).filter((c) => c < 1).length / 2, 0),
       straordinario: Object.values(esito.persone).reduce((a, x) => a + x.straordinario, 0),
       settimane: esito.settimane,
+      // anche il fabbisogno giorno per giorno: fino al 18/12/2026 restava quello della creazione del piano,
+      // e dopo un cambio d'orario o di calendario la riga «In negozio» segnava «scoperto» un giorno chiuso
+      bisogno: bisognoDelMese(esito),
       persone: Object.fromEntries(Object.entries(esito.persone).map(([id, x]) => {
         const h = oreFerme(id);
         return [id, h ? { ...x, contratto: x.contratto + h, pianificate: x.pianificate + h, trasferte: Math.max(0, (x.trasferte ?? 0) - h) } : x];
@@ -2240,6 +2245,7 @@ export default function PianiMensili({ companyId, outletId, nomeNegozio, dati, p
             <span className="inline-flex items-center gap-1"><span className="w-3 h-3 rounded bg-blue-600" /> turno pubblicato</span>
             <span className="inline-flex items-center gap-1"><span className="w-3 h-3 rounded bg-blue-100 border border-blue-300" /> turno in bozza</span>
             <span className="inline-flex items-center gap-1"><span className="w-3 h-3 rounded bg-emerald-100" /> riposo aziendale (scelto dal gestionale o a mano)</span>
+            <span className="inline-flex items-center gap-1"><span className="w-3 h-3 rounded bg-slate-100 ring-1 ring-inset ring-slate-300" /> festivo / chiuso (il negozio o la Sede non sono aperti)</span>
             <span className="inline-flex items-center gap-1"><span className="w-3 h-3 rounded bg-emerald-100 ring-2 ring-inset ring-emerald-500" /> riposo preferito (giorno preferito salvato in «Persone»)</span>
             <span className="inline-flex items-center gap-1"><span className="w-3 h-3 rounded bg-amber-100" /> ferie o permesso</span>
             {mostraInLinea && <span className="inline-flex items-center gap-1"><span className="w-3 h-3 rounded border border-dashed border-violet-400 bg-violet-50" /> proposta del sistema</span>}
@@ -2305,7 +2311,8 @@ export default function PianiMensili({ companyId, outletId, nomeNegozio, dati, p
             const hhmmCorto = (m: number) => `${Math.floor(m / 60)}${m % 60 ? `:${String(m % 60).padStart(2, '0')}` : ''}`;
             const statoCopertura = (d: string): ReactNode => {
               const b = pianoAperto.riepilogo.bisogno?.[d];
-              if (!b || !dateMese.includes(d)) return null;
+              // un giorno chiuso non è mai «scoperto», anche se il piano ha ancora il fabbisogno di prima
+              if (!b || !dateMese.includes(d) || giorniApertura.get(d)?.chiuso) return null;
               const tutti: Turno[] = [
                 ...turniPiano.filter((x) => x.data === d),
                 ...(pianoAperto.riepilogo.turniNuove ?? []).filter((x) => x.data === d),
@@ -2367,7 +2374,7 @@ export default function PianiMensili({ companyId, outletId, nomeNegozio, dati, p
             // (Patrizio, 01/12/2026): «riposo preferito» se è un suo giorno preferito salvato, altrimenti
             // «riposo aziendale». Verde con la scritta nera, anche quando l'ha messo una persona a mano.
             const riposoDi = (riga: (typeof righe)[number], d: string): string | null => {
-              if (!dateMese.includes(d) || riga.nuova || riga.turni.some((x) => x.data === d)) return null;
+              if (!dateMese.includes(d) || riga.nuova || riga.turni.some((x) => x.data === d) || giorniApertura.get(d)?.chiuso) return null;
               if (ferieMese.some((x) => x.employee_id === riga.id && x.data === d) || trasferte.some((x) => x.employeeId === riga.id && x.data === d)) return null;
               if (!riga.liberi.has(d)) {
                 if (!riga.inServizio(d) || !puoLavorareIl(disponibilita, riga.id, d, specialeIl)) return null;
@@ -2442,6 +2449,9 @@ export default function PianiMensili({ companyId, outletId, nomeNegozio, dati, p
               }
               if (f?.proposta) return <span title={titoloProposta} className="block rounded-md px-1 py-1.5 border border-dashed border-violet-400 bg-violet-50 text-violet-900 font-medium">{fTesto}</span>;
               if (f) return <span className="block rounded-md px-1 py-1.5 bg-amber-100 text-amber-900 font-medium">{fTesto}</span>;
+              // Giorno chiuso (calendario, festivo in Sede): non è un riposo, è chiuso (Patrizio, 18/12/2026:
+              // «è una festa nazionale, non è un riposo aziendale»)
+              if (giorniApertura.get(d)?.chiuso) return <span className="block rounded-md px-1 py-1.5 bg-slate-100 text-slate-500 font-medium">{festivitaItaliane(Number(d.slice(0, 4)))[d] ? 'festivo' : 'chiuso'}</span>;
               if (riga.liberi.has(d)) return cellaRiposo(riposoDi(riga, d) ?? 'riposo aziendale');
               if (!riga.inServizio(d)) return <span className="block rounded-md py-1.5 bg-slate-100 text-slate-400" title="Non in servizio in questo negozio">non in servizio</span>;
               if (!riga.nuova && !puoLavorareIl(disponibilita, riga.id, d, specialeIl)) return <span className="block py-1.5 text-[10px] text-slate-400">non disponibile</span>;

@@ -1739,3 +1739,14 @@ straordinario enorme e l'ottimizzatore toglieva ore e lasciava persone a casa. O
 come la tabella dei giorni senza chiusura. Al 18/12/2026 la chiusura è salvata nella Sede di NZ
 e di Zago e a Zago Forte dei Marmi (tutti i giorni): lì il prossimo piano del mese conterà le ore
 giuste, prima i turni che attraversavano la chiusura risultavano straordinari enormi. Test in `sedeUfficio.test.ts`.
+
+### Giorni chiusi e fabbisogno dopo il ricalcolo (Patrizio, 18/12/2026 sera)
+
+Riaprendo gennaio della Sede l'1 gennaio compariva «riposo aziendale» per tutti e «scoperto 9-18»
+in rosso. Causa: «Ricalcola il mese» (`ricalcola` in `PianiMensili.tsx`) riscriveva turni e ore ma
+teneva `riepilogo.bisogno` della creazione del piano, fatto con il calcolo di prima (festivi aperti).
+Difetto di tutti i negozi: dopo un cambio d'orario o di calendario la riga «In negozio» e le scritte
+«riposo» seguivano ancora il vecchio fabbisogno. Ora il ricalcolo riscrive `bisogno`
+(`bisognoDelMese`). Inoltre un giorno chiuso non è mai «scoperto» né «riposo»: piano del mese, piano
+settimanale, stampa e settimana del giro scrivono «festivo» se è una festa di legge, altrimenti «chiuso»
+(«è una festa nazionale, non è un riposo aziendale»).

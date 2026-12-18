@@ -11,6 +11,7 @@
 // come gli ingressi attesi. Quello di «Regole e orari» vale solo per un
 // negozio senza traffico (né suo né la forma media degli altri).
 
+import { festivitaItaliane } from '../lib/ferieRichiesta';
 import { testoRiposi } from '../lib/quandoLavora';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AlertTriangle, CheckCircle2, ChevronLeft, ChevronRight, Copy, Info, Mail, MessageCircle, Printer, RefreshCw, Send, Trash2 } from 'lucide-react';
@@ -1099,10 +1100,10 @@ export default function PianoTurni({ companyId, outletId, nomeNegozio, dati, puo
                           onDragEnd={() => setTrascinato(null)}
                           className={`w-full min-h-[40px] rounded-md px-1.5 py-1 text-xs text-center font-mono ${vivo && puoScrivere ? 'cursor-grab active:cursor-grabbing ' : ''}${vivo
                             ? vivo.stato === 'pubblicato' ? 'bg-blue-100 text-blue-900' : vivo.origine === 'manuale' ? 'bg-violet-100 text-violet-900' : 'bg-blue-50 text-blue-800 border border-dashed border-blue-300'
-                            : nd ? 'bg-slate-100 text-slate-500 font-sans' : g.chiuso ? 'text-slate-300'
+                            : nd ? 'bg-slate-100 text-slate-500 font-sans' : g.chiuso ? 'bg-slate-100 text-slate-500 font-sans'
                               // giorno senza turno = riposo, verde con la scritta nera (Patrizio, 01/12/2026)
                               : `bg-emerald-100 text-black font-sans font-medium hover:bg-emerald-200${riposi.preferiti.get(p.scheda.id)?.includes(giornoIso(g.data)) ? ' ring-2 ring-inset ring-emerald-500' : ''}`}`}>
-                          {vivo ? `${vivo.inizio}-${vivo.fine}` : nd ? nd : g.chiuso ? '' : riposi.preferiti.get(p.scheda.id)?.includes(giornoIso(g.data)) ? 'riposo preferito' : 'riposo aziendale'}
+                          {vivo ? `${vivo.inizio}-${vivo.fine}` : nd ? nd : g.chiuso ? (festivitaItaliane(Number(g.data.slice(0, 4)))[g.data] ? 'festivo' : 'chiuso') : riposi.preferiti.get(p.scheda.id)?.includes(giornoIso(g.data)) ? 'riposo preferito' : 'riposo aziendale'}
                           {/* Nelle caselle solo l'orario: la pausa non si scrive (Patrizio, 12/11/2026), si vede aprendo il turno */}
                           {vivo && fe && <span className="block font-sans text-emerald-700">permesso {fe.ore} h</span>}
                         </button>

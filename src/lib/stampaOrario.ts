@@ -11,6 +11,7 @@
 // pagina la carichi con `import('../lib/stampaOrario')` al click, come fanno
 // gli altri export, così il peso non entra nel caricamento iniziale.
 
+import { festivitaItaliane } from './ferieRichiesta';
 import { jsPDF } from 'jspdf';
 
 // ─── Dati in ingresso ────────────────────────────────────────────────────────
@@ -742,7 +743,8 @@ function disegnaRigaPersona(
     }
     if (turni.length === 0) {
       // Giorno chiuso, assenza con il suo motivo (es. FERIE) oppure riposo.
-      const motivo = g.chiuso ? 'chiuso' : persona.assenze?.[g.data]?.trim() || 'riposo';
+      // un festivo di legge chiuso (la Sede, 18/12/2026) si scrive «festivo», non «chiuso» né «riposo»
+      const motivo = g.chiuso ? (festivitaItaliane(Number(g.data.slice(0, 4)))[g.data] ? 'festivo' : 'chiuso') : persona.assenze?.[g.data]?.trim() || 'riposo';
       scrivi(doc, maiuscolo(motivo), x, y + 6.2 * s, { size: 9 * s, colore: GRIGIO_RIPOSO, spazio: 0.1, maxL });
       return;
     }
