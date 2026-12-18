@@ -7,6 +7,7 @@
 // del negozio.
 
 import type { ReactNode } from 'react'
+import { festivitaItaliane } from '../lib/ferieRichiesta'
 import { giornoIso, giorniDellaSettimana, NOMI_GIORNO_BREVI, oreEMinuti } from '../lib/turni'
 import {
   chiaveGiorno, giornoInParole, livelloDi, oreMancantiSettimana, oreSettimanaPersona, versoTurno,
@@ -93,7 +94,7 @@ export default function SettimanaGiro(props: SettimanaGiroProps) {
                 const g = ctx.giorni.find((x) => x.data === d)
                 return (
                   <th key={d} className={`px-2 py-2 font-medium text-center ${!g ? 'text-slate-300' : g.chiuso ? 'text-slate-400' : ''}`}>
-                    {NOMI_GIORNO_BREVI[giornoIso(d)]} {Number(d.slice(8))}{g?.chiuso ? ' chiuso' : ''}
+                    {NOMI_GIORNO_BREVI[giornoIso(d)]} {Number(d.slice(8))}{g?.chiuso ? (festivitaItaliane(Number(d.slice(0, 4)))[d] ? ' festivo' : ' chiuso') : ''}
                   </th>
                 )
               })}
