@@ -1708,3 +1708,14 @@ lavorate e conteggiate e 30 minuti di riposo».
   settimana con 5 giorni a testa costa meno: l'ottimizzatore si fermava in un minimo locale. Ora `riequilibraRiposi`,
   dopo l'ottimizzatore, passa un turno intero (stesso orario) da chi ha meno riposi del minimo a chi quel giorno
   non lavora, finché il conto scende. Test con i turni veri letti dal database.
+
+## La Sede non usa MODA (Patrizio, 18/12/2026)
+
+«La sede non è un negozio e non deve rispondere alle regole del negozio: non c'entra MODA, c'entrano
+solo il numero di persone e gli orari che lavorano». `caricaStoricoNegozio` (`organicoDati.ts`)
+restituisce un traffico vuoto per `outlets.outlet_type = 'sede'`, quindi piano del mese, piano
+settimanale e piano ferie usano solo le fasce di «Fabbisogno e traffico». Orario dell'ufficio scritto
+lo stesso giorno su NZ e Zago: 9-13 e 14-18 dal lunedì al venerdì (chiusura di metà giornata 13-14),
+sabato e domenica chiusi. Su NZ prima c'era 10-20 tutti i giorni con 2 persone dalle 10 alle 20
+(scritto la mattina del 18/12 per la prova del giro); le fasce dei feriali ora vanno dalle 9 alle 18,
+sempre 2 persone. Con la chiusura di metà giornata il lunedì fisso non si applica.

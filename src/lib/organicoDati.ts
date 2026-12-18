@@ -166,6 +166,12 @@ export function storicoProprioBasta(righe: { data: string }[], mesi = MESI_STORI
   return ultimo >= soglia.toISOString().slice(0, 10);
 }
 
+/** La Sede (outlets.outlet_type = 'sede'): dove la colonna manca o non si legge, è un negozio come prima. */
+export async function eSede(outletId: string): Promise<boolean> {
+  const r = await supabase.from('outlets').select('outlet_type').eq('id', outletId).maybeSingle();
+  return !r.error && String((r.data as { outlet_type?: string | null } | null)?.outlet_type ?? '').trim().toLowerCase() === 'sede';
+}
+
 /** Il negozio di riferimento per il traffico, scelto in «Regole dei turni» (null se nessuno o colonna assente). */
 async function riferimentoDelNegozio(outletId: string): Promise<string | null> {
   // Dove la colonna non c'e' (tenant senza la migration 391) non c'e' riferimento.
@@ -186,7 +192,11 @@ async function riferimentoDelNegozio(outletId: string): Promise<string | null> {
  *    il codice sommava gli ingressi di tutti i negozi invece di farne la media
  *    (alle 11 di un feriale 88,8 ingressi invece di 10-25).
  */
-export async function caricaStoricoNegozio(companyId: string, outletId: string): Promise<{ storico: StoricoTraffico; propria: boolean; fonte: 'propria' | 'riferimento' | 'media'; riferimentoId: string | null; storicoCorto?: boolean }> {
+export async function caricaStoricoNegozio(companyId: string, outletId: string): Promise<{ storico: StoricoTraffico; propria: boolean; fonte: 'propria' | 'riferimento' | 'media'; riferimentoId: string | null; storicoCorto?: boolean; sede?: boolean }> {
+  // La Sede non è un negozio (Patrizio, 18/12/2026: «non c'entra MODA per la sede, c'entrano solo il
+  // numero di persone e gli orari che lavorano»): niente traffico, né suo né preso da altri negozi.
+  // Il fabbisogno è quello di «Fabbisogno e traffico» e l'orario quello di «Orari e calendario».
+  if (await eSede(outletId)) return { storico: storicoTraffico([]), propria: false, fonte: 'propria', riferimentoId: null, sede: true };
   const righe = await caricaTraffico(companyId, outletId);
   if (righe.length > 0 && storicoProprioBasta(righe)) return { storico: storicoTraffico(righe), propria: true, fonte: 'propria', riferimentoId: null };
   const rif = await riferimentoDelNegozio(outletId);
