@@ -123,7 +123,8 @@ export default function GiroReferente(props: {
 
   const fermo = lavoro || props.occupato || !props.puoAgire
   const statoPin = (x: PinGuida['referente'], ruolo: string) => !x ? null : (
-    <li key={ruolo}>{ruolo} {x.nome}: {x.pin ? <span className="text-emerald-700">PIN attivo</span>
+    <li key={ruolo}>{ruolo} {x.nome}: {x.profilo ? <span className="text-emerald-700">entra con il suo profilo ({x.profilo}), senza PIN</span>
+      : x.pin ? <span className="text-emerald-700">PIN attivo</span>
       : <span className="text-amber-800">non ha ancora il PIN (lo crea l'HR in Dipendenti, Presenze, App del dipendente)</span>}</li>
   )
 
@@ -150,13 +151,13 @@ export default function GiroReferente(props: {
       {!aperto && props.pianoScelto && (
         <>
           {giro?.stato === 'chiuso' && <p className="text-emerald-800">Ultimo giro chiuso: pubblicato da {giro.pubblicato_da_nome ?? 'la referente'} il {quando(giro.pubblicato_il)}.</p>}
-          <p className="text-slate-600">Manda il piano al negozio: la referente o la vice lo guarda dal computer del negozio con il suo PIN, cambia quello che serve e lo rinvia. Finché il giro è aperto i turni qui non si cambiano.</p>
+          <p className="text-slate-600">Manda il piano al negozio: la referente o la vice lo guarda dal suo profilo del gestionale (senza PIN) oppure dal computer del negozio con il suo PIN, cambia quello che serve e lo rinvia. Finché il giro è aperto i turni qui non si cambiano.</p>
           {pin && (
             <ul className="text-xs text-slate-700 list-disc pl-5">
               {statoPin(pin.referente, 'Referente')}
               {statoPin(pin.vice, 'Vice')}
               {!pin.referente && !pin.vice && <li className="text-amber-800">Il negozio non ha né referente né vice: sceglile in «Persone».</li>}
-              {!pin.telefono && <li className="text-amber-800">Il negozio non ha l'accesso di cassa per il computer del negozio: nessuno potrà aprire il piano.</li>}
+              {!pin.telefono && !pin.referente?.profilo && !pin.vice?.profilo && <li className="text-amber-800">Né referente né vice hanno un profilo del gestionale collegato, e il negozio non ha l'accesso di cassa: la mail non parte e nessuno potrà aprire il piano.</li>}
             </ul>
           )}
           {props.puoAgire && pin?.telefoni && pin.telefoni.length > 0 && (

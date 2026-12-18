@@ -130,6 +130,10 @@ export default function TurniNegozio() {
   }
 
   const guide = [n?.referente, n?.vice].filter((x): x is { id: string; nome: string } => !!x)
+  // Entrata con il suo profilo del gestionale (Patrizio, 18/12/2026, migration 581): niente PIN,
+  // il login e' gia' suo; la pagina si sblocca da sola a suo nome.
+  const conProfilo = !!n?.io
+  const haChiave = !!pin || conProfilo
   const puoCambiare = sbloccato && giro?.stato === 'alla_referente'
 
   // Il PIN e' cambiato o si e' bloccato: si torna in sola lettura.
@@ -140,26 +144,40 @@ export default function TurniNegozio() {
     if (/PIN/.test(msg)) blocca()
   }
 
-  const sblocca = async () => {
-    if (!giro || !chi || !pin) return
+  const sblocca = async (profilo?: string): Promise<boolean> => {
+    const persona = profilo ?? chi
+    if (!giro || !persona || (!pin && !profilo)) return false
     setLavoro(true)
     try {
-      const r = await controllaPin(giro.id, chi, pin)
-      if (r.errore !== null) { esitoPin(r.errore); return }
+      const r = await controllaPin(giro.id, persona, profilo ? '' : pin)
+      if (r.errore !== null) { esitoPin(r.errore); return false }
+      if (profilo) setChi(profilo)
       setSbloccato(true)
       setPieno({ giro: giro.id, contesto: r.contesto, ferie: r.ferie ?? [] })
-      avvisa('success', 'Sbloccato: ora puoi cambiare i turni.')
+      if (!profilo) avvisa('success', 'Sbloccato: ora puoi cambiare i turni.')
+      return true
     } catch (e) {
       avvisa('error', e instanceof Error ? e.message : 'Non riesco a controllare il PIN.')
+      return false
     } finally { setLavoro(false) }
   }
 
   const blocca = () => { setSbloccato(false); setPin(''); setPieno(null) }
+  const [aperturaFallita, setAperturaFallita] = useState(false)
+  useEffect(() => { setAperturaFallita(false) }, [n?.io, giro?.id])
+
+  // con il profilo personale si sblocca da sola appena il piano e' da guardare o da pubblicare
+  useEffect(() => {
+    if (!n?.io || !giro || sbloccato || lavoro) return
+    if (giro.stato !== 'alla_referente' && giro.stato !== 'da_pubblicare') return
+    if (aperturaFallita) return
+    void sblocca(n.io).then((ok) => { if (!ok) setAperturaFallita(true) })
+  }, [n?.io, giro?.id, giro?.stato, sbloccato, lavoro, aperturaFallita]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // Il computer del negozio è condiviso: dopo 3 minuti senza usarlo, o se si passa ad altro, si blocca da solo.
   const ultimoTocco = useRef(Date.now())
   useEffect(() => {
-    if (!sbloccato) return
+    if (!sbloccato || conProfilo) return
     const tocca = () => { ultimoTocco.current = Date.now() }
     const nascosta = () => { if (document.visibilityState === 'hidden') blocca() }
     const timer = window.setInterval(() => { if (Date.now() - ultimoTocco.current > 3 * 60 * 1000) blocca() }, 15000)
@@ -173,7 +191,7 @@ export default function TurniNegozio() {
       window.removeEventListener('keydown', tocca)
       document.removeEventListener('visibilitychange', nascosta)
     }
-  }, [sbloccato]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [sbloccato, conProfilo]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // un errore che non è del PIN (per esempio il piano è già tornato all'azienda): si chiude e si rilegge
   const altroErrore = (e: unknown, ripiego: string) => {
@@ -183,7 +201,7 @@ export default function TurniNegozio() {
   }
 
   const salvaCella = async (persona: string, data: string, o: OrarioGiro | null) => {
-    if (!giro || !chi || !pin || !sbloccato) return
+    if (!giro || !chi || !haChiave || !sbloccato) return
     setLavoro(true)
     try {
       const r = await salvaNellaCopia(giro.id, chi, pin, persona, data, o)
@@ -252,7 +270,14 @@ export default function TurniNegozio() {
           {/* PIN della referente o della vice */}
           {(giro.stato === 'alla_referente' || giro.stato === 'da_pubblicare') && (
             <div className="rounded-xl border border-slate-200 bg-white p-3">
-              {sbloccato ? (
+              {conProfilo ? (
+                <p className="flex items-center gap-2 text-sm text-emerald-800"><Unlock size={16} />
+                  {sbloccato ? `Sei entrata con il tuo profilo come ${guide.find((g) => g.id === n.io)?.nome ?? 'referente'}${n.io === n.vice?.id ? ' (vice)' : ''}: puoi cambiare e pubblicare i turni, senza PIN.` : aperturaFallita ? 'Non sono riuscita ad aprire il piano con il tuo profilo.' : 'Apro il piano con il tuo profilo…'}
+                  {!sbloccato && aperturaFallita && (
+                    <button onClick={() => setAperturaFallita(false)} disabled={lavoro} className="ml-2 px-3 py-1.5 rounded-lg border border-slate-200 text-slate-700">Riprova</button>
+                  )}
+                </p>
+              ) : sbloccato ? (
                 <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
                   <span className="flex items-center gap-2 text-emerald-800"><Unlock size={16} /> Sbloccato da {guide.find((g) => g.id === chi)?.nome}</span>
                   <button onClick={blocca} className="px-3 py-1.5 rounded-lg border border-slate-200 text-slate-700">Blocca</button>
@@ -389,7 +414,7 @@ export default function TurniNegozio() {
           onBozza={cambiaBozza}
           onClose={() => setRinvio(false)}
           onInvia={async (motivi, nota) => {
-            if (!pin || !sbloccato) { setRinvio(false); return }
+            if (!haChiave || !sbloccato) { setRinvio(false); return }
             setLavoro(true)
             try {
               const r = await rinviaAllAzienda(giro.id, chi, pin, motivi, avvisi, nota)
@@ -415,7 +440,7 @@ export default function TurniNegozio() {
           lavoro={lavoro}
           onClose={() => setPubblica(false)}
           onPubblica={async (dal, al) => {
-            if (!pin || !sbloccato) { setPubblica(false); return }
+            if (!haChiave || !sbloccato) { setPubblica(false); return }
             setLavoro(true)
             try {
               const r = await pubblicaDalNegozio(giro.id, chi, pin, dal, al)

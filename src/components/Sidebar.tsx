@@ -535,7 +535,8 @@ export default function Sidebar({ mobileOpen, setMobileOpen, badges = {} }: Side
 
       <div className="p-3 border-t border-slate-700/50 shrink-0">
         <div className="mb-2 px-2">
-          <div className="text-sm font-medium">{profile?.first_name} {profile?.last_name}</div>
+          <div className="text-sm font-medium truncate">{profile?.first_name} {profile?.last_name}</div>
+          {profile?.email && <div className="text-xs text-slate-300 truncate" title={profile.email}>{profile.email}</div>}
           <div className="text-xs text-slate-400">{roleLabels[profile?.role as string]}</div>
         </div>
         <div className="flex items-center justify-between">

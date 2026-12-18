@@ -10,6 +10,7 @@ import TruncationTooltip from './TruncationTooltip'
 import { useAuth } from '../hooks/useAuth'
 import { usePeriod } from '../hooks/usePeriod'
 import { getCurrentTenant } from '../lib/tenants'
+import AvvisoGiroTurni from './AvvisoGiroTurni'
 import {
   Menu, Search, ChevronRight,
   LayoutDashboard, Store, Receipt, User, Wallet,
@@ -191,8 +192,10 @@ function ProfileMenu() {
         <div className="w-7 h-7 rounded-full bg-blue-100 flex items-center justify-center text-xs font-bold text-blue-700 pointer-events-none">
           {initials || <User size={14} />}
         </div>
-        <span className="text-sm text-slate-600 font-medium hidden lg:inline pointer-events-none">
-          {profile?.first_name}
+        {/* Nome e mail sempre in vista: si capisce con quale profilo si e' dentro (Patrizio, 18/12/2026) */}
+        <span className="hidden lg:flex flex-col items-start leading-tight pointer-events-none max-w-[16rem]">
+          <span className="text-sm text-slate-700 font-medium truncate max-w-full">{fullName || 'Utente'}</span>
+          {profile?.email && <span className="text-[11px] text-slate-500 truncate max-w-full">{profile.email}</span>}
         </span>
       </button>
 
@@ -426,6 +429,7 @@ export default function Layout() {
               Modalità <strong>sola lettura</strong>: puoi consultare i dati ma non modificarli.
             </div>
           )}
+          {!isCashOperator && <AvvisoGiroTurni />}
           <Outlet />
         </main>
 

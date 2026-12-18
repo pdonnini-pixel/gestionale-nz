@@ -59,6 +59,8 @@ export interface NegozioGiro {
   outlet: { id: string; nome: string };
   referente: { id: string; nome: string } | null;
   vice: { id: string; nome: string } | null;
+  /** chi e' entrata con il suo profilo del gestionale (referente o vice), senza PIN (migration 581) */
+  io?: string | null;
   giro: Giro | null;
   modifiche: ModificaGiro[];
   ferie: FerieGiro[];
@@ -96,8 +98,9 @@ export async function caricaGiroDelPiano(planId: string): Promise<{ giro: Giro; 
 }
 
 export interface PinGuida {
-  referente: { id: string; nome: string; pin: boolean } | null;
-  vice: { id: string; nome: string; pin: boolean } | null;
+  /** profilo: la mail del profilo personale con cui entra senza PIN (migration 581), null se non c'e' */
+  referente: { id: string; nome: string; pin: boolean; profilo?: string | null } | null;
+  vice: { id: string; nome: string; pin: boolean; profilo?: string | null } | null;
   telefono: boolean;
   /** gli account di cassa del negozio, per scegliere quello della prova (assente prima della 533) */
   telefoni?: { id: string; email: string | null }[];
@@ -135,6 +138,13 @@ export async function datiNegozio(): Promise<NegozioGiro[] | null> {
   const { data, error } = await db.rpc('turni_giro_negozio_dati');
   if (error) { if (manca531(error)) return null; throw new ErroreGiro(messaggio(error, 'Non riesco a leggere i turni del negozio.')); }
   return (data ?? []) as NegozioGiro[];
+}
+
+/** I piani che aspettano chi e' entrata con il suo profilo (avviso all'accesso). Vuoto se la 581 manca. */
+export async function giriDaGuardare(): Promise<{ outlet: string; mese: string; stato: StatoGiro }[]> {
+  const { data, error } = await db.rpc('turni_giro_da_guardare');
+  if (error) return [];
+  return (data ?? []) as { outlet: string; mese: string; stato: StatoGiro }[];
 }
 
 type Esito<T> = (T & { errore: null }) | { errore: string };
