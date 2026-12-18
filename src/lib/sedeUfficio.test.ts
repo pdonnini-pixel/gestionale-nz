@@ -88,4 +88,32 @@ describe('Sede come ufficio', () => {
       expect(e.turni.some((t) => t.data === g.data)).toBe(true);
     }
   }, 60_000);
+
+  it('in ufficio si lavora tutti i giorni aperti, con il contratto diviso per cinque: niente riposi infrasettimanali', () => {
+    const giorni = costruisciGiorni(tutte, orari, fasce, [], [], null, opzioniGiorni(regoleSede));
+    const ore: Record<string, number> = { ceni: 40, sabrina: 20, rosseti: 28, denise: 18, sestini: 28 };
+    const persone = Object.entries(ore).map(([id, o]) => ({ id, oreSettimana: o, nonDisponibile: new Set<string>(), oreFerie: new Map<string, number>() }));
+    const e = pianificaMese({ mese: '2027-01', giorni, persone, regola: 'nessuno', storicoWeekend: new Map(), atteso: new Map(), regole: regoleSede });
+    const feste = festivitaItaliane(2027);
+    const feriali = gennaio.filter((d) => giornoIso(d) <= 5 && !feste[d]);
+    for (const id of Object.keys(ore)) {
+      // un turno in ogni giorno feriale aperto, nessuno nei festivi o nel weekend
+      expect(e.turni.filter((t) => t.employeeId === id).map((t) => t.data).sort()).toEqual(feriali);
+      const sett = (dal: string, al: string) => e.turni.filter((t) => t.employeeId === id && t.data >= dal && t.data <= al).reduce((s, t) => s + oreLavorate(t), 0);
+      expect(sett('2027-01-11', '2027-01-17')).toBeCloseTo(ore[id], 6);
+      // settimana dell'Epifania: quattro giorni su cinque
+      expect(sett('2027-01-04', '2027-01-10')).toBeCloseTo(Math.floor(ore[id] * 4 / 5 * 2 + 1e-9) / 2, 6);
+    }
+    // ogni giorno il contratto diviso per cinque: Sabrina 4 ore, Ceni 8 (9-18 con la pausa pranzo)
+    expect(e.turni.filter((t) => t.employeeId === 'sabrina').every((t) => oreLavorate(t) === 4)).toBe(true);
+    expect(e.turni.filter((t) => t.employeeId === 'ceni').every((t) => t.inizio === '09:00' && t.fine === '18:00')).toBe(true);
+    // con le fasce da 2 persone dalle 9 alle 18 la Sede non resta mai sotto le due persone
+    for (const d of feriali) {
+      for (let m = 9 * 60; m < 18 * 60; m += 30) {
+        if (m >= 13 * 60 && m < 14 * 60) continue;
+        const hh = `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
+        expect(e.turni.filter((t) => t.data === d && t.inizio <= hh && t.fine > hh).length).toBeGreaterThanOrEqual(2);
+      }
+    }
+  }, 60_000);
 });

@@ -1740,6 +1740,35 @@ come la tabella dei giorni senza chiusura. Al 18/12/2026 la chiusura è salvata 
 e di Zago e a Zago Forte dei Marmi (tutti i giorni): lì il prossimo piano del mese conterà le ore
 giuste, prima i turni che attraversavano la chiusura risultavano straordinari enormi. Test in `sedeUfficio.test.ts`.
 
+### In Sede tutti lavorano tutti i giorni (Patrizio, 18/12/2026 notte)
+
+«Perché applichi ai dipendenti della sede magazzino le regole per i dipendenti dei negozi? Quale logica
+ti sembra di dare un giorno libero pianificato nel calendario a un dipendente che lavora dal lunedì al
+venerdì?». Il piano di gennaio dava a Sabrina e Denise turni da 4 ore su tre o quattro giorni, con un
+«riposo» in mezzo alla settimana: era il motore dei negozi (turno minimo di 4 ore, rotazione, riposi).
+Ora con `regole.ufficio` piano del mese (`pianificaMese`, nel ciclo delle settimane) e proposta del
+piano settimanale (`proponi` in `PianoTurni.tsx`) usano `turniUfficio` (`src/lib/pianoUfficio.ts`) e
+saltano tutto il resto (lunedì fisso, `almenoDuePersone`, `ottimizzaSettimana`, riposi, MODA):
+
+- ognuno lavora **tutti i giorni aperti** in cui è disponibile (non in ferie, non fuori servizio, con
+  gli accordi della scheda), senza turni fissi già presenti quel giorno;
+- le ore del giorno sono il contratto settimanale diviso **5**; un festivo chiuso o una ferie tolgono
+  la loro quota; si arrotonda alla mezz'ora **per difetto** (28 ore in una settimana di 4 giorni =
+  22 ore, mai 22,5 oltre il contratto); la mezz'ora che avanza va ai primi giorni (18 ore = 4 + 3,5 × 4);
+- chi ha più ore viene prima; chi non fa la giornata intera va la mattina (dall'apertura) o il
+  pomeriggio (fino alla chiusura), dove le fasce hanno ancora bisogno di qualcuno, a parità la mattina;
+  la pausa pranzo (chiusura) si attraversa e non si conta;
+- `regoleDellaSede` mette `turnoMinOre` a 0,5: in Sede un turno di 3,5 ore non è una deroga
+  («turno corto»). Le regole salvate del negozio non cambiano (la scheda «Regole dei turni» le legge
+  senza `regoleDellaSede`);
+- **MODA non c'entra** («non c'entra un cazzo moda per la sede»): fino ad allora la Sede, senza traffico
+  suo, riceveva la media degli altri negozi (`caricaStoricoNegozio`). Ora piano del mese, «Dove metto
+  queste ore», piano settimanale e piano ferie non leggono il traffico per la Sede: comandano le fasce.
+
+Test in `sedeUfficio.test.ts` (gennaio 2027: ogni persona un turno in ogni feriale aperto, ore uguali al
+contratto, settimana dell'Epifania 4/5, Sabrina 4 ore al giorno, 40 ore 9-18, mai sotto le due persone
+delle fasce).
+
 ### Giorni chiusi e fabbisogno dopo il ricalcolo (Patrizio, 18/12/2026 sera)
 
 Riaprendo gennaio della Sede l'1 gennaio compariva «riposo aziendale» per tutti e «scoperto 9-18»

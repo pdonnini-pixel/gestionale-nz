@@ -482,7 +482,9 @@ export interface OpzioniGiorni {
  * ore di contratto tutte in turno, perché in ufficio ognuno lavora le sue ore (Patrizio, 18/12/2026).
  */
 export function regoleDellaSede<R extends RegoleTurni>(regole: R, sede: boolean): R {
-  return sede ? { ...regole, ufficio: true, riempiContratto: true, giorniLavoroMax: Math.min(5, regole.giorniLavoroMax) } : regole;
+  // in ufficio un turno dura quanto il contratto diviso per cinque (18 ore = 3,5-4 ore al giorno): il turno
+  // minimo di 4 ore dei negozi non vale, resta la mezz'ora (Patrizio, 18/12/2026)
+  return sede ? { ...regole, ufficio: true, riempiContratto: true, giorniLavoroMax: Math.min(5, regole.giorniLavoroMax), turnoMinOre: 0.5 } : regole;
 }
 
 /** Le opzioni dei giorni dalle regole del negozio. Con `giorniPieni` spento non cambia niente. */
