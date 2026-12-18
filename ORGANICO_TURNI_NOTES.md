@@ -1755,6 +1755,11 @@ saltano tutto il resto (lunedì fisso, `almenoDuePersone`, `ottimizzaSettimana`,
 - le ore del giorno sono il contratto settimanale diviso **5**; un festivo chiuso o una ferie tolgono
   la loro quota; si arrotonda alla mezz'ora **per difetto** (28 ore in una settimana di 4 giorni =
   22 ore, mai 22,5 oltre il contratto); la mezz'ora che avanza va ai primi giorni (18 ore = 4 + 3,5 × 4);
+- i turni fissi (a mano, pubblicati, settimane bloccate) restano e contano una volta sola: nel piano del
+  mese sono già tolti dalle ore della persona (`oreTrasferta`), nel piano settimanale li toglie `proponi`
+  prima di chiamare `turniUfficio`, che non li sottrae di nuovo (revisore, 18/12/2026);
+- solo dal lunedì al venerdì: un sabato o una domenica aperti a mano in Sede non ricevono turni
+  automatici, li mette chi fa i turni;
 - chi ha più ore viene prima; chi non fa la giornata intera va la mattina (dall'apertura) o il
   pomeriggio (fino alla chiusura), dove le fasce hanno ancora bisogno di qualcuno, a parità la mattina;
   la pausa pranzo (chiusura) si attraversa e non si conta;

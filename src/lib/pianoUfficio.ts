@@ -8,7 +8,7 @@
 // una giornata piena lavora la mattina o il pomeriggio, dove le fasce di «Fabbisogno e traffico» hanno
 // ancora bisogno di qualcuno; chi supera le ore della mattina attraversa la pausa pranzo.
 
-import { limitiPersona, oreLavorate, pausaDelTurno, type GiornoPiano, type PersonaTurni, type RegoleTurni, type Turno } from './turni';
+import { limitiPersona, pausaDelTurno, type GiornoPiano, type PersonaTurni, type RegoleTurni, type Turno } from './turni';
 
 const SLOT = 30;
 const hhmm = (m: number) => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
@@ -42,7 +42,7 @@ function indietro(g: GiornoPiano, e: number, w: number, inizio: number, regole: 
 
 /**
  * I turni di una settimana della Sede.
- * - `persone[].ore`: le ore che restano da fare nella settimana (contratto, meno ferie e festivi chiusi);
+ * - `persone[].ore`: le ore che restano da fare nella settimana (contratto, meno ferie, trasferte e turni fissi);
  * - `oreSettimana(id)`: il contratto settimanale intero, che diviso cinque dà le ore del giorno;
  * - `fissi`: turni che non si toccano (a mano, pubblicati, trasferte): contano nelle ore e nella copertura.
  */
@@ -55,7 +55,8 @@ export function turniUfficio(args: {
 }): Turno[] {
   const { giorni, persone, regole } = args;
   const fissi = args.fissi ?? [];
-  const aperti = giorni.filter((g) => !g.chiuso);
+  // dal lunedì al venerdì: un sabato o una domenica aperti a mano restano a chi fa i turni
+  const aperti = giorni.filter((g) => !g.chiuso && new Date(`${g.data}T00:00:00Z`).getUTCDay() % 6 !== 0);
   // quante persone ci sono ogni mezz'ora, giorno per giorno (i fissi ci sono già)
   const cop = new Map(aperti.map((g) => [g.data, g.fabbisogno.map((_, k) => {
     const m = g.apre + k * SLOT;
@@ -68,7 +69,8 @@ export function turniUfficio(args: {
     const giaFisse = fissi.filter((t) => t.employeeId === p.id && giorni.some((g) => g.data === t.data));
     const giorniSuoi = aperti.filter((g) => !p.nonDisponibile.has(g.data) && !giaFisse.some((t) => t.data === g.data));
     if (!giorniSuoi.length) continue;
-    const resta = (p.ore ?? 0) - giaFisse.reduce((a, t) => a + oreLavorate(t), 0);
+    // `p.ore` è già al netto dei turni fissi della persona (li toglie chi chiama: revisore, 18/12/2026)
+    const resta = p.ore ?? 0;
     const alGiorno = args.oreSettimana(p.id) / GIORNI_UFFICIO;
     const ore = Math.min(resta, alGiorno * giorniSuoi.length);
     // a mezz'ore, mai oltre il contratto (28 ore in una settimana di 4 giorni = 22,4: 22 ore)

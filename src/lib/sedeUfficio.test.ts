@@ -116,4 +116,15 @@ describe('Sede come ufficio', () => {
       }
     }
   }, 60_000);
+
+  it('un turno fisso nel piano del mese conta una volta sola: la settimana arriva al contratto', () => {
+    const giorni = costruisciGiorni(tutte, orari, fasce, [], [], null, opzioniGiorni(regoleSede));
+    const fisso = { employeeId: 'ceni', data: '2027-01-13', inizio: '09:00', fine: '18:00', pausaMinuti: 60 };
+    // come PianiMensili: le ore dei turni fermi entrano in oreTrasferta e il giorno non è libero
+    const persone = [{ id: 'ceni', oreSettimana: 40, nonDisponibile: new Set(['2027-01-13']), oreFerie: new Map<string, number>(), oreTrasferta: new Map([['2027-01-13', 8]]) }];
+    const e = pianificaMese({ mese: '2027-01', giorni, persone, regola: 'nessuno', storicoWeekend: new Map(), atteso: new Map(), regole: regoleSede, fissi: [fisso] });
+    const sett = e.turni.filter((t) => t.data >= '2027-01-11' && t.data <= '2027-01-17');
+    expect(sett.map((t) => t.data).sort()).toEqual(['2027-01-11', '2027-01-12', '2027-01-14', '2027-01-15']);
+    expect(sett.reduce((a, t) => a + oreLavorate(t), 0) + oreLavorate(fisso)).toBeCloseTo(40, 6);
+  }, 60_000);
 });

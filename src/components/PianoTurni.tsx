@@ -680,7 +680,9 @@ export default function PianoTurni({ companyId, outletId, nomeNegozio, dati, puo
       let sistemati: Turno[];
       if (regole.ufficio) {
         const contratto = new Map(persone.map((p) => [p.scheda.id, p.ore ?? 0]));
-        sistemati = turniUfficio({ giorni, persone: candidati, regole, fissi: fissiEsterni, oreSettimana: (id) => contratto.get(id) ?? 0 });
+        // qui le ore dei candidati non tolgono i turni fissi della settimana (nel piano del mese sì)
+        const alNetto = candidati.map((c) => ({ ...c, ore: Math.max(0, c.ore - fissi.filter((f) => f.employeeId === c.id).reduce((a, f) => a + oreLavorate(f), 0)) }));
+        sistemati = turniUfficio({ giorni, persone: alNetto, regole, fissi: fissiEsterni, oreSettimana: (id) => contratto.get(id) ?? 0 });
       } else {
         const proposta = proponiSettimana({ giorni, persone: candidatiPre, regole, fissi: fissiTutti });
         // Mai un giorno con una persona sola (Patrizio, 28/10/2026); i turni a mano non si toccano.
