@@ -29,7 +29,7 @@ import {
   type PersonaOggi,
 } from '../lib/organico';
 import { caricaGiorniConVoce, eProposta } from '../lib/ferieInLineaDb';
-import { caricaDisponibilita, caricaGiorniFerie, caricaStoricoNegozio, nomeNegozio as nomeDelNegozio, puoLavorareIl, MESI_STORICO_PROPRIO, type DatiOrganico } from '../lib/organicoDati';
+import { caricaDisponibilita, caricaGiorniFerie, caricaStoricoNegozio, nomeNegozio as nomeDelNegozio, puoLavorareIl, MESI_STORICO_PROPRIO, negozioESede, type DatiOrganico } from '../lib/organicoDati';
 import { ottimizzaSettimana, riequilibraRiposi, nienteRiposoInFerie, derogheSettimana, ripartisciStraordinari, sceltePerLaSettimana } from '../lib/ottimizzaTurni';
 import { eventoDaRiga } from '../lib/eventiTurni';
 import { guidaConRipiego } from '../lib/guidaNegozio';
@@ -41,7 +41,7 @@ import { avvisiMossa as avvisiDellaMossa, esitoMossa, mossePossibili, type Conte
 import { eseguiMossaSuShifts } from '../lib/spostaTurniDb';
 import { caricaTrasferte, copertureVerso, oreTrasferta, type Trasferta } from '../lib/trasferte';
 import {
-  NOMI_GIORNO, NOMI_GIORNO_BREVI, hhmm, REGOLE_DEFAULT, costruisciGiorni, giornoPieno, opzioniGiorni, oreInChiaro, regoleDaRiga, pausaPer, giorniDellaSettimana, lunediDi, oreLavorate,
+  NOMI_GIORNO, NOMI_GIORNO_BREVI, hhmm, REGOLE_DEFAULT, costruisciGiorni, giornoPieno, opzioniGiorni, oreInChiaro, regoleDaRiga, regoleDellaSede, pausaPer, giorniDellaSettimana, lunediDi, oreLavorate,
   proponiSettimana, scopertureDelGiorno, minuti, eventiDelNegozio, personeInPiu, type EventoNegozio, type GiornoPiano, type RegoleTurni, type Turno,
   giornoIso, applicaChiusure, oreEMinuti,
 } from '../lib/turni';
@@ -263,7 +263,9 @@ export default function PianoTurni({ companyId, outletId, nomeNegozio, dati, puo
       const speciali = (s.data as { data: string; chiuso: boolean; apre: string | null; chiude: string | null; persone_extra: number; nota: string | null }[]) ?? [];
       const eventi = eventiDelNegozio(ev.righe.map(eventoDaRiga) as EventoNegozio[], outletId);
       // scarico merce e pulizie prima dell'apertura (migration 468): dove le tabelle mancano, niente
-      const regoleLette = { ...regoleDaRiga(r.data as Parameters<typeof regoleDaRiga>[0]), servizi: await caricaServizi(outletId, date[0], ultimo) };
+      // la Sede è un ufficio (Patrizio, 18/12/2026): festivi chiusi, settimana di 5 giorni
+      const sedeQui = negozioESede(dati.negozi.find((n) => n.id === outletId));
+      const regoleLette = { ...regoleDellaSede(regoleDaRiga(r.data as Parameters<typeof regoleDaRiga>[0]), sedeQui), servizi: await caricaServizi(outletId, date[0], ultimo) };
       setHaOrari(orari.length > 0);
       setOrariStimati(orari.some((x) => (x as { origine?: string }).origine === 'stima'));
       setFasceStimate(fasce.some((x) => (x as { origine?: string }).origine === 'stima'));

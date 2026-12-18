@@ -419,7 +419,9 @@ function durata(w: number, _regole: RegoleTurni): number { return w; }
  */
 function lavP(q: Quadro, d: number, x: Pezzo): number {
   const g = q.giorni[d];
-  return g.chiusura ? x.w - pausaDelTurno(g, x.s, x.s + x.w, q.regole) : q.lav[x.w / SLOT_MINUTI];
+  // in ore, come la tabella: fino al 18/12/2026 con la chiusura tornava in minuti, e ogni turno che la
+  // attraversava valeva 60 volte tanto (8 ore contavano 480: straordinari enormi, persone lasciate a casa)
+  return g.chiusura ? (x.w - pausaDelTurno(g, x.s, x.s + x.w, q.regole)) / 60 : q.lav[x.w / SLOT_MINUTI];
 }
 
 /**
@@ -434,7 +436,7 @@ function fuoriDallaChiusura(q: Quadro, d: number, x: Pezzo): Pezzo | null {
   if (b > c.dalle && b <= c.alle) b = c.dalle;
   if (b - a <= 0) return null;
   const y = { s: a, w: b - a };
-  return lavP(q, d, y) >= q.regole.turnoMinOre * 60 - 1e-9 ? y : null;
+  return lavP(q, d, y) >= q.regole.turnoMinOre - 1e-9 ? y : null;
 }
 
 function costo(q: Quadro, st: Stato): number {
@@ -1137,6 +1139,11 @@ function prepara(
   const presenzaMassima = (giornata: number, g: GiornoPiano) => {
     const lungo = giornoIso(g.data) >= 6 || !!g.caldo || !!g.evento || g.speciale || eFestivo(g.data);
     const maxLavoro = (lungo ? Math.max(regole.turnoMaxOre, TURNO_MAX_WEEKEND_ORE) : regole.turnoMaxOre) * 60;
+    // In Sede (ufficio, 18/12/2026) la pausa pranzo è la chiusura 13-14: 9-18 sono 8 ore lavorate,
+    // quindi la presenza arriva al turno massimo più la chiusura. Nei negozi resta tutto com'era.
+    if (regole.ufficio && g.chiusura) {
+      return Math.floor(Math.min(giornata, maxLavoro + g.chiusura.alle - g.chiusura.dalle) / SLOT_MINUTI) * SLOT_MINUTI;
+    }
     let d = Math.floor(giornata / SLOT_MINUTI) * SLOT_MINUTI;
     while (d > 0 && lavMin[d / SLOT_MINUTI] > maxLavoro + 1e-9) d -= SLOT_MINUTI;
     return d;

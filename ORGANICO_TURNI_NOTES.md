@@ -1719,3 +1719,23 @@ lo stesso giorno su NZ e Zago: 9-13 e 14-18 dal lunedì al venerdì (chiusura di
 sabato e domenica chiusi. Su NZ prima c'era 10-20 tutti i giorni con 2 persone dalle 10 alle 20
 (scritto la mattina del 18/12 per la prova del giro); le fasce dei feriali ora vanno dalle 9 alle 18,
 sempre 2 persone. Con la chiusura di metà giornata il lunedì fisso non si applica.
+
+### La Sede è un ufficio (Patrizio, 18/12/2026 pomeriggio)
+
+«Giorni rossi da calendario, quelli per legge, di fatto sono obbligatoriamente chiusi, come sono tutti
+gli uffici». `regoleDellaSede` (`turni.ts`) accende `ufficio` per `outlet_type = 'sede'` (piano del
+mese, piano settimanale, piano ferie): `costruisciGiorni` chiude i festivi di `festivitaItaliane` (un
+giorno speciale scritto a mano vince), la settimana è di 5 giorni (`giorniLavoroMax` 5, il contratto
+non si divide per i giorni meno il riposo: settimana del 4/1/2027 con l'Epifania = 32 ore su 40) e
+`riempiContratto` è acceso: in ufficio ognuno lavora tutte le sue ore, anche oltre le persone delle
+fasce. Nel motore la presenza massima di un giorno con la chiusura arriva al turno massimo più la
+chiusura (9-18 = 8 ore lavorate), solo in Sede. Nel giro (`giroTurni.ts`) i festivi chiusi tolgono un
+quinto delle ore settimanali.
+
+**Guasto corretto lo stesso giorno, vale per tutti i negozi con la chiusura di metà giornata (Forte
+dei Marmi)**: `lavP` in `ottimizzaTurni.ts` con la chiusura restituiva i minuti invece delle ore
+(dalla 446, 23/11/2026), quindi un turno di 8 ore ne valeva 480: per il conto ogni turno era uno
+straordinario enorme e l'ottimizzatore toglieva ore e lasciava persone a casa. Ora restituisce ore,
+come la tabella dei giorni senza chiusura. Al 18/12/2026 la chiusura è salvata nella Sede di NZ
+e di Zago e a Zago Forte dei Marmi (tutti i giorni): lì il prossimo piano del mese conterà le ore
+giuste, prima i turni che attraversavano la chiusura risultavano straordinari enormi. Test in `sedeUfficio.test.ts`.
