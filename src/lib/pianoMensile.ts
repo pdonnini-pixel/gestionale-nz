@@ -18,6 +18,7 @@
 //
 // Funzioni pure, nessuna query. Test in pianoMensile.test.ts.
 
+import { turniUfficio } from './pianoUfficio';
 import { eLunediFisso, coperturaDelLunedi, scegliLunedi, chiHaChiuso, eFeriale, LAVORO_VIETATO_FERIALE_MINUTI } from './lunediFisso';
 import { festivitaItaliane } from './ferieRichiesta';
 import {
@@ -1491,6 +1492,15 @@ function pianificaMeseConRegola(args: {
     // lista come turni fissi (nessun passo li modifica, non sono di chi pianifichiamo)
     // e si tolgono alla fine della settimana.
     const fissiEsterni = (args.fissi ?? []).filter((t) => date.includes(t.data));
+    // La Sede è un ufficio (Patrizio, 18/12/2026): niente regole dei negozi. Ognuno lavora tutti i giorni
+    // aperti in cui è disponibile, con le ore di contratto divise in parti uguali (`turniUfficio`).
+    if (regole.ufficio) {
+      turni.push(...turniUfficio({
+        giorni: gg, persone: candidatiBase, regole, fissi: fissiEsterni,
+        oreSettimana: (id) => contrattuali.find((p) => p.id === id)?.oreSettimana ?? 0,
+      }));
+      continue;
+    }
     // Il lunedì fisso (Patrizio, 27/11/2026): due persone, una apre e fa fino alle 18, l'altra entra alle
     // 12 e chiude; chi apre non ha chiuso la domenica prima. I due turni si scelgono qui e da qui in poi
     // sono turni fissi: nessun altro lavora quel lunedì. Se il lunedì ha già turni fissi (a mano,

@@ -48,6 +48,7 @@ import {
 } from '../lib/turni';
 import { turniCheValgono, type PianoDelMese } from '../lib/turniFuoriMese';
 import { eLunediFisso, scegliLunedi, chiHaChiuso } from '../lib/lunediFisso';
+import { turniUfficio } from '../lib/pianoUfficio';
 
 type Props = {
   companyId: string;
@@ -362,7 +363,9 @@ export default function PianoTurni({ companyId, outletId, nomeNegozio, dati, puo
   // Il fabbisogno dal traffico MODA, come nel piano del mese: ingressi attesi
   // diviso la soglia di ingressi per addetto, almeno una persona, al massimo le
   // persone disponibili quel giorno, piu' le persone in piu' di eventi e giorni speciali.
-  const moda = useMemo(() => (storico ? attesoDelleDate(storico.storico, date) : null), [storico, date]);
+  // la Sede è un ufficio: niente traffico MODA, contano le persone delle fasce (18/12/2026)
+  const sedeQui = negozioESede(dati.negozi.find((n) => n.id === outletId));
+  const moda = useMemo(() => (storico && !sedeQui ? attesoDelleDate(storico.storico, date) : null), [storico, date, sedeQui]);
   const usaModa = !!moda && moda.atteso.size > 0;
   const giorni = useMemo(() => {
     // senza traffico MODA comandano le fasce di «Orari e fabbisogno»: il lunedi' a due vale lo stesso
@@ -653,7 +656,7 @@ export default function PianoTurni({ companyId, outletId, nomeNegozio, dati, puo
       // proposta. Se il lunedì ha già turni a mano o pubblicati, si pianifica come prima.
       const lunG = giorni.find((g) => giornoIso(g.data) === 1);
       let lunFissi: Turno[] = [];
-      if (lunG && eLunediFisso(lunG, regole) && !fissiEsterni.some((t) => t.data === lunG.data)) {
+      if (lunG && !regole.ufficio && eLunediFisso(lunG, regole) && !fissiEsterni.some((t) => t.data === lunG.data)) {
         const dom = aggiungiGiorni(lunG.data, -1);
         const [td, pd] = await Promise.all([
           supabase.from('shifts').select('employee_id, data, inizio, fine, pausa_minuti, plan_id, outlet_id, origine, stato').eq('company_id', companyId).eq('outlet_id', outletId).eq('data', dom).neq('stato', 'annullato'),
@@ -672,29 +675,39 @@ export default function PianoTurni({ companyId, outletId, nomeNegozio, dati, puo
       const candidatiOtt = lunFissi.length && lunG ? candidati.map((c) => ({ ...c, nonDisponibile: new Set([...c.nonDisponibile, lunG.data]) })) : candidati;
       const candidatiPre = candidatiOtt;
       const fissiTutti = [...fissiEsterni, ...lunFissi];
-      const proposta = proponiSettimana({ giorni, persone: candidatiPre, regole, fissi: fissiTutti });
-      // Mai un giorno con una persona sola (Patrizio, 28/10/2026); i turni a mano non si toccano.
-      const conDue = almenoDuePersone(giorni, proposta.turni, candidatiPre, [], regole, fissiTutti);
-      // Ultimo passo (Patrizio, 11/11/2026): weekend tutti, giorno libero fisso, coppie
-      // dei feriali a rotazione, lunedi' con responsabile o vice, ore fino al contratto.
-      // in fondo, la chiusura di meta' giornata (446): nessun turno comincia o finisce li' dentro
-      // poi le frazioni di persona che MODA chiede ancora: ore aggiunte ai turni di chi ha ore libere (30/11/2026)
-      const nuoveSett = {
-        // con la tabella dei riposi i giorni preferiti arrivano da li' (anche piu' di uno a testa)
-        giornoLibero: riposoATurnazione ? undefined : liberi, guida, coppiePrima, lunediPrima: lunediVisti,
-        riempiContratto: !!regole.riempiContratto, giorniGia: giorniFuori, chiavi,
-        // giorni in cui una collega e' in ferie a giornata: le altre lavorano tutte (Patrizio, 01/12/2026)
-        giorniFerie: new Set(date.filter((d) => candidati.some((c) => { const f = inFerie(c.id, d); return !!f && f.tipo === 'giornata'; }))),
-        // giorni caldi, apertura e chiusura fra responsabile e vice, riposi, straordinari pari: vuoto dove il negozio non li ha
-        ...sceltePerLaSettimana({ giorni, regole, responsabile: guidaTurni.responsabile, vice: guidaTurni.vice, riposi: riposiMotore, giorniFuori: 7 - date.length }),
-      };
-      const dopoOttimizza = ottimizzaSettimana(giorni, conDue.filter((t) => !fissiTutti.includes(t)), candidatiOtt, regole, nuoveSett, fissiTutti);
-      // riposi equilibrati (30/11/2026): chi ha meno del minimo passa un turno a chi ne ha di piu', se il conto scende
-      const equilibrati = nienteRiposoInFerie(giorni, riequilibraRiposi(giorni, dopoOttimizza, candidatiOtt, regole, nuoveSett, fissiTutti), candidatiOtt, regole, nuoveSett, fissiTutti);
-      const ottimizzati = applicaChiusure(giorni, allungaVersoModa(giorni, equilibrati, candidatiOtt, regole, fissiTutti), regole);
-      // i due turni del lunedì fisso sono turni della proposta come gli altri
-      const sistemati = [...ottimizzati, ...lunFissi];
-      const esito = { ...proposta, turni: sistemati, scoperture: giorni.flatMap((g) => scopertureDelGiorno(g, [...sistemati, ...fissiEsterni])) };
+      // La Sede è un ufficio (Patrizio, 18/12/2026): tutti lavorano tutti i giorni aperti, con il contratto
+      // diviso sui cinque giorni; niente riposi a rotazione, turno minimo, lunedì fisso o MODA.
+      let sistemati: Turno[];
+      if (regole.ufficio) {
+        const contratto = new Map(persone.map((p) => [p.scheda.id, p.ore ?? 0]));
+        // qui le ore dei candidati non tolgono i turni fissi della settimana (nel piano del mese sì)
+        const alNetto = candidati.map((c) => ({ ...c, ore: Math.max(0, c.ore - fissi.filter((f) => f.employeeId === c.id).reduce((a, f) => a + oreLavorate(f), 0)) }));
+        sistemati = turniUfficio({ giorni, persone: alNetto, regole, fissi: fissiEsterni, oreSettimana: (id) => contratto.get(id) ?? 0 });
+      } else {
+        const proposta = proponiSettimana({ giorni, persone: candidatiPre, regole, fissi: fissiTutti });
+        // Mai un giorno con una persona sola (Patrizio, 28/10/2026); i turni a mano non si toccano.
+        const conDue = almenoDuePersone(giorni, proposta.turni, candidatiPre, [], regole, fissiTutti);
+        // Ultimo passo (Patrizio, 11/11/2026): weekend tutti, giorno libero fisso, coppie
+        // dei feriali a rotazione, lunedi' con responsabile o vice, ore fino al contratto.
+        // in fondo, la chiusura di meta' giornata (446): nessun turno comincia o finisce li' dentro
+        // poi le frazioni di persona che MODA chiede ancora: ore aggiunte ai turni di chi ha ore libere (30/11/2026)
+        const nuoveSett = {
+          // con la tabella dei riposi i giorni preferiti arrivano da li' (anche piu' di uno a testa)
+          giornoLibero: riposoATurnazione ? undefined : liberi, guida, coppiePrima, lunediPrima: lunediVisti,
+          riempiContratto: !!regole.riempiContratto, giorniGia: giorniFuori, chiavi,
+          // giorni in cui una collega e' in ferie a giornata: le altre lavorano tutte (Patrizio, 01/12/2026)
+          giorniFerie: new Set(date.filter((d) => candidati.some((c) => { const f = inFerie(c.id, d); return !!f && f.tipo === 'giornata'; }))),
+          // giorni caldi, apertura e chiusura fra responsabile e vice, riposi, straordinari pari: vuoto dove il negozio non li ha
+          ...sceltePerLaSettimana({ giorni, regole, responsabile: guidaTurni.responsabile, vice: guidaTurni.vice, riposi: riposiMotore, giorniFuori: 7 - date.length }),
+        };
+        const dopoOttimizza = ottimizzaSettimana(giorni, conDue.filter((t) => !fissiTutti.includes(t)), candidatiOtt, regole, nuoveSett, fissiTutti);
+        // riposi equilibrati (30/11/2026): chi ha meno del minimo passa un turno a chi ne ha di piu', se il conto scende
+        const equilibrati = nienteRiposoInFerie(giorni, riequilibraRiposi(giorni, dopoOttimizza, candidatiOtt, regole, nuoveSett, fissiTutti), candidatiOtt, regole, nuoveSett, fissiTutti);
+        const ottimizzati = applicaChiusure(giorni, allungaVersoModa(giorni, equilibrati, candidatiOtt, regole, fissiTutti), regole);
+        // i due turni del lunedì fisso sono turni della proposta come gli altri
+        sistemati = [...ottimizzati, ...lunFissi];
+      }
+      const esito = { turni: sistemati, scoperture: giorni.flatMap((g) => scopertureDelGiorno(g, [...sistemati, ...fissiEsterni])) };
       if (esito.turni.length) {
         // nei negozi con i giorni a massima intensita' lo straordinario della settimana si scrive sui turni dei giorni forti
         const straordDi = regole.giorniPieni

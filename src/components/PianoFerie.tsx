@@ -115,7 +115,9 @@ export default function PianoFerie({ companyId }: Props) {
       // festivi caldi come nei turni (12/11/2026): dove il negozio non li ha, niente cambia
       opzioniGiorni(regoleDellaSede(regoleNegozi.get(negozio) ?? regoleDaRiga(null), negozioESede(dati.negozi.find((n) => n.id === negozio)))));
     const presenti = (d: string) => dati.schede.map((x) => personaAllaData(x, dati.eventi, d)).filter((p) => p.outletId === negozio && p.stato === 'in_servizio');
-    const moda = storico?.outletId === negozio ? attesoDelleDate(storico.storico, date) : null;
+    // la Sede è un ufficio: niente traffico MODA, contano le persone delle fasce (18/12/2026)
+    const sedeQui = negozioESede(dati.negozi.find((n) => n.id === negozio));
+    const moda = storico?.outletId === negozio && !sedeQui ? attesoDelleDate(storico.storico, date) : null;
     if (!moda || !moda.atteso.size) return { giorni: base, presenti, moda: null };
     const regole = regoleDellaSede(regoleNegozi.get(negozio) ?? regoleDaRiga(null), negozioESede(dati.negozi.find((n) => n.id === negozio)));
     return {

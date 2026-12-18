@@ -466,7 +466,8 @@ export default function PianiMensili({ companyId, outletId, nomeNegozio, dati, p
     const atteso = new Map<string, number[]>();
     const fonti = new Set<string>();
     for (const d of tutte) {
-      const a = trafficoAtteso(st, d);
+      // la Sede è un ufficio: il traffico MODA dei negozi non c'entra, comandano le fasce (18/12/2026)
+      const a = sede ? null : trafficoAtteso(st, d);
       if (a) { atteso.set(d, a.ore); if (d.startsWith(mese)) fonti.add(a.fonte); }
     }
     // Persone in piu' degli eventi e dei giorni speciali («Giorni chiusi e orari diversi»), sopra MODA.
@@ -1581,7 +1582,7 @@ export default function PianiMensili({ companyId, outletId, nomeNegozio, dati, p
       ]);
       const st = tr.storico;
       const atteso = new Map<string, number[]>();
-      for (const d of dateMese) { const a = trafficoAtteso(st, d); if (a) atteso.set(d, a.ore); }
+      for (const d of dateMese) { const a = sede ? null : trafficoAtteso(st, d); if (a) atteso.set(d, a.ore); }
       const giorni = costruisciGiorni(dateMese,
         (oo.data as { giorno: number; chiuso: boolean; apre: string | null; chiude: string | null }[]) ?? [], [],
         (sp.data as { data: string; chiuso: boolean; apre: string | null; chiude: string | null; persone_extra: number; nota: string | null }[]) ?? [],
