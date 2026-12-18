@@ -520,7 +520,7 @@ export default function PianoTurni({ companyId, outletId, nomeNegozio, dati, puo
         supabase.from('outlet_opening_hours').select('*').eq('outlet_id', outletId),
         supabase.from('outlet_special_days').select('*').eq('outlet_id', outletId).gte('data', dalS).lte('data', alS),
         caricaEventi(companyId, dalS, alS),
-        caricaServizi(outletId, dalS, alS).catch(() => null),
+        caricaServizi(outletId, dalS, alS),
       ]);
       if (oh.error || sd.error) throw new Error(`orari del negozio non letti (${(oh.error ?? sd.error)?.message ?? 'errore'})`);
       const giorniDelMese = costruisciGiorni(tutteLeDate,
