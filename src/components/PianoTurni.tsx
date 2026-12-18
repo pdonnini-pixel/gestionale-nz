@@ -508,7 +508,28 @@ export default function PianoTurni({ companyId, outletId, nomeNegozio, dati, puo
         .filter((x) => (x.plan_id ?? null) === piano);
       if (!delMese.length) { toast({ type: 'info', message: `Nessun turno salvato per ${NOMI_MESE_LUNGHI[Number(mese.slice(5, 7))]}: prepara prima il mese.` }); return null; }
       const orarioDi = (m: number) => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
-      const tipo = new Map(giorni.map((g) => [g.giorno, g]));
+      // Apertura e chiusura di OGNI giorno del mese dal suo orario e dal calendario del negozio
+      // (Patrizio, 18/12/2026: fino ad allora i giorni fuori dalla settimana a schermo copiavano
+      // quella settimana per giorno della settimana, e con a schermo la settimana di Capodanno
+      // tutti i venerdi' di gennaio uscivano «CHIUSO»).
+      const dalS = lunediDi(primo);
+      const alS = aggiungiGiorni(lunediDi(ultimoDelMese), 6);
+      const tutteLeDate: string[] = [];
+      for (let d = dalS; d <= alS; d = aggiungiGiorni(d, 1)) tutteLeDate.push(d);
+      const [oh, sd, evM, servM] = await Promise.all([
+        supabase.from('outlet_opening_hours').select('*').eq('outlet_id', outletId),
+        supabase.from('outlet_special_days').select('*').eq('outlet_id', outletId).gte('data', dalS).lte('data', alS),
+        caricaEventi(companyId, dalS, alS),
+        caricaServizi(outletId, dalS, alS).catch(() => null),
+      ]);
+      if (oh.error || sd.error) throw new Error(`orari del negozio non letti (${(oh.error ?? sd.error)?.message ?? 'errore'})`);
+      const giorniDelMese = costruisciGiorni(tutteLeDate,
+        (oh.data as { giorno: number; chiuso: boolean; apre: string | null; chiude: string | null }[]) ?? [], [],
+        (sd.data as { data: string; chiuso: boolean; apre: string | null; chiude: string | null; persone_extra: number; nota: string | null }[]) ?? [],
+        eventiDelNegozio(evM.righe.map(eventoDaRiga) as EventoNegozio[], outletId),
+        dati.negozi.find((n) => n.id === outletId)?.opening_date ?? null, opzioniGiorni(regole))
+        .map((g) => applicaServizi(g, servM));
+      const giornoDi = (d: string) => giorniDelMese.find((x) => x.data === d);
       const visibili = persone.filter((p) => delMese.some((t) => t.employee_id === p.scheda.id) || p.perGiorno.some((pg) => pg.outletId === outletId && pg.stato === 'in_servizio'));
       // I giorni dell'altro mese della prima e dell'ultima settimana: i turni che valgono (turniCheValgono),
       // in qualunque negozio, come nel piano settimanale e nel conto delle ore.
@@ -531,9 +552,9 @@ export default function PianoTurni({ companyId, outletId, nomeNegozio, dati, puo
         const tuttiPubblicati = suoi.length > 0 && suoi.every((t) => t.stato === 'pubblicato');
         fogli.push({
           ...base,
-          giorni: sett.map((d, i) => {
-            const g = giorni.find((x) => x.data === d) ?? tipo.get(i + 1);
-            return { data: d, nelMese: dentro.includes(d), chiuso: g ? g.chiuso : false, apre: g && !g.chiuso ? orarioDi(g.apreVendita ?? g.apre) : null, primoIngresso: g && !g.chiuso && g.pulizie ? orarioDi(g.apre) : null, chiude: g && !g.chiuso ? orarioDi(g.chiude) : null, evento: giorni.find((x) => x.data === d)?.evento ?? null };
+          giorni: sett.map((d) => {
+            const g = giornoDi(d);
+            return { data: d, nelMese: dentro.includes(d), chiuso: g ? g.chiuso : false, apre: g && !g.chiuso ? orarioDi(g.apreVendita ?? g.apre) : null, primoIngresso: g && !g.chiuso && g.pulizie ? orarioDi(g.apre) : null, chiude: g && !g.chiuso ? orarioDi(g.chiude) : null, evento: g?.evento ?? null };
           }),
           persone: visibili.map((p) => ({
             nome: nomePersona(p.scheda),
