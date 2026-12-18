@@ -767,6 +767,44 @@ export function fraseEsitoDistinta(e: EsitoDistinta): string {
 // «PROMEMORIA DEL CONTO 0002/001/017334 - EUR» (BCC Valdarno Fiorentino).
 const RE_PROMEMORIA = /PROMEMORIA\s+DEL\s+CONTO/i
 
+/** Un PDF senza testo da leggere: scansione, oppure stampa che disegna le lettere come forme. */
+export function pdfSenzaTesto(righe: string[]): boolean {
+  return norm(righe.join('\n')).length < 40
+}
+
+/**
+ * Un estratto trascritto dall'AI (PDF senza testo) si applica solo se si
+ * controlla da solo: importi col segno, saldo iniziale e finale stampati e
+ * saldo iniziale + movimenti = saldo finale al centesimo. Una cifra letta male
+ * rompe la quadratura e il file si ferma senza toccare niente.
+ * Torna il motivo per fermarsi, o null se il documento torna.
+ */
+export function controlloTrascrizione(parsed: EcParsed, righe: string[] = []): string | null {
+  const fermo = 'Il PDF non ha testo (le lettere sono disegnate come immagini): l\'ho fatto leggere all\'AI, ma'
+  if (parsed.rows.length === 0) return `${fermo} non ho trovato movimenti. Non è stato toccato niente: carica l'Excel o il PDF esportato dalla banca.`
+  const ini = parsed.saldi?.iniziale
+  const fin = parsed.saldi?.finale
+  if (!parsed.segnoNoto || ini == null || fin == null) {
+    return `${fermo} nel documento non ci sono i saldi per controllare la lettura. Non è stato toccato niente: carica l'Excel o il PDF esportato dalla banca.`
+  }
+  const somma = parsed.rows.reduce((t, r) => t + r.amount, 0)
+  const scarto = Math.round((ini + somma - fin) * 100) / 100
+  if (scarto !== 0) {
+    return `${fermo} i conti non tornano: saldo iniziale ${eur(ini)} più movimenti ${eur(somma)} non fa il saldo finale ${eur(fin)} (scarto ${eur(scarto)}). Non è stato toccato niente: riprova a caricarlo, oppure carica l'Excel o il PDF esportato dalla banca.`
+  }
+  // La quadratura non controlla le date: devono seguire l'ordine del documento
+  // (tutte crescenti o tutte decrescenti) e stare nel periodo stampato, se c'è.
+  const date = parsed.rows.map((r) => r.date)
+  const cresce = date.every((d, i) => i === 0 || d >= date[i - 1])
+  const cala = date.every((d, i) => i === 0 || d <= date[i - 1])
+  const per = /Periodo\s+dal\s+(\d{4}-\d{2}-\d{2})\s+al\s+(\d{4}-\d{2}-\d{2})/i.exec(righe.join('\n'))
+  const fuori = per ? date.filter((d) => d < per[1] || d > per[2]).length : 0
+  if ((!cresce && !cala) || fuori > 0) {
+    return `${fermo} alcune date non sono in ordine o cadono fuori dal periodo dell'estratto. Non è stato toccato niente: riprova a caricarlo, oppure carica l'Excel o il PDF esportato dalla banca.`
+  }
+  return null
+}
+
 /**
  * Documenti che arrivano spesso ma che non sono della banca o non servono qui.
  * Torna il messaggio da mostrare, o null se il documento va letto.
@@ -774,7 +812,7 @@ const RE_PROMEMORIA = /PROMEMORIA\s+DEL\s+CONTO/i
 export function motivoNonSupportato(p: { nome: string; righe: string[]; dalPdf: boolean }): string | null {
   const testo = p.righe.join('\n')
   if (p.dalPdf && norm(testo).length < 40) {
-    return 'Il PDF è una scansione (un\'immagine): non contiene testo da leggere. Scarica dalla banca il PDF o l\'Excel originale.'
+    return 'Il PDF non contiene testo da leggere e nemmeno l\'AI è riuscita a leggerlo. Carica l\'Excel o il PDF esportato dalla banca.'
   }
   if (/DISTINTA\s+(?:DI\s+)?VERSAMENTO/i.test(testo) || /DISTINTA\s+(?:DI\s+)?VERSAMENTO/i.test(p.nome)) {
     return 'È una distinta di versamento contanti: non serve caricarla. I versamenti arrivano dalle chiusure di cassa e l\'estratto conto li conferma.'

@@ -277,7 +277,7 @@ describe('estratti carta', () => {
 
 describe('cosa non si carica qui', () => {
   it('scansione, distinta di versamento, prospetto del fornitore', () => {
-    expect(motivoNonSupportato({ nome: 'x.pdf', righe: [], dalPdf: true })).toMatch(/scansione/)
+    expect(motivoNonSupportato({ nome: 'x.pdf', righe: [], dalPdf: true })).toMatch(/non contiene testo/)
     expect(motivoNonSupportato({ nome: 'DISTINTA VERSAMENTO NEGOZIO.pdf', righe: ['Versamento contanti presso la filiale numero 1 di prova'], dalPdf: true })).toMatch(/versamento contanti/)
     expect(motivoNonSupportato({ nome: 'f.pdf', righe: ['ANALISI SCADENZE ATTIVE', 'Da data scadenza: 31/08/2026 fino al 31/08/2026'], dalPdf: true })).toMatch(/prospetto del fornitore/)
     expect(motivoNonSupportato({ nome: 'ec.xls', righe: ['Data Valuta Dare Avere'], dalPdf: false })).toBeNull()

@@ -17,7 +17,7 @@ import { archiviaFile, collegaFileArchiviato } from '../lib/archivioFile'
 import {
   trovaConto, contoDaiMovimenti, contoDaiCanali, messaggioErrore, righeIntestazione, classificaDocumento, saldiDichiarati, periodoDelle, righePerDb, leggiEstratto,
   righeDaFoglio, fraseEsito, chiusuraCaricamento, ETICHETTA_TIPO, leggiCarta, righeCartaPerDb, fraseEsitoCarta,
-  leggiDistintaMps, fraseEsitoDistinta, motivoNonSupportato, excelEstrattoDifettoso,
+  leggiDistintaMps, fraseEsitoDistinta, motivoNonSupportato, excelEstrattoDifettoso, pdfSenzaTesto, controlloTrascrizione,
   type ContoLite, type ContoTrovato, type CanaleConto, type TipoDocumento, type EsitoApplicazione,
   type EsitoCarta, type EsitoDistinta, type DistintaRiba,
 } from '../lib/documentiBanca'
@@ -47,6 +47,22 @@ type Voce = {
   righe?: ReturnType<typeof righePerDb>
   saldi?: { iniziale: number | null; finale: number | null }
   hash?: string
+}
+
+/** Trascrizione di un PDF senza testo (edge function trascrivi-documento-banca). */
+async function trascriviPdf(buf: ArrayBuffer): Promise<string[]> {
+  const bytes = new Uint8Array(buf)
+  let bin = ''
+  for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000))
+  const { data, error } = await supabase.functions.invoke('trascrivi-documento-banca', { body: { pdfBase64: btoa(bin) } })
+  if (error) {
+    // Il messaggio in italiano della funzione (file troppo grande, troppo lungo…) sta nel corpo della risposta.
+    const ctx = (error as { context?: { json?: () => Promise<unknown> } }).context
+    const corpo = ctx?.json ? await ctx.json().catch(() => null) as { error?: string } | null : null
+    throw new Error(corpo?.error ?? 'la lettura con l\'AI non è riuscita, riprova tra poco')
+  }
+  const righe = (data as { data?: { righe?: unknown } } | null)?.data?.righe
+  return Array.isArray(righe) ? righe.map((r) => String(r)) : []
 }
 
 const sha256 = async (buf: ArrayBuffer): Promise<string> => {
@@ -276,8 +292,17 @@ export default function DocumentiBanca({ companyId, accounts, onRefresh }: Props
       let righeTesto: string[]
       let parsed
       let fogli: unknown[][][] = []
+      // PDF senza testo (scansione, o stampa «Microsoft: Print To PDF» che disegna le
+      // lettere come forme): lo trascrive l'AI e lo leggono i lettori di sempre.
+      let trascritto = false
       if (dalPdf) {
         righeTesto = await extractPdfLines(file)
+        if (pdfSenzaTesto(righeTesto)) {
+          aggiorna(key, { messaggio: 'Il PDF non ha testo: lo sto facendo leggere all\'AI…' })
+          const letto = await trascriviPdf(buf)
+          if (letto.length > 0) { righeTesto = letto; trascritto = true }
+          aggiorna(key, { messaggio: undefined })
+        }
         parsed = leggiEstratto({ righePdf: righeTesto })
       } else {
         const XLSX = await import('xlsx')
@@ -298,6 +323,17 @@ export default function DocumentiBanca({ companyId, accounts, onRefresh }: Props
       }
       const testo = righeTesto.join('\n')
       const intestazione = righeIntestazione(righeTesto, parsed.rows)
+      if (trascritto) {
+        // Dalla trascrizione si caricano solo estratti conto che si controllano da soli.
+        const tipoLetto = classificaDocumento({ testo, righe: righeTesto, conto: trovaConto(intestazione.join('\n'), accounts), righeEstratto: parsed.rows.length, intestazione })
+        const fermo = tipoLetto === 'estratto_conto'
+          ? controlloTrascrizione(parsed, righeTesto)
+          : 'Il PDF non ha testo da leggere: dalla lettura dell\'AI si caricano solo gli estratti conto, che si controllano con i saldi. Carica l\'Excel o il PDF esportato dalla banca.'
+        if (fermo) {
+          aggiorna(key, { stato: 'altro', tipo: tipoLetto, messaggio: fermo })
+          return
+        }
+      }
       let conto = trovaConto(intestazione.join('\n'), accounts)
       let tipo = classificaDocumento({ testo, righe: righeTesto, conto, righeEstratto: parsed.rows.length, intestazione })
 
@@ -467,7 +503,7 @@ export default function DocumentiBanca({ companyId, accounts, onRefresh }: Props
               <div className="flex-1 text-sm">
                 {(v.stato === 'lettura' || v.stato === 'applicazione') && (
                   <span className="inline-flex items-center gap-1.5 text-slate-500">
-                    <Loader2 size={14} className="animate-spin" /> {v.stato === 'lettura' ? 'Leggo il file…' : 'Controllo i movimenti…'}
+                    <Loader2 size={14} className="animate-spin" /> {v.stato === 'lettura' ? (v.messaggio ?? 'Leggo il file…') : 'Controllo i movimenti…'}
                   </span>
                 )}
                 {v.stato === 'fatto' && (v.esito || v.frase) && (
