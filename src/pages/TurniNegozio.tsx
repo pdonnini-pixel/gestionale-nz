@@ -144,30 +144,35 @@ export default function TurniNegozio() {
     if (/PIN/.test(msg)) blocca()
   }
 
-  const sblocca = async (profilo?: string) => {
+  const sblocca = async (profilo?: string): Promise<boolean> => {
     const persona = profilo ?? chi
-    if (!giro || !persona || (!pin && !profilo)) return
+    if (!giro || !persona || (!pin && !profilo)) return false
     setLavoro(true)
     try {
       const r = await controllaPin(giro.id, persona, profilo ? '' : pin)
-      if (r.errore !== null) { esitoPin(r.errore); return }
+      if (r.errore !== null) { esitoPin(r.errore); return false }
       if (profilo) setChi(profilo)
       setSbloccato(true)
       setPieno({ giro: giro.id, contesto: r.contesto, ferie: r.ferie ?? [] })
       if (!profilo) avvisa('success', 'Sbloccato: ora puoi cambiare i turni.')
+      return true
     } catch (e) {
       avvisa('error', e instanceof Error ? e.message : 'Non riesco a controllare il PIN.')
+      return false
     } finally { setLavoro(false) }
   }
 
   const blocca = () => { setSbloccato(false); setPin(''); setPieno(null) }
+  const [aperturaFallita, setAperturaFallita] = useState(false)
+  useEffect(() => { setAperturaFallita(false) }, [n?.io, giro?.id])
 
   // con il profilo personale si sblocca da sola appena il piano e' da guardare o da pubblicare
   useEffect(() => {
     if (!n?.io || !giro || sbloccato || lavoro) return
     if (giro.stato !== 'alla_referente' && giro.stato !== 'da_pubblicare') return
-    void sblocca(n.io)
-  }, [n?.io, giro?.id, giro?.stato, sbloccato]) // eslint-disable-line react-hooks/exhaustive-deps
+    if (aperturaFallita) return
+    void sblocca(n.io).then((ok) => { if (!ok) setAperturaFallita(true) })
+  }, [n?.io, giro?.id, giro?.stato, sbloccato, lavoro, aperturaFallita]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // Il computer del negozio è condiviso: dopo 3 minuti senza usarlo, o se si passa ad altro, si blocca da solo.
   const ultimoTocco = useRef(Date.now())
@@ -267,7 +272,10 @@ export default function TurniNegozio() {
             <div className="rounded-xl border border-slate-200 bg-white p-3">
               {conProfilo ? (
                 <p className="flex items-center gap-2 text-sm text-emerald-800"><Unlock size={16} />
-                  {sbloccato ? `Sei entrata con il tuo profilo come ${guide.find((g) => g.id === n.io)?.nome ?? 'referente'}${n.io === n.vice?.id ? ' (vice)' : ''}: puoi cambiare e pubblicare i turni, senza PIN.` : 'Apro il piano con il tuo profilo…'}
+                  {sbloccato ? `Sei entrata con il tuo profilo come ${guide.find((g) => g.id === n.io)?.nome ?? 'referente'}${n.io === n.vice?.id ? ' (vice)' : ''}: puoi cambiare e pubblicare i turni, senza PIN.` : aperturaFallita ? 'Non sono riuscita ad aprire il piano con il tuo profilo.' : 'Apro il piano con il tuo profilo…'}
+                  {!sbloccato && aperturaFallita && (
+                    <button onClick={() => setAperturaFallita(false)} disabled={lavoro} className="ml-2 px-3 py-1.5 rounded-lg border border-slate-200 text-slate-700">Riprova</button>
+                  )}
                 </p>
               ) : sbloccato ? (
                 <div className="flex flex-wrap items-center justify-between gap-2 text-sm">

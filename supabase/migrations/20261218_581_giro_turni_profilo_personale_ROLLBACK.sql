@@ -1,19 +1,23 @@
--- Rollback della 581: rimette le funzioni del giro come dopo la 534 e toglie le due nuove.
+-- Rollback della 581 (e della 582): rimette le funzioni del giro come dopo la 534 (controllo della 533) e toglie le due nuove.
 -- I collegamenti profilo-scheda (responsabile_dipendente) restano: sono dati, non schema.
 -- NZ + Zago.
 BEGIN;
 
 DROP FUNCTION IF EXISTS public.turni_giro_da_guardare();
 
+-- controllo come dopo la 533 (giro di prova solo dal suo account di cassa)
 CREATE OR REPLACE FUNCTION public.turni_giro_negozio_controllo(p_giro uuid, p_employee uuid, p_pin text)
 RETURNS text
 LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public', 'pg_temp' AS $fn$
 DECLARE
   v_outlet uuid;
+  v_prova boolean;
+  v_cassa uuid;
   v_esito text;
 BEGIN
-  SELECT outlet_id INTO v_outlet FROM public.shift_giri WHERE id = p_giro;
-  IF v_outlet IS NULL OR NOT public.turni_giro_mio_negozio(v_outlet) THEN
+  SELECT outlet_id, prova, prova_cassa INTO v_outlet, v_prova, v_cassa FROM public.shift_giri WHERE id = p_giro;
+  IF v_outlet IS NULL OR NOT public.turni_giro_mio_negozio(v_outlet)
+     OR (v_prova AND v_cassa IS DISTINCT FROM auth.uid()) THEN
     RAISE EXCEPTION 'Questo piano non è del tuo negozio.' USING ERRCODE = '42501';
   END IF;
   IF NOT EXISTS (SELECT 1 FROM public.outlets o WHERE o.id = v_outlet

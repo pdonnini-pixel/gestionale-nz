@@ -4,13 +4,15 @@
 // migration 531). Il giro vale anche senza mail: se la mail non e' configurata la funzione
 // risponde mail = "skipped" e nessuno perde niente.
 //
-//   inviato    l'azienda ha mandato il piano      → al negozio (account di cassa e mail del negozio)
+//   inviato    l'azienda ha mandato il piano      → al negozio (account di cassa, mail del negozio,
+//                                                   profilo personale di referente e vice, migration 581)
 //   rinviato   la referente l'ha rimandato         → all'elenco HR
 //   deciso     l'azienda ha deciso le modifiche    → al negozio
 //   pubblicato la referente ha pubblicato          → all'elenco HR
 //
 // Chi chiama: per inviato e deciso chi e' nell'elenco HR (turni_giro_azienda), per rinviato e
-// pubblicato l'account di cassa del negozio (turni_giro_mio_negozio), controllati con il SUO
+// pubblicato l'account di cassa del negozio (turni_giro_mio_negozio) o la referente/vice con il suo
+// profilo (turni_giro_mia_guida, migration 581), controllati con il SUO
 // token. La mail parte solo se il giro e' davvero nello stato dell'evento, e una volta sola per
 // passaggio (registro del giro: «mail_<evento>» dopo l'ultimo «<evento>»).
 // Nessun indirizzo nel codice: si leggono dai profili e dai negozi del tenant.
@@ -84,7 +86,14 @@ Deno.serve(async (req: Request) => {
     const { data: ok } = daAzienda
       ? await asUser.rpc("turni_giro_azienda")
       : await asUser.rpc("turni_giro_mio_negozio", { p_outlet: g.outlet_id });
-    if (ok !== true) return jsonError(403, "Non autorizzato", "FORBIDDEN");
+    // dal negozio: l'account di cassa, oppure la referente o la vice con il suo profilo (migration 581;
+    // mai per un giro di prova, che resta dell'account di cassa scelto)
+    let dalNegozio = ok === true;
+    if (!daAzienda && !dalNegozio && !g.prova) {
+      const { data: guida } = await asUser.rpc("turni_giro_mia_guida", { p_outlet: g.outlet_id });
+      dalNegozio = typeof guida === "string" && guida.length > 0;
+    }
+    if (!dalNegozio) return jsonError(403, "Non autorizzato", "FORBIDDEN");
     // una prova la fa partire dal negozio solo l'account di cassa scelto per la prova
     if (g.prova && !daAzienda && g.prova_cassa !== u.user.id) return jsonError(403, "Non autorizzato", "FORBIDDEN");
     if (!STATO[evento].includes(String(g.stato))) return jsonOk({ data: { ok: true, mail: "skipped", reason: "il giro non è in questo passaggio" } });
@@ -121,7 +130,7 @@ Deno.serve(async (req: Request) => {
         ? await admin.from("user_profiles").select("email, role").in("id", idGuide).eq("company_id", g.company_id).neq("is_active", false)
         : { data: [] };
       const mailGuide = ((profGuide as { email: string | null; role: string | null }[] | null) ?? [])
-        .filter((p) => !["operatore_cassa", "dipendente"].includes(String(p.role ?? ""))).map((p) => p.email ?? "");
+        .filter((p) => !["operatore_cassa", "dipendente", "viewer", "responsabile"].includes(String(p.role ?? ""))).map((p) => p.email ?? "");
       recipients = [...((prof as { email: string | null }[] | null) ?? []).map((p) => p.email ?? ""), (negozio?.email as string | null) ?? "", ...mailGuide];
     } else {
       const { data: hr } = await admin.from("organico_hr").select("user_id").eq("company_id", g.company_id);
