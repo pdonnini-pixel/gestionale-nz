@@ -1352,7 +1352,9 @@ function pianificaMeseConRegola(args: {
     const aperto = (d: string) => { const g = args.giorni.find((x) => x.data === d); return g ? !g.chiuso : true; };
     const conContratto = (d: string) => !p.inServizio || p.inServizio.has(d)
       || (!nelMese(d) && p.inServizio.has(d < dateDelMese[0] ? dateDelMese[0] : dateDelMese[dateDelMese.length - 1]));
-    const intera = date.every(conContratto);
+    // In Sede (ufficio) il riposo è il fine settimana chiuso: i giorni aperti contano tutti, su 5;
+    // un festivo chiuso toglie la sua quota, come un giorno di ferie (Patrizio, 18/12/2026)
+    const intera = !regole.ufficio && date.every(conContratto);
     const giorni = giorniLavorativiSettimana(date, (d) => aperto(d) && conContratto(d), intera);
     return (p.oreSettimana ?? 0) * Math.min(1, giorni / regole.giorniLavoroMax);
   };

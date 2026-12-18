@@ -21,6 +21,13 @@ export interface NegozioRif {
   referente_employee_id?: string | null;
   /** la vice responsabile (outlets.vice_referente_employee_id, migration 393) */
   vice_referente_employee_id?: string | null;
+  /** il tipo (outlets.outlet_type): 'sede' è un ufficio, non un negozio */
+  outlet_type?: string | null;
+}
+
+/** La Sede fra i negozi letti: si riconosce dal tipo, mai dal nome. */
+export function negozioESede(n: Pick<NegozioRif, 'outlet_type'> | null | undefined): boolean {
+  return String(n?.outlet_type ?? '').trim().toLowerCase() === 'sede';
 }
 
 export interface DatiOrganico {
@@ -48,10 +55,10 @@ const num = (v: unknown): number | null => (v == null || v === '' ? null : Numbe
  */
 async function leggiNegozi(companyId: string): Promise<{ data: NegozioRif[] | null; error: { message: string } | null; conVice: boolean }> {
   const conVice = await supabase.from('outlets')
-    .select('id, code, name, is_active, opening_date, mall_name, referente_employee_id, vice_referente_employee_id' as 'id')
+    .select('id, code, name, is_active, opening_date, mall_name, referente_employee_id, vice_referente_employee_id, outlet_type' as 'id')
     .eq('company_id', companyId).order('name');
   if (!conVice.error) return { data: conVice.data as unknown as NegozioRif[], error: null, conVice: true };
-  const senza = await supabase.from('outlets').select('id, code, name, is_active, opening_date, mall_name, referente_employee_id').eq('company_id', companyId).order('name');
+  const senza = await supabase.from('outlets').select('id, code, name, is_active, opening_date, mall_name, referente_employee_id, outlet_type').eq('company_id', companyId).order('name');
   return { data: senza.data as NegozioRif[] | null, error: senza.error, conVice: false };
 }
 

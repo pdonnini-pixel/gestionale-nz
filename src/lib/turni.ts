@@ -35,6 +35,12 @@ export interface RegoleTurni {
   pausaLungaMinuti: number;
   giorniLavoroMax: number;
   /**
+   * La Sede è un ufficio, non un negozio (Patrizio, 18/12/2026): i festivi di legge sono chiusi,
+   * la settimana di lavoro è di 5 giorni e sabato e domenica sono il riposo. Si accende solo da
+   * `regoleDellaSede`, mai salvato nelle regole del negozio.
+   */
+  ufficio?: boolean;
+  /**
    * Soglia di ingressi MODA per addetto all'ora (Patrizio, 29/10/2026): in
    * ogni ora servono ingressi / soglia persone. Due valori, feriali e sabato,
    * domenica e festivi; 25 provvisorio, misurato su settembre-ottobre 2026.
@@ -467,6 +473,16 @@ export interface OpzioniGiorni {
   tutti: boolean;
   straordinari: boolean;
   guida: boolean;
+  /** i festivi di legge sono chiusi (la Sede, 18/12/2026); un giorno speciale scritto a mano vince */
+  festiviChiusi?: boolean;
+}
+
+/**
+ * Le regole della Sede: quelle salvate, più l'ufficio (festivi chiusi, settimana di 5 giorni) e le
+ * ore di contratto tutte in turno, perché in ufficio ognuno lavora le sue ore (Patrizio, 18/12/2026).
+ */
+export function regoleDellaSede<R extends RegoleTurni>(regole: R, sede: boolean): R {
+  return sede ? { ...regole, ufficio: true, riempiContratto: true, giorniLavoroMax: Math.min(5, regole.giorniLavoroMax) } : regole;
 }
 
 /** Le opzioni dei giorni dalle regole del negozio. Con `giorniPieni` spento non cambia niente. */
@@ -478,6 +494,7 @@ export function opzioniGiorni(regole: RegoleTurni = REGOLE_DEFAULT): OpzioniGior
     tutti: caldi && (regole.caldiTutti ?? true),
     straordinari: caldi && (regole.caldiStraordinari ?? true),
     guida: caldi,
+    festiviChiusi: !!regole.ufficio,
   };
 }
 
@@ -788,6 +805,11 @@ export function costruisciGiorni(
     const g = giornoIso(data);
     const tipo = orari.find((o) => o.giorno === g);
     const sp = speciali.find((s) => s.data === data);
+    // In Sede i festivi di legge sono chiusi, come in ogni ufficio (Patrizio, 18/12/2026)
+    const festaUfficio = opzioni?.festiviChiusi && !sp ? festivitaItaliane(Number(data.slice(0, 4)))[data] ?? null : null;
+    if (festaUfficio) {
+      return { data, giorno: g, chiuso: true, apre: 0, chiude: 0, fabbisogno: [], nota: `${festaUfficio}: la Sede è chiusa`, speciale: false, evento, straordinari: false };
+    }
     const chiuso = sp ? sp.chiuso : (!tipo || tipo.chiuso || !tipo.apre || !tipo.chiude);
     // Periodo speciale con regole proprie (12/11/2026): puo' cambiare l'orario e le fasce del giorno.
     // Un evento non apre un giorno chiuso; il giorno speciale con orario diverso vince sull'evento.

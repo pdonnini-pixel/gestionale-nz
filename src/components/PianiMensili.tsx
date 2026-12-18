@@ -27,14 +27,14 @@ import { useConferma } from './ui/Conferma';
 import EditorTurno from './EditorTurno';
 import { Modal } from './ui/Modal';
 import { personaAllaData, nomePersona, oggiRoma } from '../lib/organico';
-import { caricaDisponibilita, caricaGiorniFerie, caricaStoricoNegozio, puoLavorareIl, MESI_STORICO_PROPRIO, type DatiOrganico } from '../lib/organicoDati';
+import { caricaDisponibilita, caricaGiorniFerie, caricaStoricoNegozio, puoLavorareIl, MESI_STORICO_PROPRIO, negozioESede, type DatiOrganico } from '../lib/organicoDati';
 import { fasceDelle, fasciaIl, testoAccordo, type Accordo } from '../lib/accordiOrario';
 import { avvisiMossa as avvisiDellaMossa, esitoMossa, giornoEsteso, mossePossibili, type ContestoSpostamenti, type MossaTurno } from '../lib/spostaTurni';
 import { eseguiMossaSuShifts } from '../lib/spostaTurniDb';
 import SpostaTurnoModal from './SpostaTurnoModal';
 import { caricaTrasferte, copertureVerso, doveTrasferta, orePerData, oreTrasferta, type Trasferta } from '../lib/trasferte';
 import {
-  NOMI_GIORNO_BREVI, costruisciGiorni, opzioniGiorni, regoleDaRiga, giorniDellaSettimana, giornoIso, lunediDi, oreLavorate, oreEMinuti, eventiDelNegozio, eventiDelGiorno, personeInPiu,
+  NOMI_GIORNO_BREVI, costruisciGiorni, opzioniGiorni, regoleDaRiga, regoleDellaSede, giorniDellaSettimana, giornoIso, lunediDi, oreLavorate, oreEMinuti, eventiDelNegozio, eventiDelGiorno, personeInPiu,
   REGOLE_DEFAULT, minuti, copertura, mancanza, type EventoNegozio, type GiornoPiano, type RegoleTurni, type Turno,
 } from '../lib/turni';
 import { turniCheValgono, quotaSettimanaDelMese, type PianoDelMese } from '../lib/turniFuoriMese';
@@ -209,6 +209,8 @@ let ultimoMeseScelto: string | null = null;
 export default function PianiMensili({ companyId, outletId, nomeNegozio, dati, puoScrivere }: Props) {
   // Prima della data di apertura il negozio e' chiuso: nessun turno.
   const apertura = dati.negozi.find((n) => n.id === outletId)?.opening_date ?? null;
+  // la Sede è un ufficio (Patrizio, 18/12/2026): festivi chiusi, settimana di 5 giorni, niente MODA
+  const sede = negozioESede(dati.negozi.find((n) => n.id === outletId));
   const nomeNegozioDi = (id: string) => { const n = dati.negozi.find((x) => x.id === id); return n ? (n.name ?? n.code ?? 'negozio') : 'altro negozio'; };
   const { toast } = useToast();
   // conferme dentro il gestionale, non del browser (Patrizio, 26/11/2026)
@@ -369,7 +371,7 @@ export default function PianiMensili({ companyId, outletId, nomeNegozio, dati, p
           supabase.from('outlet_special_days').select('*').eq('outlet_id', outletId).gte('data', dateMese[0]).lte('data', dateMese[dateMese.length - 1]),
         ]);
         if (!vivo) return;
-        const regoleQui = regoleDaRiga(rr.data as Parameters<typeof regoleDaRiga>[0]);
+        const regoleQui = regoleDellaSede(regoleDaRiga(rr.data as Parameters<typeof regoleDaRiga>[0]), sede);
         setRegolePiano(regoleQui);
         // i giorni in cui lo straordinario e' ammesso (giorni caldi ed eventi): servono a
         // ricalcolarlo dopo una modifica a mano (Patrizio, 12/11/2026); solo dove ci sono i giorni caldi
@@ -392,14 +394,14 @@ export default function PianiMensili({ companyId, outletId, nomeNegozio, dati, p
         if (!vivo) return;
         setGiorniApertura(new Map(costruisciGiorni(dateMese,
           (oo.data as { giorno: number; chiuso: boolean; apre: string | null; chiude: string | null }[]) ?? [], [],
-          (sp.data as { data: string; chiuso: boolean; apre: string | null; chiude: string | null; persone_extra: number; nota: string | null }[]) ?? [], [], apertura)
+          (sp.data as { data: string; chiuso: boolean; apre: string | null; chiude: string | null; persone_extra: number; nota: string | null }[]) ?? [], [], apertura, opzioniGiorni(regoleQui))
           .map((g) => [g.data, { apre: g.chiuso ? g.apre : aperturaConPulizie(g.data, g.apre, serviziQui), chiude: g.chiude, chiuso: g.chiuso, ...(g.chiusura ? { chiusura: g.chiusura } : {}) }])));
         setFerieMese(fe.filter((x) => STATI_FERIE_APPROVATE.includes(x.stato_richiesta) && GIORNI_FERIE_VALIDI.includes(x.stato_giorno)));
-        setGiorniMax(Number((rr.data as { giorni_lavoro_max?: number } | null)?.giorni_lavoro_max ?? 6));
+        setGiorniMax(regoleQui.giorniLavoroMax);
       } catch { setFerieMese([]); setGiorniVoce([]); }
     })();
     return () => { vivo = false; };
-  }, [aperto, versione, companyId, outletId, dateMese, ha408]);
+  }, [aperto, versione, companyId, outletId, dateMese, ha408, sede]);
 
   // Chi lavora in questo negozio nel mese.
   const persone = useMemo(() => dati.schede
@@ -452,7 +454,7 @@ export default function PianiMensili({ companyId, outletId, nomeNegozio, dati, p
     let servizi: Awaited<ReturnType<typeof caricaServizi>> = null;
     try { servizi = await caricaServizi(outletId, tutte[0], tutte[tutte.length - 1]); }
     catch (e) { toast({ type: 'error', message: `Piano non calcolato: ${e instanceof Error ? e.message : 'errore'}. Riprova fra poco.` }); return null; }
-    const regole = { ...regoleDaRiga(r.data as Parameters<typeof regoleDaRiga>[0]), servizi };
+    const regole = { ...regoleDellaSede(regoleDaRiga(r.data as Parameters<typeof regoleDaRiga>[0]), sede), servizi };
     // le scelte del negozio sui giorni caldi (12/11/2026): dove sono spente i giorni restano quelli di prima
     const giorni = costruisciGiorni(tutte, orari, (f.data as { giorno: number; dalle: string; alle: string; persone: number; origine: string }[]) ?? [],
       (s.data as { data: string; chiuso: boolean; apre: string | null; chiude: string | null; persone_extra: number; nota: string | null }[]) ?? [], eventi, apertura, opzioniGiorni(regole));
@@ -1578,7 +1580,7 @@ export default function PianiMensili({ companyId, outletId, nomeNegozio, dati, p
       const giorni = costruisciGiorni(dateMese,
         (oo.data as { giorno: number; chiuso: boolean; apre: string | null; chiude: string | null }[]) ?? [], [],
         (sp.data as { data: string; chiuso: boolean; apre: string | null; chiude: string | null; persone_extra: number; nota: string | null }[]) ?? [],
-        eventiDelNegozio((ev.data as EventoNegozio[]) ?? [], outletId), apertura);
+        eventiDelNegozio((ev.data as EventoNegozio[]) ?? [], outletId), apertura, opzioniGiorni(regolePiano));
       const finestre = suggerisciFinestre({
         giorni, atteso, regole: regolePiano, ore,
         turni: turniPiano.map((t) => ({ employeeId: t.employee_id, data: t.data, inizio: t.inizio, fine: t.fine, pausaMinuti: t.pausa_minuti })),

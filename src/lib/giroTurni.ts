@@ -16,6 +16,7 @@ import {
   REGOLE_DEFAULT, type GiornoPiano, type PersonaTurni, type RegoleTurni, type Turno,
 } from './turni';
 import { applicaServizi } from './serviziNegozio';
+import { festivitaItaliane } from './ferieRichiesta';
 import { fabbisognoDaTraffico, tettoDelLunedi } from './pianoMensile';
 import { derogheSettimana, sceltePerLaSettimana, coppieDeiLunedi, type Deroga } from './ottimizzaTurni';
 
@@ -33,6 +34,8 @@ export interface PersonaGiro {
   trasfOre: Record<string, number>;
   /** ore gia' nei turni dei giorni dell'altro mese delle settimane a cavallo, per giorno */
   oreFuori: Record<string, number>;
+  /** in Sede, i festivi chiusi dei feriali: la loro quota di contratto (ore settimanali / 5) non si lavora */
+  festeOre?: Record<string, number>;
 }
 
 /** Il contesto del mese, fotografato all'invio. */
@@ -146,6 +149,11 @@ export function costruisciContesto(args: {
       ferieOre: oggetto(new Map([...p.ferieOre].filter(([d]) => nelMese.has(d)))),
       trasfOre: oggetto(new Map([...p.trasfOre].filter(([d]) => nelMese.has(d)))),
       oreFuori: oggetto(args.oreFuoriMese.get(p.id)),
+      // la Sede chiude nei festivi (18/12/2026): il festivo di un feriale vale la sua quota di contratto
+      ...(args.regole.ufficio && p.oreSett ? { festeOre: Object.fromEntries(base
+        // una ferie registrata nel festivo toglie gia' le sue ore: niente doppio sconto
+        .filter((g) => g.chiuso && giornoIso(g.data) <= 5 && !!festivitaItaliane(Number(g.data.slice(0, 4)))[g.data] && !p.ferieOre.has(g.data))
+        .map((g) => [g.data, (p.oreSett ?? 0) / 5])) } : {}),
     })),
     guida: args.guida,
     giornoLibero: oggetto(args.giornoLibero),
@@ -169,7 +177,7 @@ export function oreDisponibiliSettimana(p: PersonaGiro, lunedi: string, dateMese
   const settimana = giorniDellaSettimana(lunedi);
   const qui = settimana.filter((d) => dateMese.includes(d));
   const fuori = settimana.filter((d) => !dateMese.includes(d));
-  return Math.max(0, p.oreSett - somma(p.ferieOre, qui) - somma(p.trasfOre, qui) - somma(p.oreFuori, fuori));
+  return Math.max(0, p.oreSett - somma(p.ferieOre, qui) - somma(p.trasfOre, qui) - somma(p.festeOre ?? {}, qui) - somma(p.oreFuori, fuori));
 }
 
 /** La pausa per un turno scritto a mano: la piu' corta che rispetta le regole del negozio. */

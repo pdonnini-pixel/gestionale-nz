@@ -21,10 +21,10 @@ import {
   organicoAllaData, personaAllaData, nomePersona, formattaDataBreve, oggiRoma, aggiungiGiorni, giorniTra,
   type PersonaOggi,
 } from '../lib/organico';
-import { caricaGiorniFerie, caricaOrganico, caricaStoricoNegozio, nomeNegozio, MESI_STORICO_PROPRIO, type DatiOrganico } from '../lib/organicoDati';
+import { caricaGiorniFerie, caricaOrganico, caricaStoricoNegozio, nomeNegozio, MESI_STORICO_PROPRIO, negozioESede, type DatiOrganico } from '../lib/organicoDati';
 import { attesoDelleDate, fabbisognoDaTraffico, type StoricoTraffico } from '../lib/pianoMensile';
 import {
-  costruisciGiorni, opzioniGiorni, giorniDellaSettimana, lunediDi, personeInPiu, regoleDaRiga, type RegoleTurni,
+  costruisciGiorni, opzioniGiorni, giorniDellaSettimana, lunediDi, personeInPiu, regoleDaRiga, regoleDellaSede, type RegoleTurni,
   type FasciaFabbisogno, type GiornoSpeciale, type OrarioGiornoTipo,
 } from '../lib/turni';
 
@@ -113,11 +113,11 @@ export default function PianoFerie({ companyId }: Props) {
     const base = costruisciGiorni(date, orari.filter((o) => o.outlet_id === negozio), fasce.filter((f) => f.outlet_id === negozio), sp,
       [], dati.negozi.find((n) => n.id === negozio)?.opening_date ?? null,
       // festivi caldi come nei turni (12/11/2026): dove il negozio non li ha, niente cambia
-      opzioniGiorni(regoleNegozi.get(negozio) ?? regoleDaRiga(null)));
+      opzioniGiorni(regoleDellaSede(regoleNegozi.get(negozio) ?? regoleDaRiga(null), negozioESede(dati.negozi.find((n) => n.id === negozio)))));
     const presenti = (d: string) => dati.schede.map((x) => personaAllaData(x, dati.eventi, d)).filter((p) => p.outletId === negozio && p.stato === 'in_servizio');
     const moda = storico?.outletId === negozio ? attesoDelleDate(storico.storico, date) : null;
     if (!moda || !moda.atteso.size) return { giorni: base, presenti, moda: null };
-    const regole = regoleNegozi.get(negozio) ?? regoleDaRiga(null);
+    const regole = regoleDellaSede(regoleNegozi.get(negozio) ?? regoleDaRiga(null), negozioESede(dati.negozi.find((n) => n.id === negozio)));
     return {
       // con la regola delle due persone del negozio, come i turni (Patrizio, 30/10/2026)
       giorni: fabbisognoDaTraffico(base, moda.atteso, regole, new Map(date.map((d) => [d, presenti(d).length])), personeInPiu(date, sp)),
