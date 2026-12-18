@@ -22540,6 +22540,7 @@ export type Database = {
           address: string | null
           admin_cost_monthly: number | null
           advance_payment: number | null
+          affitto_senza_fattura: boolean
           bp_status: string | null
           brand: string | null
           cap: string | null
@@ -22604,6 +22605,7 @@ export type Database = {
           address?: string | null
           admin_cost_monthly?: number | null
           advance_payment?: number | null
+          affitto_senza_fattura?: boolean
           bp_status?: string | null
           brand?: string | null
           cap?: string | null
@@ -22668,6 +22670,7 @@ export type Database = {
           address?: string | null
           admin_cost_monthly?: number | null
           advance_payment?: number | null
+          affitto_senza_fattura?: boolean
           bp_status?: string | null
           brand?: string | null
           cap?: string | null

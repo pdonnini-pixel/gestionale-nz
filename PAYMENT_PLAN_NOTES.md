@@ -2717,3 +2717,12 @@ Regole:
   importo esatto e banca. Due bonifici con lo stesso importo restano a mano.
 - Prova su Zago dentro una transazione annullata: un movimento da −7.930,07 ha chiuso da
   solo il pacchetto 1 GGZ (5 fatture, la 15357/01 a 9.106,26 con la NC 14247/01 consumata).
+
+## Affitto senza fattura (migration 590, 18/12/2026)
+
+Un negozio con il proprietario privato non riceve fatture d'affitto: senza niente il suo affitto nei conti (Dashboard, Confronto Outlet, Relazione ai soci) vale zero. `outlets.affitto_senza_fattura = true` fa contare a `v_costi_outlet_da_fatture` il `rent_monthly` della scheda mese per mese, gruppo `locazione`, da `COALESCE(rent_start_date, contract_start)` al minore fra `contract_end`, `closing_date` e il mese corrente.
+
+- Oggi è segnato solo **Zago Forte dei Marmi** (locatore Benedetti, `ZAGO_ONLY_20261218_591`), con `rent_start_date` al 01/01/2026 perché le fatture di Zago nel gestionale partono da gennaio 2026.
+- Il segno non ha ancora un interruttore nella pagina: si mette e si toglie dal database.
+- **Se per un negozio segnato arrivano fatture d'affitto, il segno va tolto subito**, altrimenti l'affitto si conta due volte (fatture più canone della scheda).
+- L'aumento ISTAT si recepisce cambiando `rent_monthly` nella scheda.
