@@ -550,11 +550,12 @@ const SCENARIOS = {
 
       // 7. Conferma, bozza, calendario.
       await page.locator('input[placeholder="Nome"]').fill('Commessa Esempio')
-      await scrollTo(page, 'label', 'Chi ha fatto la chiusura', 'start')
+      await scrollTo(page, 'p', 'Non riesci a far tornare', 'start')
       await shot('8_conferma.png', [
         { n: 14, text: 'Conferma chiusura', sel: 'button', side: 'corner' },
         { n: 15, text: 'Salva bozza', sel: 'button', side: 'corner' },
         { n: 16, text: 'Novembre 2026', sel: 'section', side: 'corner' },
+        { n: 17, text: 'Chiedi aiuto', sel: 'button', side: 'corner' },
       ], { navigated: false })
     },
   },

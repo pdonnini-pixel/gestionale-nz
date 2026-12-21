@@ -1594,6 +1594,10 @@ export const PAGE_GUIDES: PageGuide[] = [
         ]
       },
       {
+        "heading": "Controllo con la foto e «Chiedi aiuto»",
+        "body": "Quando la foto dello scontrino di chiusura è stata letta e hai scritto il totale, sotto le righe dei pagamenti compare il riquadro del controllo con la foto: verde se i numeri tornano, giallo se qualcosa non torna. Mette a confronto tre voci: il corrispettivo dello scontrino con il totale che hai scritto, le chiusure dei POS della foto con le righe POS, e i contanti che risultano dal conto (corrispettivo più fatture meno POS e altri mezzi) con la riga Contanti. La riga che non torna è in rosso con la differenza, e sotto c'è scritto cosa controllare. Il caso più frequente, nato a Valdichiana il 20/12/2026: il POS è giusto, ma il registratore divide i pagamenti contando anche gli scontrini annullati (già stornati sul POS) o una carta battuta come contanti, quindi i suoi contanti sono più alti di quelli veri. Allora il riquadro lo dice e il pulsante \"Scrivi totale … e contanti …\" mette il corrispettivo dello scontrino e i contanti giusti, con la nota; dopo ricontali, perché fondo e da versare devono tornare con quelli. Lo stesso pulsante compare nell'avviso al centro \"Il totale non è quello della foto\". Se non riesci comunque a far tornare la chiusura, non lasciarla a metà: tocca \"Chiedi aiuto\" sopra i pulsanti in fondo, scrivi cosa non ti torna e invia. La chiusura si salva in bozza e l'amministrazione riceve subito per mail i numeri scritti, quelli letti dalla foto e il tuo messaggio; rispondendo, scrive al negozio. Quando ti hanno risposto, sistema e conferma la chiusura."
+      },
+      {
         "heading": "2. Spese cassa e rimborsi a cliente",
         "body": "Ogni uscita pagata con i contanti del negozio è una riga a sé, e ci sono tre tipi. \"Spesa cassa\" ha importo, descrizione e il pulsante per fotografare lo scontrino (facoltativo, ma senza foto potrà esserti chiesto un chiarimento). \"Rimborso a cliente\" ha importo e una nota di spiegazione obbligatoria, nessuna foto. \"Fattura pagata in contanti\" serve quando con i soldi della cassa si paga la fattura di un fornitore: importo, fornitore e numero della fattura (obbligatori) e la foto della fattura; i soldi escono dal cassetto ma il costo resta quello della fattura e non viene contato due volte nei costi del negozio. Se scrivi fornitore e numero, il gestionale trova quella fattura nello Scadenzario e la segna pagata in contanti con la data di questa chiusura, senza che nessuno debba farlo a mano (per chiuderne una ancora aperta aspetta che la chiusura sia verificata con la banca e che la cassa torni). Tutti e tre riducono il contante atteso in cassa. Il totale della sezione compare in alto a destra; una riga si toglie con il cestino. Importante: la spesa va scritta nella chiusura dello stesso giorno in cui si paga. Scritta giorni dopo, la cassa risulta in ammanco anche se i conti sono giusti (è il caso di Palmanova del 3 novembre 2026).",
         "steps": [
@@ -1633,6 +1637,10 @@ export const PAGE_GUIDES: PageGuide[] = [
       }
     ],
     "faq": [
+      {
+        "q": "Non riesco a far tornare la chiusura: cosa faccio?",
+        "a": "Guarda il riquadro del controllo con la foto sotto le righe dei pagamenti: dice quale voce non torna (corrispettivo, POS o contanti) e di quanto, e quando il POS è giusto propone con un pulsante il totale e i contanti corretti. Se ancora non torna, tocca \"Chiedi aiuto\" in fondo alla pagina: la chiusura si salva in bozza e l'amministrazione riceve subito i numeri e la foto. Non andare via con la chiusura in bozza senza averlo fatto."
+      },
       {
         "q": "Ho fatto la foto ma il numero proposto è sbagliato: cosa faccio?",
         "a": "Correggi il campo a mano: la lettura automatica è solo una proposta e non sostituisce mai quello che scrivi. Il chip sotto la foto resterà arancione con il valore letto, così chi controlla vede la differenza; se la foto è sfocata o tagliata, rifalla con \"Altra foto\" e usa \"riprova\"."
