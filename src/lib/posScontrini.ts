@@ -259,3 +259,46 @@ export function previousDayReceiptNote(amount: number, previousDate: string | nu
   const day = previousDate ? ` il ${previousDate.split('-').reverse().join('/')}` : ' il giorno prima'
   return `Il corrispettivo comprende ${euro} € di uno scontrino pagato col POS${day} ed emesso oggi: l'incasso è nella chiusura di quel giorno.`
 }
+
+// ─── Righe POS uguali alla foto (Patrizio, 21/12/2026) ───────────────────
+// Valmontone, 20/12/2026: la foto aveva la chiusura del POS (4.390,04 €), la
+// cassiera ha lasciato le righe POS a zero e ha scritto l'importo solo nella
+// nota. Regola: se nella foto c'è lo scontrino di un POS, la sua riga deve
+// avere lo stesso importo, al centesimo, e la chiusura non si conferma finché
+// non è così. Si guarda riga per riga e solo le righe che hanno uno scontrino
+// nella foto: un POS che nella foto non compare non si può controllare (misura
+// del 21/12 sugli ultimi due mesi: Brugnato 07/12, foto con un solo POS).
+// Unica eccezione: il POS rimasto aperto il giorno prima, già gestito dalla
+// pagina, dove la riga vale la foto meno le vendite di quel giorno.
+
+export interface PosRowMismatch {
+  channelId: string
+  /** Importo dello scontrino (o degli scontrini) del POS nella foto. */
+  photo: number
+  /** Importo scritto nella riga; 0 se vuota. */
+  typed: number
+}
+
+export function posRowsVsPhoto(i: {
+  isClosedDay: boolean
+  /** Scontrini della foto già assegnati alle righe (assignPosReceipts). */
+  byChannel: Record<string, PosChannelAssignment>
+  /** Righe POS scritte (id → euro; vuota = 0). */
+  typed: Record<string, number>
+  /** POS rimasto aperto il giorno prima (0 se non c'era). */
+  previousOpen: number
+}): PosRowMismatch[] {
+  if (i.isClosedDay) return []
+  const out: PosRowMismatch[] = []
+  for (const [id, a] of Object.entries(i.byChannel)) {
+    if (!(id in i.typed) || !(a.total > 0)) continue
+    const typed = r2(i.typed[id] ?? 0)
+    if (Math.abs(typed - a.total) >= 0.005) out.push({ channelId: id, photo: r2(a.total), typed })
+  }
+  if (out.length === 0) return out
+  // POS non chiuso ieri: le righe scendono sotto la foto esattamente di quelle vendite.
+  const sotto = r2(out.reduce((s, m) => s + (m.photo - m.typed), 0))
+  const tuttiSotto = out.every((m) => m.typed > 0 && m.typed < m.photo)
+  if (i.previousOpen > 0 && tuttiSotto && Math.abs(sotto - i.previousOpen) < 0.01) return []
+  return out
+}

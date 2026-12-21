@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { assignPosReceipts, sameTerminalId, posReceiptsFrom, openPosTotal, posCarryOver, carryOverChannel, carryOverNote, pendingReceiptNote, receiptFromPreviousDay, previousDayReceiptNote, type PosChannelLite } from './posScontrini'
+import { assignPosReceipts, sameTerminalId, posReceiptsFrom, openPosTotal, posCarryOver, carryOverChannel, carryOverNote, pendingReceiptNote, receiptFromPreviousDay, previousDayReceiptNote, posRowsVsPhoto, type PosChannelLite } from './posScontrini'
 
 // Righe di Barberino come sono in anagrafica (06/11/2026)
 const BARBERINO: PosChannelLite[] = [
@@ -143,5 +143,30 @@ describe('posCarryOver: POS aperto ieri e fattura nello stesso giorno', () => {
       .toEqual({ excess: 40, fromPreviousDay: true })
     expect(posCarryOver({ isClosedDay: false, rtElectronic: 100, posTyped: 140, previousOpen: 40, invoicesTotal: 30 }))
       .toEqual({ excess: 40, fromPreviousDay: true })
+  })
+})
+
+describe('posRowsVsPhoto', () => {
+  const a = (total: number) => ({ total, receipts: [] })
+  it('Valmontone 20/12/2026: righe POS vuote con la chiusura nella foto', () => {
+    expect(posRowsVsPhoto({ isClosedDay: false, byChannel: { mps: a(4039.07), amex: a(350.97) }, typed: { mps: 0, amex: 0, bcc: 0 }, previousOpen: 0 }))
+      .toEqual([{ channelId: 'mps', photo: 4039.07, typed: 0 }, { channelId: 'amex', photo: 350.97, typed: 0 }])
+  })
+  it('importo diverso dallo scontrino, anche di pochi centesimi', () => {
+    expect(posRowsVsPhoto({ isClosedDay: false, byChannel: { mps: a(2502.16) }, typed: { mps: 2502.07 }, previousOpen: 0 }))
+      .toEqual([{ channelId: 'mps', photo: 2502.16, typed: 2502.07 }])
+  })
+  it('righe uguali alla foto: nessun blocco', () => {
+    expect(posRowsVsPhoto({ isClosedDay: false, byChannel: { mps: a(6009.78), amex: a(32.7) }, typed: { mps: 6009.78, amex: 32.7 }, previousOpen: 0 })).toEqual([])
+  })
+  it('un POS che nella foto non c\'è non si controlla', () => {
+    expect(posRowsVsPhoto({ isClosedDay: false, byChannel: { mps: a(40.6) }, typed: { mps: 40.6, bcc: 1303.2 }, previousOpen: 0 })).toEqual([])
+  })
+  it('POS aperto ieri: la riga vale la foto meno le vendite di ieri', () => {
+    expect(posRowsVsPhoto({ isClosedDay: false, byChannel: { mps: a(972.96) }, typed: { mps: 827.4 }, previousOpen: 145.56 })).toEqual([])
+    expect(posRowsVsPhoto({ isClosedDay: false, byChannel: { mps: a(972.96) }, typed: { mps: 800 }, previousOpen: 145.56 })).toHaveLength(1)
+  })
+  it('giorno chiuso: niente controllo', () => {
+    expect(posRowsVsPhoto({ isClosedDay: true, byChannel: { mps: a(10) }, typed: { mps: 0 }, previousOpen: 0 })).toEqual([])
   })
 })
