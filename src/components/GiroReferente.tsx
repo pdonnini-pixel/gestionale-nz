@@ -39,7 +39,8 @@ export default function GiroReferente(props: {
   const { toast } = useToast()
   const [pin, setPin] = useState<PinGuida | null | undefined>(undefined)
   const [nota, setNota] = useState('')
-  // giro di prova (migration 533): l'account di cassa con cui si prova
+  // giro di prova (migration 533): l'account di cassa con cui si prova, oppure (migration 597) il
+  // profilo della persona dell'elenco HR che fa la referente della prova
   const [prova, setProva] = useState(false)
   const [cassaProva, setCassaProva] = useState('')
   const [lavoro, setLavoro] = useState(false)
@@ -83,7 +84,7 @@ export default function GiroReferente(props: {
   }
 
   const invia = (giaControllato: ContestoGiro | null = null) => esegui(async () => {
-    if (prova && !cassaProva) { toast({ type: 'error', message: 'Per la prova scegli l\'account di cassa con cui la fai.' }); return }
+    if (prova && !cassaProva) { toast({ type: 'error', message: 'Per la prova scegli chi fa la referente: un account di cassa o il profilo di una persona.' }); return }
     const ctx = giaControllato ?? await props.contesto()
     if (!ctx) return
     if (!giaControllato) {
@@ -140,7 +141,7 @@ export default function GiroReferente(props: {
 
       {aperto && giro?.prova && (
         <p className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-amber-900">
-          <strong>Giro di prova.</strong> Lo vede solo l'account di cassa scelto, le mail arrivano solo a chi l'ha mandato, approvare non cambia i turni veri e «Pubblica» non pubblica niente. I turni del piano restano modificabili come sempre.
+          <strong>Giro di prova.</strong> Lo vede solo chi fa la referente della prova (l'account di cassa o la persona scelta), le mail arrivano solo a chi l'ha mandato e a quella persona, approvare non cambia i turni veri e «Pubblica» non pubblica niente. I turni del piano restano modificabili come sempre.
         </p>
       )}
 
@@ -160,7 +161,7 @@ export default function GiroReferente(props: {
               {!pin.telefono && !pin.referente?.profilo && !pin.vice?.profilo && <li className="text-amber-800">Né referente né vice hanno un profilo del gestionale collegato, e il negozio non ha l'accesso di cassa: la mail non parte e nessuno potrà aprire il piano.</li>}
             </ul>
           )}
-          {props.puoAgire && pin?.telefoni && pin.telefoni.length > 0 && (
+          {props.puoAgire && ((pin?.telefoni?.length ?? 0) > 0 || (pin?.profili_prova?.length ?? 0) > 0) && (
             <div className="rounded-lg border border-amber-200 bg-amber-50/60 px-3 py-2 text-xs text-amber-900 space-y-1.5">
               <label className="flex items-center gap-2 font-medium">
                 <input type="checkbox" checked={prova} onChange={(e) => { setProva(e.target.checked); if (!e.target.checked) setCassaProva('') }} />
@@ -168,10 +169,19 @@ export default function GiroReferente(props: {
               </label>
               {prova && (
                 <>
-                  <p>Lo vede solo l'account di cassa che scegli qui, le mail arrivano solo a te, approvare non cambia i turni e «Pubblica» non pubblica niente. Usa un accesso diverso da quello del computer del negozio, così la referente non la vede. Finché la prova è aperta non si manda il giro vero.</p>
+                  <p>Scegli chi fa la referente nella prova: un account di cassa oppure il profilo di una persona, che entra con il suo accesso senza PIN. La vede solo chi scegli, approvare non cambia i turni e «Pubblica» non pubblica niente. Le mail arrivano solo a te e, se scegli una persona, a lei quelle per la referente. Finché la prova è aperta non si manda il giro vero.</p>
                   <select value={cassaProva} onChange={(e) => setCassaProva(e.target.value)} className="rounded border border-amber-300 bg-white px-2 py-1 text-sm">
-                    <option value="">Scegli l'account di cassa della prova…</option>
-                    {pin.telefoni.map((t) => <option key={t.id} value={t.id}>{t.email ?? t.id}</option>)}
+                    <option value="">Chi fa la referente nella prova…</option>
+                    {(pin?.profili_prova?.length ?? 0) > 0 && (
+                      <optgroup label="Una persona, con il suo profilo">
+                        {(pin?.profili_prova ?? []).map((t) => <option key={t.id} value={t.id}>{t.nome ?? t.email ?? t.id}{t.nome && t.email ? ` (${t.email})` : ''}</option>)}
+                      </optgroup>
+                    )}
+                    {(pin?.telefoni?.length ?? 0) > 0 && (
+                      <optgroup label="Un account di cassa del negozio, con il PIN">
+                        {(pin?.telefoni ?? []).map((t) => <option key={t.id} value={t.id}>{t.email ?? t.id}</option>)}
+                      </optgroup>
+                    )}
                   </select>
                 </>
               )}

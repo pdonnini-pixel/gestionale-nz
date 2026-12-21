@@ -104,6 +104,8 @@ export interface PinGuida {
   telefono: boolean;
   /** gli account di cassa del negozio, per scegliere quello della prova (assente prima della 533) */
   telefoni?: { id: string; email: string | null }[];
+  /** i profili dell'elenco HR che possono fare la referente della prova al posto della cassa (migration 597) */
+  profili_prova?: { id: string; email: string | null; nome: string | null }[];
 }
 
 /** Chi fra referente e vice ha il PIN attivo, e se il negozio ha l'account di cassa. Null se la 531 manca. */
@@ -141,10 +143,10 @@ export async function datiNegozio(): Promise<NegozioGiro[] | null> {
 }
 
 /** I piani che aspettano chi e' entrata con il suo profilo (avviso all'accesso). Vuoto se la 581 manca. */
-export async function giriDaGuardare(): Promise<{ outlet: string; mese: string; stato: StatoGiro }[]> {
+export async function giriDaGuardare(): Promise<{ outlet: string; mese: string; stato: StatoGiro; prova?: boolean }[]> {
   const { data, error } = await db.rpc('turni_giro_da_guardare');
   if (error) return [];
-  return (data ?? []) as { outlet: string; mese: string; stato: StatoGiro }[];
+  return (data ?? []) as { outlet: string; mese: string; stato: StatoGiro; prova?: boolean }[];
 }
 
 type Esito<T> = (T & { errore: null }) | { errore: string };
