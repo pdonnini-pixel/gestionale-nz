@@ -125,3 +125,14 @@ describe('scontrino emesso il giorno dopo (Roma Soratte 9-10/12/2026)', () => {
     expect(previousDayReceiptNote(16.9, '2026-12-09')).toContain('16,90 € di uno scontrino pagato col POS il 09/12/2026')
   })
 })
+
+describe('posCarryOver con le fatture', () => {
+  it('Barberino 20/12/2026: il POS supera il registratore della parte di fattura pagata col POS', () => {
+    // RT elettronico 5.986,08; POS scritti come la foto 6.009,78 + 32,70; fattura 160,95
+    expect(posCarryOver({ isClosedDay: false, rtElectronic: 5986.08, posTyped: 6042.48, previousOpen: 0, invoicesTotal: 160.95 })).toBeNull()
+  })
+  it('oltre la fattura resta l\'avviso, sulla parte che la fattura non spiega', () => {
+    expect(posCarryOver({ isClosedDay: false, rtElectronic: 100, posTyped: 200, previousOpen: 0, invoicesTotal: 30 }))
+      .toEqual({ excess: 70, fromPreviousDay: false })
+  })
+})

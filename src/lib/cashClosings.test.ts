@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { EXPENSE_KINDS_OUT, EXPENSE_KIND_LABELS, parseAmount, formatAmount, computeQuadrature, monthDays, addDaysIso, attachmentPath, kindForTarget, extractedAmount, extractedSummary, bankStatusMark, budgetTargets, proposeConsuntivo, closingIncasso, BUDGET_VAT_RATE, eveningDeviation, deviationBand, weekStartIso, closingBlockers, pendingLooksLikeExpected, totalMissingFromPhoto, totalDifferentFromPhoto, corrispettivoDaFoto, cancelledCashNotCollected, depositTotals, depositPhotoBelongs, usualCashFloat, unusualCashFloat } from './cashClosings'
+import { EXPENSE_KINDS_OUT, EXPENSE_KIND_LABELS, parseAmount, formatAmount, computeQuadrature, monthDays, addDaysIso, attachmentPath, kindForTarget, extractedAmount, extractedSummary, bankStatusMark, budgetTargets, proposeConsuntivo, closingIncasso, BUDGET_VAT_RATE, eveningDeviation, deviationBand, weekStartIso, closingBlockers, pendingLooksLikeExpected, totalMissingFromPhoto, totalDifferentFromPhoto, corrispettivoDaFoto, cancelledCashNotCollected, depositTotals, depositPhotoBelongs, usualCashFloat, unusualCashFloat, invoicePaymentsMissing, invoicePaymentsNote } from './cashClosings'
 
 describe('kindForTarget', () => {
   it('associa a ogni riga il documento atteso', () => {
@@ -546,5 +546,31 @@ describe('unusualCashFloat', () => {
     expect(unusualCashFloat({ isClosedDay: false, cashFloatDeclared: 3360.3, usual: null })).toBeNull()
     expect(unusualCashFloat({ isClosedDay: false, cashFloatDeclared: null, usual: 504 })).toBeNull()
     expect(unusualCashFloat({ isClosedDay: true, cashFloatDeclared: 3360.3, usual: 504 })).toBeNull()
+  })
+})
+
+describe('invoicePaymentsMissing (Barberino, 20/12/2026)', () => {
+  const base = {
+    isClosedDay: false, invoicesTotal: 160.95, receiptsDifference: 160.95, cashDifference: 104.55,
+    posTyped: { mps: 5953.38, amex: 32.7 }, posFromPhoto: { mps: 6009.78, amex: 32.7 },
+  }
+  it('POS dalla foto, il resto in contanti quando la cassa ha proprio quell\'eccedenza', () => {
+    expect(invoicePaymentsMissing(base)).toEqual({ pos: { mps: 56.4 }, cash: 104.55 })
+  })
+  it('niente proposta se l\'eccedenza di cassa non è la parte in contanti', () => {
+    expect(invoicePaymentsMissing({ ...base, cashDifference: 50 })).toBeNull()
+    expect(invoicePaymentsMissing({ ...base, cashDifference: null })).toBeNull()
+  })
+  it('niente proposta senza fatture, se quadra, o se manca più della fattura', () => {
+    expect(invoicePaymentsMissing({ ...base, invoicesTotal: 0 })).toBeNull()
+    expect(invoicePaymentsMissing({ ...base, receiptsDifference: 0 })).toBeNull()
+    expect(invoicePaymentsMissing({ ...base, receiptsDifference: 200 })).toBeNull()
+  })
+  it('fattura tutta col POS: cassa che quadra', () => {
+    expect(invoicePaymentsMissing({ ...base, receiptsDifference: 56.4, invoicesTotal: 56.4, cashDifference: 0 })).toEqual({ pos: { mps: 56.4 }, cash: 0 })
+  })
+  it('nota leggibile', () => {
+    expect(invoicePaymentsNote({ pos: { mps: 56.4 }, cash: 104.55 }, { mps: 'POS MPS' }))
+      .toBe('Fattura pagata 56,40 € con POS MPS e 104,55 € in contanti: il registratore non la comprende, quindi gli importi sono aggiunti alle righe dei pagamenti.')
   })
 })

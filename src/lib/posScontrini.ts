@@ -158,6 +158,13 @@ export interface CarryOverInput {
   posTyped: number
   /** Somma degli scontrini «non chiusa» della chiusura precedente (0 se nessuno o ignoto). */
   previousOpen: number
+  /**
+   * Fatture della giornata (righe «fattura»). Una fattura pagata col POS è
+   * nella chiusura del POS ma non nel pagato elettronico del registratore,
+   * che la fattura non la vede: fino a questo importo l'eccedenza è spiegata.
+   * Barberino, 20/12/2026: fattura 160,95 pagata 56,40 POS e 104,55 contanti.
+   */
+  invoicesTotal?: number
 }
 
 export interface CarryOver {
@@ -178,7 +185,7 @@ export interface CarryOver {
  */
 export function posCarryOver(i: CarryOverInput): CarryOver | null {
   if (i.isClosedDay || i.rtElectronic == null) return null
-  const excess = r2(i.posTyped - i.rtElectronic)
+  const excess = r2(i.posTyped - i.rtElectronic - Math.max(0, i.invoicesTotal ?? 0))
   if (excess < 0.01) return null
   const fromPreviousDay = i.previousOpen > 0 && Math.abs(excess - i.previousOpen) < 0.01
   return { excess, fromPreviousDay }

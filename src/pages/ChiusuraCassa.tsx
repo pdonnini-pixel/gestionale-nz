@@ -43,7 +43,7 @@ import {
   parseAmount, formatAmount, formatEuro, computeQuadrature, todayIso, addDaysIso, monthDays,
   formatDateIt, MESI_IT, attachmentPath, compressImage, extractedAmount, extractedNumber, corrispettivoDaFoto,
   eveningDeviation, DEVIATION_LABELS, type DayTargetRow, type DeviationLine,
-  closingBlockers, pendingLooksLikeExpected, totalMissingFromPhoto, totalDifferentFromPhoto, cancelledCashNotCollected, EXPENSE_KINDS_OUT,
+  closingBlockers, pendingLooksLikeExpected, totalMissingFromPhoto, totalDifferentFromPhoto, cancelledCashNotCollected, invoicePaymentsMissing, invoicePaymentsNote, EXPENSE_KINDS_OUT,
   usualCashFloat, unusualCashFloat,
   type ClosingBlocker, type ClosingBlockField, type CancelledCashFix,
   type DepositDraft, depositTotals, depositPhotoBelongs, BANK_STATUS_LABELS, bankStatusMark, type BankStatus,
@@ -463,7 +463,28 @@ export default function ChiusuraCassa() {
   const carryHint = useMemo(() => photoPos.receipts.length === 0 ? null : posCarryOver({
     isClosedDay: form.isClosedDay, rtElectronic: photoPos.electronic,
     posTyped: Object.values(posTypedByChannel).reduce((s, v) => s + v, 0), previousOpen: prevOpenPos.total,
-  }), [photoPos, form.isClosedDay, posTypedByChannel, prevOpenPos.total])
+    invoicesTotal: quad.invoicesTotal,
+  }), [photoPos, form.isClosedDay, posTypedByChannel, prevOpenPos.total, quad.invoicesTotal])
+  // Fattura incassata ma non scritta nei pagamenti (Barberino, 20/12/2026): parte POS dalla foto, il resto in contanti se la cassa lo conferma.
+  const invoiceFix = useMemo(() => invoicePaymentsMissing({
+    isClosedDay: form.isClosedDay, invoicesTotal: quad.invoicesTotal, receiptsDifference: quad.receiptsDifference,
+    cashDifference: quad.cashDifference, posTyped: posTypedByChannel,
+    posFromPhoto: Object.fromEntries(Object.entries(photoPos.byChannel).filter(([id]) => id in posTypedByChannel).map(([id, a]) => [id, a.total])),
+  }), [form.isClosedDay, quad.invoicesTotal, quad.receiptsDifference, quad.cashDifference, posTypedByChannel, photoPos])
+  const fixInvoice = () => {
+    if (!invoiceFix) return
+    if (invoiceFix.cash > 0 && !cashChannelId) return
+    const labels = Object.fromEntries(channels.map((c) => [c.id, c.label]))
+    const note = invoicePaymentsNote(invoiceFix, labels)
+    setForm((f) => {
+      const amounts = { ...f.amounts }
+      const add = (id: string, v: number) => { amounts[id] = formatAmount(Math.round(((parseAmount(amounts[id]) ?? 0) + v) * 100) / 100) }
+      for (const [id, v] of Object.entries(invoiceFix.pos)) add(id, v)
+      if (invoiceFix.cash > 0 && cashChannelId) add(cashChannelId, invoiceFix.cash)
+      return { ...f, amounts, notes: f.notes.includes(note) ? f.notes : [f.notes.trim(), note].filter(Boolean).join('\n') }
+    })
+    setDirty(true)
+  }
   const carryChannelId = useMemo(() => carryHint ? carryOverChannel(photoPos.byChannel, prevOpenPos.tids, posTypedByChannel, carryHint.excess) : null,
     [carryHint, photoPos, prevOpenPos.tids, posTypedByChannel])
   /** Il POS è giusto: uno scontrino pagato oggi lo emette il registratore domani. Solo la nota. */
@@ -1113,7 +1134,7 @@ export default function ChiusuraCassa() {
                 {/* Fatture: si sommano ai corrispettivi (totale incassato), non ai mezzi di pagamento */}
                 {channels.filter((ch) => ch.kind === 'fattura').map((ch) => (
                   <div key={ch.id}>
-                    <label className={labelCls}>+ {ch.label} <span className="text-xs text-slate-400 font-normal">(vendite con fattura, fuori dallo scontrino)</span></label>
+                    <label className={labelCls}>+ {ch.label} <span className="text-xs text-slate-400 font-normal">(vendite con fattura, fuori dallo scontrino: quanto è stato pagato va anche nelle righe qui sotto, contanti o POS)</span></label>
                     <input inputMode="decimal" value={form.amounts[ch.id] ?? ''} disabled={!editable} onChange={(e) => updateAmount(ch.id, e.target.value)} placeholder="0,00" className={inputCls} />
                   </div>
                 ))}
@@ -1176,6 +1197,23 @@ export default function ChiusuraCassa() {
                       <button type="button" onClick={() => { setForm((f) => ({ ...f, notes: [f.notes.trim(), prevReceiptNote].filter(Boolean).join('\n') })); setDirty(true) }}
                         className="inline-flex items-center gap-2 px-3 py-2 rounded-lg bg-emerald-600 text-white text-sm font-semibold">
                         <Check size={14} />Scrivilo in nota
+                      </button>
+                    )}
+                  </div>
+                )}
+                {invoiceFix != null && !readOnly && (
+                  <div className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 space-y-2">
+                    <p className="text-sm text-amber-900">
+                      <strong>La fattura non è nelle righe dei pagamenti.</strong> Il registratore non comprende la fattura, ma i soldi sono stati incassati: vanno aggiunti a come è stato pagato.
+                      {' '}{[
+                        ...Object.entries(invoiceFix.pos).map(([id, v]) => `${formatEuro(v)} a ${channels.find((c) => c.id === id)?.label ?? 'POS'} (dalla chiusura del POS nella foto)`),
+                        ...(invoiceFix.cash > 0 ? [`${formatEuro(invoiceFix.cash)} ai contanti (è l'eccedenza contata in cassa)`] : []),
+                      ].join(' e ')}.
+                    </p>
+                    {editable && (
+                      <button type="button" onClick={fixInvoice}
+                        className="inline-flex items-center gap-2 px-3 py-2 rounded-lg bg-amber-600 text-white text-sm font-semibold">
+                        <Check size={14} />Aggiungi i pagamenti della fattura e scrivilo in nota
                       </button>
                     )}
                   </div>
