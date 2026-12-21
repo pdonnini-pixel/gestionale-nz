@@ -136,3 +136,12 @@ describe('posCarryOver con le fatture', () => {
       .toEqual({ excess: 70, fromPreviousDay: false })
   })
 })
+
+describe('posCarryOver: POS aperto ieri e fattura nello stesso giorno', () => {
+  it('l\'eccedenza uguale al POS di ieri resta riconosciuta anche con una fattura', () => {
+    expect(posCarryOver({ isClosedDay: false, rtElectronic: 100, posTyped: 140, previousOpen: 40, invoicesTotal: 160 }))
+      .toEqual({ excess: 40, fromPreviousDay: true })
+    expect(posCarryOver({ isClosedDay: false, rtElectronic: 100, posTyped: 140, previousOpen: 40, invoicesTotal: 30 }))
+      .toEqual({ excess: 40, fromPreviousDay: true })
+  })
+})

@@ -185,10 +185,14 @@ export interface CarryOver {
  */
 export function posCarryOver(i: CarryOverInput): CarryOver | null {
   if (i.isClosedDay || i.rtElectronic == null) return null
-  const excess = r2(i.posTyped - i.rtElectronic - Math.max(0, i.invoicesTotal ?? 0))
+  const lordo = r2(i.posTyped - i.rtElectronic)
+  if (lordo < 0.01) return null
+  // Prima il POS rimasto aperto ieri: se l'eccedenza è proprio quella, il caso è certo
+  // e la fattura non c'entra (potrebbe essere stata pagata in contanti o con bonifico).
+  if (i.previousOpen > 0 && Math.abs(lordo - i.previousOpen) < 0.01) return { excess: lordo, fromPreviousDay: true }
+  const excess = r2(lordo - Math.max(0, i.invoicesTotal ?? 0))
   if (excess < 0.01) return null
-  const fromPreviousDay = i.previousOpen > 0 && Math.abs(excess - i.previousOpen) < 0.01
-  return { excess, fromPreviousDay }
+  return { excess, fromPreviousDay: false }
 }
 
 /** Nota da aggiungere alla chiusura quando si toglie la parte del giorno prima. */
