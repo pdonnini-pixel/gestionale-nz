@@ -157,6 +157,9 @@ export default function ChiusuraCassa() {
   const [helpOpen, setHelpOpen] = useState(false)
   const [helpText, setHelpText] = useState('')
   const [helpSending, setHelpSending] = useState(false)
+  // Dopo un invio riuscito il pulsante si ferma 10 minuti: niente mail doppie per un tocco ripetuto.
+  const [helpSentAt, setHelpSentAt] = useState<number | null>(null)
+  const helpRecent = helpSentAt != null && Date.now() - helpSentAt < 10 * 60 * 1000
   const [missingPhotos, setMissingPhotos] = useState<string[] | null>(null)
   const [deleteOpen, setDeleteOpen] = useState(false)
   const [deleteReason, setDeleteReason] = useState('')
@@ -489,8 +492,12 @@ export default function ChiusuraCassa() {
       posFromPhoto, totalTyped: parseAmount(form.total),
       posTyped: Object.values(posTypedByChannel).reduce((s, v) => s + v, 0),
       cashTyped: quad.cashLine, otherTyped, invoicesTotal: quad.invoicesTotal,
+      fotoCerta: last?.extraction_status === 'letta',
     })
   }, [totalPhotos, photoPos, channels, form.amounts, form.isClosedDay, form.total, photoTotal, photoCancellations, posTypedByChannel, quad.cashLine, quad.invoicesTotal])
+  // Dove la pagina ha già un avviso più preciso (POS che comprende ieri, annullo in
+  // contanti) il riquadro tace: due correzioni diverse per gli stessi soldi confondono.
+  const quadFotoVisibile = quadFoto != null && carryHint == null && cancelHint == null
   /** Scrive corrispettivo e contanti della proposta, con la nota. */
   const fixQuadFoto = (p: PropostaContanti) => {
     if (!cashChannelId) return
@@ -503,6 +510,7 @@ export default function ChiusuraCassa() {
     }))
     setDirty(true)
     setDiffWarn(null)
+    setCancelWarn(null)
   }
   // Fattura incassata ma non scritta nei pagamenti (Barberino, 20/12/2026): parte POS dalla foto, il resto in contanti se la cassa lo conferma.
   const invoiceFix = useMemo(() => invoicePaymentsMissing({
@@ -792,13 +800,7 @@ export default function ChiusuraCassa() {
     }
   }
 
-  /**
-   * Richiesta di riapertura. La manda la edge function, che crea l'avviso in-app
-   * (stessa funzione SQL di prima) e avvisa l'amministrazione per mail: il
-   * 21/09/2026 la richiesta di Valmontone era rimasta nella sola campanella e
-   * nessuno l'aveva vista. Se la function non risponde si ricade sulla RPC, così
-   * la richiesta parte comunque.
-   */
+  /** «Chiedi aiuto»: salva la bozza e manda subito i numeri all'amministrazione (Valdichiana, 20/12/2026). */
   const requestHelp = async () => {
     setHelpSending(true)
     try {
@@ -808,6 +810,7 @@ export default function ChiusuraCassa() {
         'cash-closing-help-request', { body: { closing_id: c.id, message: helpText.trim() } })
       if (error || !data?.data) { toast({ type: 'error', message: 'Richiesta non partita: chiama l\'amministrazione.' }); return }
       setHelpOpen(false); setHelpText('')
+      if (data.data.mail === 'sent') setHelpSentAt(Date.now())
       toast({
         type: data.data.mail === 'sent' ? 'success' : 'warning',
         message: data.data.mail === 'sent'
@@ -816,6 +819,13 @@ export default function ChiusuraCassa() {
       })
     } finally { setHelpSending(false) }
   }
+  /**
+   * Richiesta di riapertura. La manda la edge function, che crea l'avviso in-app
+   * (stessa funzione SQL di prima) e avvisa l'amministrazione per mail: il
+   * 21/09/2026 la richiesta di Valmontone era rimasta nella sola campanella e
+   * nessuno l'aveva vista. Se la function non risponde si ricade sulla RPC, così
+   * la richiesta parte comunque.
+   */
   const requestReopen = async () => {
     if (!closing) return
     const reason = reopenReason || undefined
@@ -1217,7 +1227,7 @@ export default function ChiusuraCassa() {
                     )}
                   </div>
                 ))}
-                {quadFoto != null && !readOnly && (parseAmount(form.total) ?? 0) > 0 && (
+                {quadFotoVisibile && quadFoto != null && !readOnly && (parseAmount(form.total) ?? 0) > 0 && (
                   <div className={`rounded-lg border px-3 py-2 space-y-2 ${quadFoto.tuttoTorna ? 'border-emerald-300 bg-emerald-50' : 'border-amber-300 bg-amber-50'}`}>
                     <p className={`text-sm font-semibold ${quadFoto.tuttoTorna ? 'text-emerald-900' : 'text-amber-900'}`}>
                       {quadFoto.tuttoTorna ? 'I numeri tornano con la foto.' : 'Controllo con la foto: qualcosa non torna.'}
@@ -1550,11 +1560,11 @@ export default function ChiusuraCassa() {
 
           {/* Chiedi aiuto: prima di lasciare la chiusura in bozza (Valdichiana, 20/12/2026) */}
           {canWrite && !readOnly && !form.isClosedDay && (
-            <div className={`rounded-xl border px-4 py-3 mb-4 flex flex-wrap items-center gap-3 ${needsNote || (quadFoto != null && !quadFoto.tuttoTorna) ? 'border-amber-300 bg-amber-50' : 'border-slate-200 bg-white'}`}>
+            <div className={`rounded-xl border px-4 py-3 mb-4 flex flex-wrap items-center gap-3 ${needsNote || (quadFotoVisibile && quadFoto != null && !quadFoto.tuttoTorna) ? 'border-amber-300 bg-amber-50' : 'border-slate-200 bg-white'}`}>
               <p className="text-sm text-slate-700 flex-1 min-w-[12rem]">Non riesci a far tornare i conti? Non lasciare la chiusura a metà: l'amministrazione riceve subito i numeri e la foto e ti aiuta.</p>
-              <button type="button" onClick={() => setHelpOpen(true)} disabled={saving || helpSending}
+              <button type="button" onClick={() => setHelpOpen(true)} disabled={saving || helpSending || helpRecent}
                 className="inline-flex items-center gap-2 px-3 py-2 rounded-lg border border-amber-600 text-amber-800 bg-white text-sm font-semibold disabled:opacity-60">
-                <MessageSquareWarning size={16} />Chiedi aiuto
+                <MessageSquareWarning size={16} />{helpRecent ? 'Richiesta inviata' : 'Chiedi aiuto'}
               </button>
             </div>
           )}
@@ -1693,7 +1703,7 @@ export default function ChiusuraCassa() {
         <p className="text-sm text-slate-600 mb-4">
           Controlla con lo scontrino in mano. La lettura della foto può sbagliare: se il tuo numero è giusto, confermalo.
         </p>
-        {quadFoto?.proposta != null && (
+        {quadFotoVisibile && quadFoto?.proposta != null && (
           <p className="text-sm text-amber-900 bg-amber-50 border border-amber-300 rounded-lg px-3 py-2 mb-4">
             Il POS scritto è quello della foto: con il corrispettivo giusto i contanti diventano <strong>{formatEuro(quadFoto.proposta.cash)}</strong>. Il pulsante qui sotto scrive tutti e due.
           </p>
@@ -1701,7 +1711,7 @@ export default function ChiusuraCassa() {
         <div className="flex flex-wrap justify-end gap-2">
           <button onClick={() => { setDiffAccepted(true); setDiffWarn(null); void confirm(false, false, true, false, false, true) }}
             className="px-4 py-3 text-sm rounded-xl border border-slate-300 text-slate-700 font-medium">Il mio numero è giusto</button>
-          {quadFoto?.proposta != null && cashChannelId ? (
+          {quadFotoVisibile && quadFoto?.proposta != null && cashChannelId ? (
             <button onClick={() => fixQuadFoto(quadFoto.proposta!)}
               className="px-4 py-3 text-sm rounded-xl bg-emerald-600 text-white font-semibold inline-flex items-center gap-2">
               <Check size={16} />Scrivi {formatEuro(quadFoto.proposta.total)} e contanti {formatEuro(quadFoto.proposta.cash)}

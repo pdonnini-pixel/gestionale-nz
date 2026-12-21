@@ -8,6 +8,7 @@ const base = {
   photoPosRefunds: null,
   otherTyped: 0,
   invoicesTotal: 0,
+  fotoCerta: true,
 }
 
 describe('quadraturaDaFoto', () => {
@@ -42,11 +43,19 @@ describe('quadraturaDaFoto', () => {
     expect(q.proposta).toBeNull()
   })
 
-  it('senza scontrini POS nella foto i contanti non si controllano', () => {
-    const q = quadraturaDaFoto({ ...base, photoTotal: 500, posFromPhoto: null, totalTyped: 500, posTyped: 300, cashTyped: 200 })!
-    expect(q.contantiAttesi).toBeNull()
-    expect(q.righe[2].foto).toBeNull()
+  it('senza scontrini POS nella foto non c\'è riquadro', () => {
+    expect(quadraturaDaFoto({ ...base, photoTotal: 500, posFromPhoto: null, totalTyped: 500, posTyped: 300, cashTyped: 200 })).toBeNull()
+  })
+
+  it('totale entro la tolleranza: i contanti partono dal totale scritto', () => {
+    const q = quadraturaDaFoto({ ...base, photoTotal: 1000, posFromPhoto: 800, totalTyped: 1000.5, posTyped: 800, cashTyped: 200.5 })!
     expect(q.tuttoTorna).toBe(true)
+  })
+
+  it('lettura incerta della foto: si mostra il conto ma non si propone la correzione', () => {
+    const q = quadraturaDaFoto({ ...base, fotoCerta: false, photoTotal: 11001.03, posFromPhoto: 9609.09, totalTyped: 11093.99, posTyped: 9609.09, cashTyped: 1484.9 })!
+    expect(q.tuttoTorna).toBe(false)
+    expect(q.proposta).toBeNull()
   })
 
   it('negozio chiuso o foto non letta: niente riquadro', () => {

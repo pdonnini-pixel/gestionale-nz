@@ -12,7 +12,8 @@
 //      vedere, non parte niente (stessi permessi della pagina);
 //   2. con il service role legge numeri, righe, lettura della foto, punto
 //      vendita e destinatari, e manda la mail via Resend.
-// Non scrive niente sul database.
+// Non scrive niente sul database. Parte solo per chi può scrivere la chiusura
+// (can_write_cash_closing) e solo se la chiusura è in bozza.
 //
 // Destinatari: daily_report_settings.checks_recipients (quelli del controllo
 // serale delle chiusure); se vuoto, recipients. Reply-To: la mail del punto
@@ -78,8 +79,13 @@ Deno.serve(async (req: Request) => {
     const { data: userData } = await asUser.auth.getUser();
     const user = userData?.user;
     if (!user) return jsonError(401, "Invalid JWT");
-    const { data: visible, error: visErr } = await asUser.from("outlet_daily_closings").select("id").eq("id", closingId).maybeSingle();
+    const { data: visible, error: visErr } = await asUser.from("outlet_daily_closings").select("id, outlet_id, status").eq("id", closingId).maybeSingle();
     if (visErr || !visible) return jsonError(403, "Chiusura non accessibile", "FORBIDDEN");
+    // Solo chi può scrivere la chiusura di quel negozio, e solo su una bozza:
+    // una chiusura confermata si riapre con «Chiedi riapertura».
+    const { data: canWrite } = await asUser.rpc("can_write_cash_closing", { p_outlet_id: visible.outlet_id });
+    if (canWrite !== true) return jsonError(403, "Non puoi scrivere questa chiusura", "FORBIDDEN");
+    if (visible.status !== "bozza") return jsonError(409, "La chiusura non è in bozza", "NOT_DRAFT");
 
     // 2. Numeri e destinatari (service role solo qui dentro).
     const { data: closing } = await admin.from("outlet_daily_closings")
@@ -182,6 +188,6 @@ ${link ? `<p style="margin:0"><a href="${esc(link)}">Apri la chiusura</a></p>` :
     return jsonOk({ data: { ok: true, mail: "sent" } });
   } catch (error) {
     console.error(`[cash-closing-help-request] Error:`, error);
-    return jsonError(500, (error as Error).message);
+    return jsonError(500, "Errore interno");
   }
 });

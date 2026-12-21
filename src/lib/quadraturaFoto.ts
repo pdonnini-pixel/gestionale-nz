@@ -58,6 +58,8 @@ export interface QuadraturaFotoInput {
   otherTyped: number
   /** Fatture del giorno (si sommano al corrispettivo). */
   invoicesTotal: number
+  /** La lettura della foto è sicura («letta»): solo allora si propone una correzione. */
+  fotoCerta: boolean
 }
 
 export interface PropostaContanti {
@@ -77,19 +79,27 @@ export interface PropostaContanti {
 
 export interface QuadraturaFoto {
   righe: RigaQuadratura[]
-  /** Corrispettivo + fatture − POS − altri mezzi; null se mancano i numeri. */
-  contantiAttesi: number | null
+  /** Corrispettivo + fatture − POS − altri mezzi. */
+  contantiAttesi: number
   /** Tutte le righe che la foto può controllare tornano. */
   tuttoTorna: boolean
   /** Totale e contanti da proporre quando il POS è giusto e il resto no. */
   proposta: PropostaContanti | null
 }
 
+/** null quando non c'è niente da controllare: negozio chiuso, foto non letta o senza chiusure POS. */
 export function quadraturaDaFoto(i: QuadraturaFotoInput): QuadraturaFoto | null {
   if (i.isClosedDay || i.photoTotal == null) return null
   const scrittoTot = i.totalTyped ?? 0
   const posBase = i.posFromPhoto ?? null
-  const contantiAttesi = posBase == null ? null : r2(i.photoTotal + i.invoicesTotal - posBase - i.otherTyped)
+  // I contanti si controllano solo se la foto ha le chiusure POS: senza, il
+  // riquadro non ha niente da dire che il totale non dica già.
+  if (posBase == null) return null
+  // Se il totale scritto è quello della foto (entro la tolleranza), i contanti
+  // partono dal totale scritto: un centesimo di arrotondamento non diventa rosso.
+  const totOk = Math.abs(scrittoTot - i.photoTotal) <= TOLLERANZA
+  const base = totOk ? scrittoTot : i.photoTotal
+  const contantiAttesi = r2(base + i.invoicesTotal - posBase - i.otherTyped)
 
   const riga = (voce: VoceQuadratura, foto: number | null, scritto: number, tolleranza: number): RigaQuadratura => {
     const differenza = foto == null ? null : r2(scritto - foto)
@@ -97,8 +107,8 @@ export function quadraturaDaFoto(i: QuadraturaFotoInput): QuadraturaFoto | null 
   }
   const righe = [
     riga('corrispettivo', r2(i.photoTotal), scrittoTot, TOLLERANZA),
-    riga('pos', posBase == null ? null : r2(posBase), i.posTyped, 0.005),
-    riga('contanti', contantiAttesi != null && contantiAttesi >= 0 ? contantiAttesi : null, i.cashTyped, 0.005),
+    riga('pos', r2(posBase), i.posTyped, 0.005),
+    riga('contanti', contantiAttesi >= 0 ? contantiAttesi : null, i.cashTyped, 0.005),
   ]
   const tuttoTorna = righe.every((r) => r.ok)
 
@@ -107,7 +117,7 @@ export function quadraturaDaFoto(i: QuadraturaFotoInput): QuadraturaFoto | null 
   let proposta: PropostaContanti | null = null
   const posOk = righe[1].foto != null && righe[1].ok
   const totDiverso = !righe[0].ok
-  if (posOk && totDiverso && contantiAttesi != null && contantiAttesi >= 0 && Math.abs(i.cashTyped - contantiAttesi) >= 0.01) {
+  if (i.fotoCerta && posOk && totDiverso && contantiAttesi >= 0 && Math.abs(i.cashTyped - contantiAttesi) >= 0.01) {
     proposta = {
       total: r2(i.photoTotal),
       cash: contantiAttesi,
