@@ -37,14 +37,14 @@ import { useToast } from '../components/Toast'
 import { Modal } from '../components/ui/Modal'
 import PageHeader from '../components/PageHeader'
 import type { Database } from '../types/database'
-import { quadraturaDaFoto, propostaContantiNota, type PropostaContanti } from '../lib/quadraturaFoto'
+import { quadraturaDaFoto, propostaContantiNota, senzaScontrinoNota, type PropostaContanti } from '../lib/quadraturaFoto'
 import { assignPosReceipts, isPayByLink, posReceiptsFrom, openPosTotal, posCarryOver, carryOverChannel, carryOverNote, pendingReceiptNote, receiptFromPreviousDay, previousDayReceiptNote, posRowsVsPhoto, carryRemovedFromNote, type PosRowMismatch, type CarryOver, type PosChannelAssignment } from '../lib/posScontrini'
 import {
   type PaymentChannel, type AttachmentTarget, type ExpenseKind, type ExtractedData, CLOSING_STATUS_LABELS, EXPENSE_KIND_LABELS, kindForTarget,
   parseAmount, formatAmount, formatEuro, computeQuadrature, todayIso, addDaysIso, monthDays,
   formatDateIt, MESI_IT, attachmentPath, compressImage, extractedAmount, extractedNumber, corrispettivoDaFoto,
   eveningDeviation, DEVIATION_LABELS, type DayTargetRow, type DeviationLine,
-  closingBlockers, pendingLooksLikeExpected, totalMissingFromPhoto, totalDifferentFromPhoto, cancelledCashNotCollected, invoicePaymentsMissing, invoicePaymentsNote, EXPENSE_KINDS_OUT,
+  closingBlockers, pendingLooksLikeExpected, totalMissingFromPhoto, totalDifferentFromPhoto, TOTALE_FOTO_TOLLERANZA, cancelledCashNotCollected, invoicePaymentsMissing, invoicePaymentsNote, EXPENSE_KINDS_OUT,
   usualCashFloat, unusualCashFloat,
   type ClosingBlocker, type ClosingBlockField, type CancelledCashFix,
   type DepositDraft, depositTotals, depositPhotoBelongs, BANK_STATUS_LABELS, bankStatusMark, type BankStatus,
@@ -71,6 +71,8 @@ interface FormState {
   closedByName: string
   notes: string
   isClosedDay: boolean
+  /** Vendite pagate ma senza scontrino fiscale (Valdichiana, 20/12/2026). */
+  unreceipted: string
 }
 
 /** Riga a cui agganciare la prossima foto scattata. */
@@ -78,7 +80,7 @@ interface PhotoTarget { target: AttachmentTarget; channelId?: string; expenseId?
 
 const emptyForm = (closedBy: string): FormState => ({
   total: '', amounts: {}, cashDeposit: '', cashDepositNote: '',
-  cashFloatDeclared: '', cashFloatOpening: '', cashPendingDeclared: '', cashPendingOpening: '', closedByName: closedBy, notes: '', isClosedDay: false,
+  cashFloatDeclared: '', cashFloatOpening: '', cashPendingDeclared: '', cashPendingOpening: '', closedByName: closedBy, notes: '', isClosedDay: false, unreceipted: '',
 })
 
 const LS_CLOSED_BY = 'nz_cassa_closed_by'
@@ -291,6 +293,7 @@ export default function ChiusuraCassa() {
         closedByName: c.closed_by_name ?? safeGetLs(LS_CLOSED_BY),
         notes: c.notes ?? '',
         isClosedDay: c.is_closed_day,
+        unreceipted: c.unreceipted_sales ? formatAmount(Number(c.unreceipted_sales)) : '',
       })
     } else {
       setForm(emptyForm(safeGetLs(LS_CLOSED_BY)))
@@ -424,9 +427,13 @@ export default function ChiusuraCassa() {
   }), [form.isClosedDay, form.total, photoTotal])
   // Cambiato il totale (o la foto), il «Il mio numero è giusto» di prima non vale più.
   /** Totale scritto diverso dal corrispettivo della foto (non zero: quello è totalHint). */
-  const totalDiff = useMemo(() => totalDifferentFromPhoto({
-    isClosedDay: form.isClosedDay, totalReceipts: parseAmount(form.total), photoTotal,
-  }), [form.isClosedDay, form.total, photoTotal])
+  const unreceiptedTyped = form.isClosedDay ? 0 : (parseAmount(form.unreceipted) ?? 0)
+  const totalDiff = useMemo(() => {
+    const d = totalDifferentFromPhoto({ isClosedDay: form.isClosedDay, totalReceipts: parseAmount(form.total), photoTotal })
+    // Il totale supera la foto esattamente della vendita senza scontrino segnata: è spiegato.
+    if (d != null && unreceiptedTyped > 0 && Math.abs((parseAmount(form.total) ?? 0) - (d + unreceiptedTyped)) <= TOTALE_FOTO_TOLLERANZA) return null
+    return d
+  }, [form.isClosedDay, form.total, photoTotal, unreceiptedTyped])
   useEffect(() => { setDiffAccepted(false) }, [totalDiff])
   /** Annulli letti dalla foto dello scontrino di chiusura (l'ultima letta). */
   const photoCancellations = useMemo(() => {
@@ -500,8 +507,9 @@ export default function ChiusuraCassa() {
       posTyped: Object.values(posTypedByChannel).reduce((s, v) => s + v, 0),
       cashTyped: quad.cashLine, otherTyped, invoicesTotal: quad.invoicesTotal,
       fotoCerta: last?.extraction_status === 'letta',
+      cashDifference: quad.cashDifference, senzaScontrinoSegnate: unreceiptedTyped,
     })
-  }, [totalPhotos, photoPos, channels, form.amounts, form.isClosedDay, form.total, photoTotal, photoCancellations, posTypedByChannel, quad.cashLine, quad.invoicesTotal])
+  }, [totalPhotos, photoPos, channels, form.amounts, form.isClosedDay, form.total, photoTotal, photoCancellations, posTypedByChannel, quad.cashLine, quad.invoicesTotal, quad.cashDifference, unreceiptedTyped])
   // Dove la pagina ha già un avviso più preciso (POS che comprende ieri, annullo in
   // contanti) il riquadro tace: due correzioni diverse per gli stessi soldi confondono.
   const quadFotoVisibile = quadFoto != null && carryHint == null && cancelHint == null
@@ -518,6 +526,22 @@ export default function ChiusuraCassa() {
     setDirty(true)
     setDiffWarn(null)
     setCancelWarn(null)
+  }
+  /** Segna la vendita pagata ma senza scontrino fiscale, con la nota: totale e contanti restano quelli scritti. */
+  const fixSenzaScontrino = (importo: number) => {
+    if (!hasUnreceiptedCol) return
+    const nota = senzaScontrinoNota(importo)
+    setForm((f) => ({
+      ...f,
+      unreceipted: formatAmount(importo),
+      notes: f.notes.includes(nota) ? f.notes : [f.notes.trim(), nota].filter(Boolean).join('\n'),
+    }))
+    setDirty(true)
+    setDiffWarn(null)
+  }
+  const unfixSenzaScontrino = () => {
+    setForm((f) => ({ ...f, unreceipted: '' }))
+    setDirty(true)
   }
   // Fattura incassata ma non scritta nei pagamenti (Barberino, 20/12/2026): parte POS dalla foto, il resto in contanti se la cassa lo conferma.
   const invoiceFix = useMemo(() => invoicePaymentsMissing({
@@ -577,6 +601,8 @@ export default function ChiusuraCassa() {
   }
 
   // ─── Persistenza ──────────────────────────────────────────────────────
+  /** La riga letta dal database ha la colonna delle vendite senza scontrino (migration 600). */
+  const hasUnreceiptedCol = closing != null && 'unreceipted_sales' in closing
   const closingPayload = () => ({
     total_receipts: form.isClosedDay ? 0 : parseAmount(form.total) ?? 0,
     cash_deposit: parseAmount(form.cashDeposit) ?? 0,
@@ -588,6 +614,8 @@ export default function ChiusuraCassa() {
     closed_by_name: form.closedByName.trim() || null,
     notes: form.notes.trim() || null,
     is_closed_day: form.isClosedDay,
+    // La colonna c'è solo dove è passata la migration 600: altrove non si scrive.
+    ...(hasUnreceiptedCol ? { unreceipted_sales: form.isClosedDay ? null : (parseAmount(form.unreceipted) || null) } : {}),
   })
 
   /** Crea la riga di chiusura se non esiste ancora (serve prima di foto e spese). */
@@ -1214,7 +1242,10 @@ export default function ChiusuraCassa() {
                       <p className="text-sm text-amber-900">
                         <strong>Il totale non è quello della foto.</strong> Dallo scontrino di chiusura il corrispettivo (vendite meno annulli e resi) è <strong>{formatEuro(totalDiff)}</strong>, qui c'è {formatEuro(parseAmount(form.total))}.
                       </p>
-                      {editable && (
+                      {quadFotoVisibile && quadFoto?.senzaScontrino != null && hasUnreceiptedCol && (
+                        <p className="text-sm text-amber-900">Il POS e il cassetto però tornano: guarda il controllo con la foto qui sotto, può essere una vendita senza scontrino fiscale.</p>
+                      )}
+                      {editable && !(quadFotoVisibile && quadFoto?.senzaScontrino != null && hasUnreceiptedCol) && (
                         <button type="button" onClick={() => fixTotal(totalDiff)}
                           className="inline-flex items-center gap-2 px-3 py-2 rounded-lg bg-amber-600 text-white text-sm font-semibold">
                           <Check size={14} />Scrivi {formatEuro(totalDiff)}
@@ -1271,7 +1302,7 @@ export default function ChiusuraCassa() {
                       <tbody>
                         {quadFoto.righe.map((r) => (
                           <tr key={r.voce} className={r.ok ? 'text-slate-700' : 'text-red-700 font-semibold'}>
-                            <td>{r.voce === 'corrispettivo' ? 'Corrispettivo' : r.voce === 'pos' ? 'POS (chiusure)' : 'Contanti (corrispettivo + fatture − POS)'}</td>
+                            <td>{r.voce === 'corrispettivo' ? (unreceiptedTyped > 0 ? 'Corrispettivo + vendita senza scontrino' : 'Corrispettivo') : r.voce === 'pos' ? 'POS (chiusure)' : 'Contanti (corrispettivo + fatture − POS)'}</td>
                             <td className="text-right">{r.foto == null ? '—' : formatEuro(r.foto)}</td>
                             <td className="text-right">{formatEuro(r.scritto)}</td>
                             <td className="text-right pl-2">{r.foto == null ? '' : r.ok ? '✓' : `${(r.differenza ?? 0) > 0 ? '+' : ''}${formatEuro(r.differenza)}`}</td>
@@ -1295,9 +1326,31 @@ export default function ChiusuraCassa() {
                         )}
                       </>
                     )}
-                    {!quadFoto.tuttoTorna && quadFoto.proposta == null && (
+                    {quadFoto.senzaScontrino != null && hasUnreceiptedCol && (
+                      <>
+                        <p className="text-sm text-amber-900">
+                          <strong>Il POS e il cassetto tornano: i soldi ci sono.</strong> Il totale scritto supera di <strong>{formatEuro(quadFoto.senzaScontrino)}</strong> il corrispettivo dello scontrino di chiusura.
+                          Succede quando una vendita è stata pagata ma lo scontrino fiscale non è uscito (per esempio la carta è finita) o non è stato battuto. Non cambiare totale e contanti: segna la vendita qui sotto e l'amministrazione la regolarizza con lo studio.
+                        </p>
+                        {editable && (
+                          <button type="button" onClick={() => fixSenzaScontrino(quadFoto.senzaScontrino!)}
+                            className="inline-flex items-center gap-2 px-3 py-2 rounded-lg bg-amber-600 text-white text-sm font-semibold">
+                            <Check size={14} />Sì, vendita di {formatEuro(quadFoto.senzaScontrino)} senza scontrino fiscale
+                          </button>
+                        )}
+                      </>
+                    )}
+                    {unreceiptedTyped > 0 && (
+                      <p className="text-sm text-slate-700">
+                        Vendita senza scontrino fiscale segnata: <strong>{formatEuro(unreceiptedTyped)}</strong>. L'amministrazione la vede nel controllo serale e la regolarizza con lo studio.
+                        {editable && <> <button type="button" onClick={unfixSenzaScontrino} className="text-blue-700 underline">Togli</button></>}
+                      </p>
+                    )}
+                    {!quadFoto.tuttoTorna && quadFoto.proposta == null && quadFoto.senzaScontrino == null && (
                       <p className="text-sm text-amber-900">
-                        {!quadFoto.righe[1].ok
+                        {quad.cashDifference == null && quadFoto.righe[1].ok && !quadFoto.righe[0].ok
+                          ? 'Il POS è giusto ma il totale non è il corrispettivo dello scontrino di chiusura. Conta il cassetto (punto del fondo e del da versare): dopo, il controllo ti dice se la differenza è nei contanti o in una vendita senza scontrino.'
+                          : !quadFoto.righe[1].ok
                           ? 'Il POS scritto non è quello delle chiusure POS nella foto: controlla gli scontrini dei POS riga per riga.'
                           : !quadFoto.righe[0].ok
                             ? 'Il totale non è il corrispettivo dello scontrino di chiusura: controllalo con lo scontrino in mano.'
@@ -1737,6 +1790,11 @@ export default function ChiusuraCassa() {
         <p className="text-sm text-slate-600 mb-4">
           Controlla con lo scontrino in mano. La lettura della foto può sbagliare: se il tuo numero è giusto, confermalo.
         </p>
+        {quadFotoVisibile && quadFoto?.senzaScontrino != null && hasUnreceiptedCol && (
+          <p className="text-sm text-amber-900 bg-amber-50 border border-amber-300 rounded-lg px-3 py-2 mb-4">
+            Il POS e il cassetto tornano: i soldi ci sono. Se una vendita da <strong>{formatEuro(quadFoto.senzaScontrino)}</strong> è stata pagata ma lo scontrino fiscale non è uscito (per esempio carta finita), segnala con il pulsante qui sotto: totale e contanti restano come sono.
+          </p>
+        )}
         {quadFotoVisibile && quadFoto?.proposta != null && (
           <p className="text-sm text-amber-900 bg-amber-50 border border-amber-300 rounded-lg px-3 py-2 mb-4">
             Il POS scritto è quello della foto: con il corrispettivo giusto i contanti diventano <strong>{formatEuro(quadFoto.proposta.cash)}</strong>. Il pulsante qui sotto scrive tutti e due.
@@ -1745,7 +1803,12 @@ export default function ChiusuraCassa() {
         <div className="flex flex-wrap justify-end gap-2">
           <button onClick={() => { setDiffAccepted(true); setDiffWarn(null); void confirm(false, false, true, false, false, true) }}
             className="px-4 py-3 text-sm rounded-xl border border-slate-300 text-slate-700 font-medium">Il mio numero è giusto</button>
-          {quadFotoVisibile && quadFoto?.proposta != null && cashChannelId ? (
+          {quadFotoVisibile && quadFoto?.senzaScontrino != null && hasUnreceiptedCol ? (
+            <button onClick={() => fixSenzaScontrino(quadFoto.senzaScontrino!)}
+              className="px-4 py-3 text-sm rounded-xl bg-emerald-600 text-white font-semibold inline-flex items-center gap-2">
+              <Check size={16} />Vendita di {formatEuro(quadFoto.senzaScontrino)} senza scontrino fiscale
+            </button>
+          ) : quadFotoVisibile && quadFoto?.proposta != null && cashChannelId ? (
             <button onClick={() => fixQuadFoto(quadFoto.proposta!)}
               className="px-4 py-3 text-sm rounded-xl bg-emerald-600 text-white font-semibold inline-flex items-center gap-2">
               <Check size={16} />Scrivi {formatEuro(quadFoto.proposta.total)} e contanti {formatEuro(quadFoto.proposta.cash)}
