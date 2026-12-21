@@ -120,7 +120,7 @@ Deno.serve(async (req: Request) => {
 
     const [{ data: giorni }, { data: dip }, { data: settings }, { data: referenti }] = await Promise.all([
       admin.from("leave_request_days").select("data, voce, tipo, ore, stato").eq("request_id", requestId),
-      admin.from("employees").select("nome, cognome, first_name, last_name").eq("id", r.employee_id).maybeSingle(),
+      admin.from("employees").select("nome, cognome, first_name, last_name, is_demo").eq("id", r.employee_id).maybeSingle(),
       admin.from("leave_settings").select("recipients, avvisa_alla_richiesta, avvisa_alla_decisione, app_url")
         .eq("company_id", r.company_id).maybeSingle(),
       admin.from("leave_approvers").select("email, outlet_code").eq("company_id", r.company_id).eq("attivo", true),
@@ -135,7 +135,18 @@ Deno.serve(async (req: Request) => {
       .filter((a) => a.email && (!a.outlet_code || a.outlet_code === r.outlet_code))
       .map((a) => String(a.email));
     const fissi = ((settings?.recipients as string[] | null) ?? []).filter(Boolean);
-    const recipients = [...new Set([...daReferenti, ...fissi])];
+    let recipients = [...new Set([...daReferenti, ...fissi])];
+    // Dipendente di prova (migration 368, Patrizio 21/12/2026): la mail arriva solo a chi ha fatto
+    // il passaggio, mai ai referenti o agli indirizzi fissi, con «[PROVA]» nell'oggetto.
+    const prova = dip?.is_demo === true;
+    if (prova) {
+      const { data: cl } = await asUser.auth.getClaims(token);
+      const uid = typeof cl?.claims?.sub === "string" ? cl.claims.sub : "";
+      const { data: io } = uid
+        ? await admin.from("user_profiles").select("email").eq("id", uid).eq("company_id", r.company_id).maybeSingle()
+        : { data: null };
+      recipients = [String((io?.email as string | null) ?? "")].filter((x) => /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(x));
+    }
 
     const resendKey = Deno.env.get("RESEND_API_KEY");
     const from = Deno.env.get("LEAVE_EMAIL_FROM") || Deno.env.get("DISTINTA_EMAIL_FROM");
@@ -205,7 +216,7 @@ ${momento === "richiesta" && link ? `<p style="margin:0"><a href="${esc(link)}">
     const resp = await fetch("https://api.resend.com/emails", {
       method: "POST",
       headers: { "Authorization": `Bearer ${resendKey}`, "Content-Type": "application/json" },
-      body: JSON.stringify({ from, to: recipients, subject, html, text, ...(replyTo ? { reply_to: replyTo } : {}) }),
+      body: JSON.stringify({ from, to: recipients, subject: (prova ? "[PROVA] " : "") + subject, html, text, ...(replyTo ? { reply_to: replyTo } : {}) }),
     });
     if (!resp.ok) {
       const errText = (await resp.text()).slice(0, 500);

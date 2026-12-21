@@ -12,7 +12,7 @@ const MESI = ['gennaio', 'febbraio', 'marzo', 'aprile', 'maggio', 'giugno', 'lug
 
 export default function AvvisoGiroTurni() {
   const { pathname } = useLocation()
-  const [giri, setGiri] = useState<{ outlet: string; mese: string; stato: string }[]>([])
+  const [giri, setGiri] = useState<{ outlet: string; mese: string; stato: string; prova?: boolean }[]>([])
 
   // si rilegge a ogni cambio di pagina: dopo un rinvio o una pubblicazione l'avviso sparisce
   useEffect(() => {
@@ -26,7 +26,7 @@ export default function AvvisoGiroTurni() {
     <div className="bg-blue-50 border-b border-blue-200 text-blue-900 text-sm px-4 py-2 flex flex-wrap items-center justify-between gap-2">
       <span className="flex items-center gap-2">
         <CalendarDays size={16} />
-        {giri.map((g) => `${g.stato === 'da_pubblicare' ? 'Da pubblicare' : 'Da guardare'}: turni di ${MESI[Number(g.mese.slice(5, 7)) - 1]} ${g.mese.slice(0, 4)} di ${g.outlet}`).join(' · ')}
+        {giri.map((g) => `${g.prova ? 'Prova, ' : ''}${g.stato === 'da_pubblicare' ? (g.prova ? 'da pubblicare' : 'Da pubblicare') : (g.prova ? 'da guardare' : 'Da guardare')}: turni di ${MESI[Number(g.mese.slice(5, 7)) - 1]} ${g.mese.slice(0, 4)} di ${g.outlet}`).join(' · ')}
       </span>
       <Link to="/turni-negozio" className="rounded-lg bg-blue-600 px-3 py-1 text-white font-medium hover:bg-blue-700">Apri il piano</Link>
     </div>

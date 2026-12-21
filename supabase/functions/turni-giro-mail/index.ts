@@ -17,7 +17,10 @@
 // passaggio (registro del giro: «mail_<evento>» dopo l'ultimo «<evento>»).
 // Nessun indirizzo nel codice: si leggono dai profili e dai negozi del tenant.
 // Giro di prova (migration 533): la mail va solo a chi l'ha mandato, con «[PROVA]» nell'oggetto,
-// e dal negozio la chiede solo l'account di cassa scelto per la prova.
+// e dal negozio la chiede solo l'account di cassa scelto per la prova. Se per la prova e' stato
+// scelto il profilo di una persona al posto dell'account di cassa (migration 597, Patrizio
+// 21/12/2026), le mail «per la referente» arrivano a quella persona e quelle «per l'azienda» a chi
+// ha mandato la prova: nessun altro riceve niente.
 //
 // Secret: RESEND_API_KEY e LEAVE_EMAIL_FROM o DISTINTA_EMAIL_FROM (gli stessi di leave-notify),
 // facoltativo LEAVE_EMAIL_REPLY_TO. Il link usa leave_settings.app_url.
@@ -89,6 +92,8 @@ Deno.serve(async (req: Request) => {
     // dal negozio: l'account di cassa, oppure la referente o la vice con il suo profilo (migration 581;
     // mai per un giro di prova, che resta dell'account di cassa scelto)
     let dalNegozio = ok === true;
+    // la referente scelta per la prova, con il suo profilo (migration 597)
+    if (!daAzienda && g.prova && g.prova_cassa === u.user.id) dalNegozio = true;
     if (!daAzienda && !dalNegozio && !g.prova) {
       const { data: guida } = await asUser.rpc("turni_giro_mia_guida", { p_outlet: g.outlet_id });
       dalNegozio = typeof guida === "string" && guida.length > 0;
@@ -109,8 +114,17 @@ Deno.serve(async (req: Request) => {
     ]);
     let recipients: string[] = [];
     // giro di prova (migration 533): la mail arriva solo a chi l'ha mandato, mai al negozio o all'HR
+    let provaConProfilo = false;
     if (g.prova) {
-      const { data: chi } = await admin.from("user_profiles").select("email").eq("id", g.inviato_da).eq("company_id", g.company_id).maybeSingle();
+      // chi fa la referente della prova: se e' un profilo personale (non l'account di cassa), le mail
+      // per la referente arrivano a lei (migration 597)
+      const { data: ref } = g.prova_cassa
+        ? await admin.from("user_profiles").select("email, role, is_active").eq("id", g.prova_cassa).eq("company_id", g.company_id).maybeSingle()
+        : { data: null };
+      provaConProfilo = !!ref && ref.is_active !== false
+        && !["operatore_cassa", "dipendente", "viewer", "responsabile", ""].includes(String(ref.role ?? ""));
+      const destinatario = daAzienda && provaConProfilo ? g.prova_cassa : g.inviato_da;
+      const { data: chi } = await admin.from("user_profiles").select("email").eq("id", destinatario).eq("company_id", g.company_id).maybeSingle();
       recipients = [(chi?.email as string | null) ?? ""];
     } else if (daAzienda) {
       const { data: acc } = await admin.from("user_outlet_access").select("user_id").eq("outlet_id", g.outlet_id);
@@ -186,7 +200,9 @@ Deno.serve(async (req: Request) => {
     const t = testi[evento];
     // in una prova tutte le mail arrivano a chi l'ha mandata: si dice per chi sarebbe stata e dove aprirla
     const perChi = daAzienda
-      ? "Nel giro vero questa mail va al negozio: il link si apre sul computer del negozio, con l'account di cassa di prova."
+      ? (provaConProfilo
+        ? "Nella prova fai tu la referente del negozio: apri il link con il tuo profilo del gestionale, senza PIN."
+        : "Nel giro vero questa mail va al negozio: il link si apre sul computer del negozio, con l'account di cassa di prova.")
       : "Nel giro vero questa mail va all'HR: il link si apre con il tuo account.";
     const righe = [g.prova ? `Questa è una prova: nei turni veri non è cambiato niente e la mail arriva solo a te. ${perChi}` : "", ...t.righe].filter(Boolean);
     const text = [...righe, "", link ? `Apri: ${link}` : ""].filter((x) => x !== "").join("\n");
