@@ -150,6 +150,8 @@ interface Closing {
   cash_float_declared: number | null; cash_pending_declared: number | null;
   cash_float_expected: number | null; cash_difference: number | null;
   closed_by_name: string | null; notes: string | null;
+  /** Vendite pagate ma senza scontrino fiscale, segnate dalla cassiera (migration 600). */
+  unreceipted_sales?: number | null;
 }
 interface Line { id: string; closing_id: string; channel_id: string; amount: number }
 interface Channel { id: string; kind: string; label: string }
@@ -463,7 +465,7 @@ async function istruisci(
   const [{ data: outletRows }, { data: closingRows }, { data: channelRows }] = await Promise.all([
     admin.from("outlets").select("id, name, email").eq("company_id", s.company_id),
     admin.from("outlet_daily_closings")
-      .select("id, outlet_id, closing_date, status, is_closed_day, total_receipts, channels_total, invoices_total, receipts_difference, cash_expenses, customer_refunds, cash_deposit, cash_float_declared, cash_pending_declared, cash_float_expected, cash_difference, closed_by_name, notes")
+      .select("id, outlet_id, closing_date, status, is_closed_day, total_receipts, channels_total, invoices_total, receipts_difference, cash_expenses, customer_refunds, cash_deposit, cash_float_declared, cash_pending_declared, cash_float_expected, cash_difference, closed_by_name, notes, unreceipted_sales")
       .eq("company_id", s.company_id).eq("closing_date", date),
     admin.from("outlet_payment_channels").select("id, kind, label").eq("company_id", s.company_id),
   ]);
@@ -847,7 +849,23 @@ async function istruisci(
     //     le diceva di scrivere 2.034,65. Più foto (registratore e POS): basta
     //     che una combaci.
     const totFoto = letteDi("totale").map((a) => corrispettivoFoto(a.extracted)).filter((v): v is number => v != null);
-    if (totFoto.length > 0 && !totFoto.some((v) => r2(Math.abs(v - totScritto)) <= tolG)) {
+    // Vendita pagata ma senza scontrino fiscale, segnata dalla cassiera
+    // (Valdichiana, 20/12/2026): se spiega la differenza col corrispettivo, non è
+    // un errore del negozio ma una cosa da regolarizzare con lo studio. Niente
+    // mail al negozio (lezione null): i soldi ci sono e i numeri sono giusti.
+    const senzaScontrino = num(c.unreceipted_sales);
+    const fotoSpiegata = senzaScontrino > 0
+      ? totFoto.find((v) => r2(Math.abs(v + senzaScontrino - totScritto)) <= tolG)
+      : undefined;
+    if (fotoSpiegata != null) {
+      checks.push({
+        ...base, kind: "foto_diversa", amount: senzaScontrino, fingerprint: "senza_scontrino",
+        detail: `vendita da ${eur(senzaScontrino)} pagata ma senza scontrino fiscale, segnata dalla cassiera: incasso ${eur(totScritto)}, corrispettivo fiscale ${eur(fotoSpiegata)}`,
+        outcome: "da_fare",
+        reason: "POS e cassa tornano: i soldi ci sono. La vendita non è nei corrispettivi trasmessi, va regolarizzata con lo studio.",
+        action: null, undo_kind: null, undo_data: null, lezione: null,
+      });
+    } else if (totFoto.length > 0 && !totFoto.some((v) => r2(Math.abs(v - totScritto)) <= tolG)) {
       checks.push({
         ...base, kind: "foto_diversa", amount: totScritto, fingerprint: "totale",
         detail: `totale corrispettivi scritto ${eur(totScritto)} ma dalla foto il corrispettivo è ${totFoto.map((v) => eur(v)).join(" oppure ")}`,

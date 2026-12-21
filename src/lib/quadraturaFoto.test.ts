@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { quadraturaDaFoto, propostaContantiNota } from './quadraturaFoto'
+import { quadraturaDaFoto, propostaContantiNota, senzaScontrinoNota } from './quadraturaFoto'
 
 const base = {
   isClosedDay: false,
@@ -9,20 +9,58 @@ const base = {
   otherTyped: 0,
   invoicesTotal: 0,
   fotoCerta: true,
+  cashDifference: 0,
 }
 
 describe('quadraturaDaFoto', () => {
-  it('Valdichiana 20/12/2026: POS giusto, contanti del registratore e totale sbagliati', () => {
-    const q = quadraturaDaFoto({
-      ...base,
-      photoTotal: 11001.03, photoRtCash: 1484.9, photoCancellations: 115.52, photoPosRefunds: 115.52,
-      posFromPhoto: 9609.09, totalTyped: 11093.99, posTyped: 9609.09, cashTyped: 1484.9,
-    })!
-    expect(q.contantiAttesi).toBe(1391.94)
+  // Numeri veri di Valdichiana, 20/12/2026: annullo da 115,52 stornato sul POS e
+  // vendita da 92,96 pagata con Bancomat senza scontrino fiscale (carta finita).
+  const valdichiana = {
+    ...base,
+    photoTotal: 11001.03, photoRtCash: 1484.9, photoCancellations: 115.52, photoPosRefunds: 115.52,
+    posFromPhoto: 9609.09, totalTyped: 11093.99, posTyped: 9609.09, cashTyped: 1484.9,
+  }
+
+  it('Valdichiana 20/12/2026: cassetto al centesimo, si propone la vendita senza scontrino e non si toccano i contanti', () => {
+    const q = quadraturaDaFoto(valdichiana)!
     expect(q.tuttoTorna).toBe(false)
-    expect(q.righe.map((r) => r.ok)).toEqual([false, true, false])
+    expect(q.proposta).toBeNull()
+    expect(q.senzaScontrino).toBe(92.96)
+    expect(senzaScontrinoNota(92.96)).toContain('92,96')
+  })
+
+  it('Valdichiana con la vendita già segnata: tutto torna, niente da proporre', () => {
+    const q = quadraturaDaFoto({ ...valdichiana, senzaScontrinoSegnate: 92.96 })!
+    expect(q.contantiAttesi).toBe(1484.9)
+    expect(q.tuttoTorna).toBe(true)
+    expect(q.proposta).toBeNull()
+    expect(q.senzaScontrino).toBeNull()
+  })
+
+  it('contanti del registratore con dentro l\'annullo: il cassetto è sotto della stessa cifra, si propone totale e contanti', () => {
+    const q = quadraturaDaFoto({ ...valdichiana, cashDifference: -92.96 })!
+    expect(q.contantiAttesi).toBe(1391.94)
     expect(q.proposta).toEqual({ total: 11001.03, cash: 1391.94, gap: 92.96, rtCash: 1484.9, annulli: 115.52, storniPos: 115.52 })
+    expect(q.senzaScontrino).toBeNull()
     expect(propostaContantiNota(q.proposta!)).toContain('92,96')
+  })
+
+  it('cassetto non ancora contato: si mostra il conto ma non si propone niente', () => {
+    const q = quadraturaDaFoto({ ...valdichiana, cashDifference: null })!
+    expect(q.tuttoTorna).toBe(false)
+    expect(q.proposta).toBeNull()
+    expect(q.senzaScontrino).toBeNull()
+  })
+
+  it('cassetto con una differenza diversa: nessuna delle due proposte', () => {
+    const q = quadraturaDaFoto({ ...valdichiana, cashDifference: -20 })!
+    expect(q.proposta).toBeNull()
+    expect(q.senzaScontrino).toBeNull()
+  })
+
+  it('pagamenti che non arrivano al totale: niente vendita senza scontrino', () => {
+    const q = quadraturaDaFoto({ ...valdichiana, totalTyped: 11200 })!
+    expect(q.senzaScontrino).toBeNull()
   })
 
   it('giornata che torna: nessuna proposta', () => {
@@ -56,6 +94,7 @@ describe('quadraturaDaFoto', () => {
     const q = quadraturaDaFoto({ ...base, fotoCerta: false, photoTotal: 11001.03, posFromPhoto: 9609.09, totalTyped: 11093.99, posTyped: 9609.09, cashTyped: 1484.9 })!
     expect(q.tuttoTorna).toBe(false)
     expect(q.proposta).toBeNull()
+    expect(q.senzaScontrino).toBeNull()
   })
 
   it('negozio chiuso o foto non letta: niente riquadro', () => {

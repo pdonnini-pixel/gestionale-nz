@@ -21460,6 +21460,7 @@ export type Database = {
           reopened_by: string | null
           status: string
           total_receipts: number
+          unreceipted_sales: number | null
           updated_at: string
         }
         Insert: {
@@ -21497,6 +21498,7 @@ export type Database = {
           reopened_by?: string | null
           status?: string
           total_receipts?: number
+          unreceipted_sales?: number | null
           updated_at?: string
         }
         Update: {
@@ -21534,6 +21536,7 @@ export type Database = {
           reopened_by?: string | null
           status?: string
           total_receipts?: number
+          unreceipted_sales?: number | null
           updated_at?: string
         }
         Relationships: [
