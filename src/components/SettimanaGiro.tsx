@@ -121,17 +121,21 @@ export default function SettimanaGiro(props: SettimanaGiroProps) {
                     const bozza = props.bozzeInCorsivo && del.some((t) => t.stato === 'bozza')
                     const contenuto = del.length
                       ? del.map((t) => <div key={t.inizio} className="font-medium text-slate-800">{t.inizio.slice(0, 5)}-{t.fine.slice(0, 5)}{t.pausa_minuti ? <span className="text-slate-400 font-normal"> · {t.pausa_minuti}'</span> : null}</div>)
-                      : ferie?.tipo === 'giornata' || (Number(p.ferieOre?.[d] ?? 0) > 0 && nonDisp.includes(d)) ? <span className="text-emerald-700">ferie</span>
+                      : ferie?.tipo === 'giornata' || (Number(p.ferieOre?.[d] ?? 0) > 0 && nonDisp.includes(d)) ? <span className="text-emerald-700">{ferie?.proposta ? 'ferie proposte' : 'ferie'}</span>
                       : nonDisp.includes(d) ? <span className="text-slate-400">non disp.</span>
                       : g.chiuso ? <span className="text-slate-300">·</span>
                       : <span className={preferiti.includes(giornoIso(d)) ? 'text-emerald-700' : 'text-slate-400'}>{preferiti.includes(giornoIso(d)) ? 'riposo preferito' : 'riposo'}</span>
+                    // ferie e permessi proposti dalla referente (migration 600), sotto il turno
+                    const propostaSotto = ferie?.proposta && (del.length > 0 || ferie.tipo !== 'giornata')
+                      ? <div className="text-[10px] text-emerald-700">{ferie.tipo === 'ore' ? `permesso ${oreEMinuti(Number(ferie.ore ?? 0))} proposto` : ferie.tipo === 'mezza_giornata' ? 'mezza giornata di ferie proposta' : 'ferie proposte'}</div>
+                      : null
                     const segni = dellaCella(p.id, d)
                     const classi = `w-full rounded-md px-1 py-1.5 ${cambiato ? 'border-[3px] border-red-600 bg-red-100 shadow-[0_0_0_1px_rgba(220,38,38,0.35)]' : 'border border-slate-300'} ${bozza ? 'italic text-slate-500' : ''}`
                     return (
                       <td key={d} className="px-1 py-1 text-center">
                         {props.onCella && !g.chiuso
-                          ? <button type="button" onClick={() => props.onCella!(p.id, d)} className={`${classi} hover:bg-slate-50`}>{contenuto}</button>
-                          : <div className={classi}>{contenuto}</div>}
+                          ? <button type="button" onClick={() => props.onCella!(p.id, d)} className={`${classi} hover:bg-slate-50`}>{contenuto}{propostaSotto}</button>
+                          : <div className={classi}>{contenuto}{propostaSotto}</div>}
                         {segni.map((a, i) => <Segno key={i} a={a} />)}
                       </td>
                     )

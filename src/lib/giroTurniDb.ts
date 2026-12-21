@@ -53,7 +53,21 @@ export interface ModificaGiro {
   decisione: 'approvata' | 'rifiutata' | null;
 }
 
-export interface FerieGiro { employee_id: string; data: string; tipo: string; ore?: number }
+export interface FerieGiro { employee_id: string; data: string; tipo: string; ore?: number; proposta?: boolean }
+
+/** Ferie o permesso proposto dalla referente nel giro (migration 600). */
+export interface AssenzaGiro {
+  id: string;
+  employee_id: string;
+  data: string;
+  tipo: 'giornata' | 'mezza_giornata' | 'ore';
+  ore: number;
+  motivo: string | null;
+  decisione: 'approvata' | 'rifiutata' | null;
+}
+
+/** Saldo di ferie e permessi di una persona (ore), dal tabulato delle paghe meno quanto gia' chiesto. null = non nel tabulato. */
+export interface SaldoGiro { employee_id: string; ferie: number | null; permessi: number | null }
 
 export interface NegozioGiro {
   outlet: { id: string; nome: string };
@@ -78,12 +92,16 @@ function messaggio(e: { message?: string } | null | undefined, ripiego: string):
 const manca531 = (e: { code?: string; message?: string } | null) =>
   !!e && (e.code === 'PGRST202' || e.code === '42P01' || e.code === '42883' || /does not exist|Could not find the function/i.test(e.message ?? ''));
 
+// la tabella della 600 manca (Made, o NZ e Zago prima della migration): PostgREST risponde PGRST205
+const manca600 = (e: { code?: string; message?: string } | null) =>
+  manca531(e) || (!!e && (e.code === 'PGRST205' || /Could not find the table/i.test(e.message ?? '')));
+
 export class ErroreGiro extends Error {}
 
 // ── Azienda ─────────────────────────────────────────────────────────────
 
 /** Il giro piu' recente del piano (aperto prima), con le modifiche; null se non c'e' o la 531 manca. */
-export async function caricaGiroDelPiano(planId: string): Promise<{ giro: Giro; modifiche: ModificaGiro[] } | null> {
+export async function caricaGiroDelPiano(planId: string): Promise<{ giro: Giro; modifiche: ModificaGiro[]; assenze: AssenzaGiro[] } | null> {
   const { data, error } = await db.from('shift_giri').select('*').eq('plan_id', planId).neq('stato', 'ritirato')
     .order('inviato_il', { ascending: false }).limit(5);
   if (error) { if (manca531(error)) return null; throw new ErroreGiro(messaggio(error, 'Non riesco a leggere il giro del piano.')); }
@@ -94,7 +112,11 @@ export async function caricaGiroDelPiano(planId: string): Promise<{ giro: Giro; 
   if (!giro) return null;
   const m = await db.from('shift_giro_modifiche').select('*').eq('giro_id', giro.id).order('data').order('employee_id');
   if (m.error) throw new ErroreGiro(messaggio(m.error, 'Non riesco a leggere le modifiche del negozio.'));
-  return { giro, modifiche: (m.data ?? []) as ModificaGiro[] };
+  // ferie e permessi proposti dalla referente (migration 600): dove la tabella manca, nessuna proposta
+  const a = await db.from('shift_giro_assenze').select('id, employee_id, data, tipo, ore, motivo, decisione').eq('giro_id', giro.id).order('data').order('employee_id');
+  if (a.error && !manca600(a.error)) throw new ErroreGiro(messaggio(a.error, 'Non riesco a leggere le ferie proposte dal negozio.'));
+  const assenze = ((a.error ? [] : a.data) ?? []).map((x) => ({ ...(x as AssenzaGiro), ore: Number((x as AssenzaGiro).ore) }));
+  return { giro, modifiche: (m.data ?? []) as ModificaGiro[], assenze };
 }
 
 export interface PinGuida {
@@ -128,10 +150,11 @@ export async function ritiraGiro(giroId: string): Promise<void> {
   if (error) throw new ErroreGiro(messaggio(error, 'Non riesco a ritirare il piano.'));
 }
 
-export async function decidiGiro(giroId: string, decisioni: { id: string; decisione: 'approvata' | 'rifiutata' }[], nota: string | null): Promise<{ approvate: number; rifiutate: number }> {
+/** Le decisioni valgono per le modifiche e per le ferie e i permessi proposti (stesso elenco di id). */
+export async function decidiGiro(giroId: string, decisioni: { id: string; decisione: 'approvata' | 'rifiutata' }[], nota: string | null): Promise<{ approvate: number; rifiutate: number; ferie_approvate?: number; ferie_rifiutate?: number }> {
   const { data, error } = await db.rpc('turni_giro_decidi', { p_giro: giroId, p_decisioni: decisioni, p_nota: nota });
   if (error) throw new ErroreGiro(messaggio(error, 'Non riesco a salvare le decisioni.'));
-  return data as { approvate: number; rifiutate: number };
+  return data as { approvate: number; rifiutate: number; ferie_approvate?: number; ferie_rifiutate?: number };
 }
 
 // ── Computer del negozio ────────────────────────────────────────────────
@@ -166,6 +189,29 @@ export const salvaNellaCopia = (giro: string, employee: string, pin: string, per
     p_giro: giro, p_employee: employee, p_pin: pin, p_persona: persona, p_data: data,
     p_inizio: orario?.inizio ?? null, p_fine: orario?.fine ?? null, p_pausa: orario?.pausa_minuti ?? null,
   }, 'Non riesco a salvare il turno.');
+
+type AssenzeESaldi = { assenze: AssenzaGiro[]; saldi: SaldoGiro[] };
+const numeri = (r: AssenzeESaldi): AssenzeESaldi => ({
+  assenze: (r.assenze ?? []).map((a) => ({ ...a, ore: Number(a.ore) })),
+  saldi: (r.saldi ?? []).map((x) => ({ ...x, ferie: x.ferie == null ? null : Number(x.ferie), permessi: x.permessi == null ? null : Number(x.permessi) })),
+});
+
+/** Ferie e permessi proposti e saldi delle colleghe, per la referente (PIN o profilo). Null se la 600 manca. */
+export async function assenzeDelGiro(giro: string, employee: string, pin: string): Promise<Esito<AssenzeESaldi> | null> {
+  const { data, error } = await db.rpc('turni_giro_negozio_assenze', { p_giro: giro, p_employee: employee, p_pin: pin });
+  if (error) { if (manca600(error)) return null; throw new ErroreGiro(messaggio(error, 'Non riesco a leggere ferie e permessi.')); }
+  const r = (data ?? {}) as AssenzeESaldi & { errore?: string | null };
+  return typeof r.errore === 'string' ? { errore: r.errore } : { ...numeri(r), errore: null };
+}
+
+/** Mette, cambia o toglie (tipo null) la ferie o il permesso proposto per una persona in un giorno. */
+export async function proponiAssenza(giro: string, employee: string, pin: string, persona: string, data: string,
+  tipo: AssenzaGiro['tipo'] | null, ore: number | null, motivo: string | null): Promise<Esito<AssenzeESaldi & { copia: TurnoGiro[] }>> {
+  const r = await chiama<AssenzeESaldi & { copia: TurnoGiro[] }>('turni_giro_negozio_assenza', {
+    p_giro: giro, p_employee: employee, p_pin: pin, p_persona: persona, p_data: data, p_tipo: tipo, p_ore: ore, p_motivo: motivo,
+  }, 'Non riesco a salvare la proposta.');
+  return r.errore !== null ? r : { ...numeri(r), copia: r.copia, errore: null };
+}
 
 export const rinviaAllAzienda = (giro: string, employee: string, pin: string, motivi: Record<string, string>, avvisi: AvvisoGiro[], nota: string | null) =>
   chiama<{ modifiche: number }>('turni_giro_negozio_rinvia', {

@@ -315,14 +315,14 @@ export function avvisiDelGiro(ctx: ContestoGiro, turniGiro: TurnoGiro[]): Avviso
 }
 
 /** Le ferie approvate che cadono su un turno della lista, e quelle entrate nella copia durante il giro. */
-export function avvisiFerie(ctx: ContestoGiro, turni: TurnoGiro[], ferie: { employee_id: string; data: string; tipo: string; ore?: number }[], entrate: TurnoGiro[] = []): AvvisoGiro[] {
+export function avvisiFerie(ctx: ContestoGiro, turni: TurnoGiro[], ferie: { employee_id: string; data: string; tipo: string; ore?: number; proposta?: boolean }[], entrate: TurnoGiro[] = []): AvvisoGiro[] {
   const nome = (id: string) => ctx.persone.find((p) => p.id === id)?.nome ?? 'Una persona';
   const out: AvvisoGiro[] = [];
   for (const t of entrate) {
     out.push({ regola: 'ferie', data: t.data, employeeId: t.employee_id, settimana: lunediDi(t.data), testo: `${nome(t.employee_id)} ${giornoInParole(t.data)}: ferie approvate durante il giro, il turno ${t.inizio.slice(0, 5)}-${t.fine.slice(0, 5)} è stato tolto` });
   }
   for (const f of ferie) {
-    if (f.tipo !== 'giornata') continue;
+    if (f.tipo !== 'giornata' || f.proposta) continue;
     if (turni.some((t) => t.employee_id === f.employee_id && t.data === f.data)) {
       out.push({ regola: 'ferie', data: f.data, employeeId: f.employee_id, settimana: lunediDi(f.data), testo: `${nome(f.employee_id)} ${giornoInParole(f.data)}: è in ferie ma ha un turno` });
     }
@@ -379,4 +379,80 @@ export function orariDelGiorno(g: GiornoPiano | undefined): string[] {
   const out: string[] = [];
   for (let m = Math.max(0, da - 60); m <= Math.min(23 * 60 + 30, a + 60); m += 30) out.push(hhmm(m));
   return out;
+}
+
+// ── Ferie e permessi proposti dalla referente (Patrizio, 21/12/2026, migration 600) ──
+
+/** Una proposta di ferie o permesso del giro, come la legge la pagina. */
+export interface PropostaAssenza { employee_id: string; data: string; tipo: 'giornata' | 'mezza_giornata' | 'ore'; ore: number; decisione?: 'approvata' | 'rifiutata' | null }
+
+/**
+ * Il contesto con le proposte dentro: le ore proposte si tolgono dal contratto della settimana
+ * (come le ferie approvate), e con la giornata intera la persona quel giorno non e' disponibile.
+ * Le proposte rifiutate non contano.
+ */
+export function contestoConProposte(ctx: ContestoGiro, proposte: PropostaAssenza[]): ContestoGiro {
+  const valide = proposte.filter((a) => a.decisione !== 'rifiutata');
+  if (!valide.length) return ctx;
+  return {
+    ...ctx,
+    persone: ctx.persone.map((p) => {
+      const sue = valide.filter((a) => a.employee_id === p.id);
+      if (!sue.length) return p;
+      const ferieOre = { ...p.ferieOre };
+      const nonDisponibile = [...p.nonDisponibile];
+      for (const a of sue) {
+        ferieOre[a.data] = Number(ferieOre[a.data] ?? 0) + a.ore;
+        if (a.tipo === 'giornata' && !nonDisponibile.includes(a.data)) nonDisponibile.push(a.data);
+      }
+      return { ...p, ferieOre, nonDisponibile };
+    }),
+  };
+}
+
+/** I turni senza quelli dei giorni con una giornata di ferie proposta: se l'HR la approva il turno si toglie. */
+export function senzaTurniInFerie(turni: TurnoGiro[], proposte: PropostaAssenza[]): TurnoGiro[] {
+  const giorni = new Set(proposte.filter((a) => a.tipo === 'giornata' && a.decisione !== 'rifiutata').map((a) => chiaveGiorno(a.employee_id, a.data)));
+  return giorni.size ? turni.filter((t) => !giorni.has(chiaveGiorno(t.employee_id, t.data))) : turni;
+}
+
+/** Ore di ferie (giornata e mezza) e di permesso proposte per una persona. */
+export function oreProposte(proposte: PropostaAssenza[], employeeId: string): { ferie: number; permessi: number } {
+  let ferie = 0; let permessi = 0;
+  for (const a of proposte) {
+    if (a.employee_id !== employeeId || a.decisione === 'rifiutata') continue;
+    if (a.tipo === 'ore') permessi += a.ore; else ferie += a.ore;
+  }
+  return { ferie, permessi };
+}
+
+/**
+ * Avviso rosso quando le proposte superano il saldo (Patrizio: la proposta passa lo stesso, decide l'HR).
+ * Il saldo e' quello di oggi (tabulato delle paghe meno quanto gia' chiesto), prima delle proposte.
+ */
+export function avvisiSaldo(ctx: ContestoGiro, proposte: PropostaAssenza[], saldi: { employee_id: string; ferie: number | null; permessi: number | null }[]): AvvisoGiro[] {
+  const out: AvvisoGiro[] = [];
+  for (const p of ctx.persone) {
+    const sue = proposte.filter((a) => a.employee_id === p.id && a.decisione !== 'rifiutata');
+    if (!sue.length) continue;
+    const { ferie, permessi } = oreProposte(proposte, p.id);
+    const s = saldi.find((x) => x.employee_id === p.id);
+    const prima = sue.map((a) => a.data).sort()[0];
+    const conta = (ore: number, saldo: number | null | undefined, cosa: string) => {
+      if (ore <= 0) return;
+      if (saldo == null) {
+        out.push({ regola: 'ferie', data: prima, employeeId: p.id, settimana: lunediDi(prima), testo: `${p.nome}: ${cosa} ${oreEMinuti(ore)}, ma il saldo non è nel tabulato delle paghe: lo controlla l'azienda` });
+      } else if (ore > saldo + 0.01) {
+        out.push({ regola: 'ferie', data: prima, employeeId: p.id, settimana: lunediDi(prima), testo: `${p.nome}: ${cosa} ${oreEMinuti(ore)} su un saldo di ${oreEMinuti(Math.max(0, saldo))}, mancano ${oreEMinuti(ore - Math.max(0, saldo))}: decide l'azienda` });
+      }
+    };
+    conta(ferie, s?.ferie, 'ferie proposte');
+    conta(permessi, s?.permessi, 'permessi proposti');
+  }
+  return out;
+}
+
+/** Come si legge una proposta: «ferie», «mezza giornata di ferie», «permesso 2 h». */
+export function propostaInParole(a: Pick<PropostaAssenza, 'tipo' | 'ore'>): string {
+  return a.tipo === 'giornata' ? `ferie (${oreEMinuti(a.ore)})` : a.tipo === 'mezza_giornata' ? `mezza giornata di ferie (${oreEMinuti(a.ore)})` : `permesso ${oreEMinuti(a.ore)}`;
 }
