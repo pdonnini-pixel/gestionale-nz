@@ -87,10 +87,18 @@ in **3,9 secondi** su NZ e non lascia niente dietro (zero righe nuove nel log). 
 con la regola nuova la 71c43 di marzo cede il posto (esiste una candidata piu' vicina) e la
 71c217 del 09/12 lo prende (distanza zero).
 
-**Quello che la correzione non fa**: l'aggancio sbagliato di VAIMO resta com'e', perche' il
-movimento e' gia' riconciliato e il motore non lo riguarda piu'. Spostarlo e' una correzione di
-dati a parte, da fare solo se Patrizio la chiede: in gioco ci sono 12,20 e nessun importo
-sbagliato.
+**L'aggancio di VAIMO, spostato il 21/12/2026** su richiesta di Patrizio, con la
+`NZ_ONLY_20261221_596_vaimo_aggancio_sulla_fattura_di_dicembre` (la correzione del motore da sola
+non lo toccava: quel movimento e' gia' riconciliato e il motore non lo riguarda piu'). Il POS del
+09/12 da 12,20 ora paga la **71c217 del 09/12** (pagata il 09/12, agganciata al movimento, riga
+di log `applied`), mentre la **71c43 del 27/03 perde solo l'aggancio** e resta pagata dal go-live
+il 17/06/2026, con il suo importo e il suo stato intatti: **un aggancio tolto da una scadenza
+chiusa altrove non la riapre**. La riga di log del vecchio aggancio e' passata a `rejected` con il
+motivo, e il movimento punta alla fattura giusta. La scadenza della 71c217 resta al 20/01/2027,
+perche' viene dalla regola delle fatture pagate con carta (MP08) e non c'entra con questo caso.
+Storia del movimento, leggibile nel log: `superseded (71c179)`, `rejected (71c43)`,
+`applied (71c217)`. Questa volta le tre tabelle `_bkp_` sono nate chiuse (revoke a PUBLIC, anon e
+authenticated piu' RLS nella stessa migration), come dice la regola scritta la settimana scorsa.
 
 **Due cose imparate qui.**
 
