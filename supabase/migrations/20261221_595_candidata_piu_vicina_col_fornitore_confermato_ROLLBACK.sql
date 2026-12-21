@@ -4,7 +4,8 @@
 -- beneficiario. Si ferma senza toccare niente se il blocco non c'e' o non e' unico.
 -- Dopo il rollback torna possibile che una candidata piu' vicina faccia cedere il
 -- posto a un'altra pur non potendo prendere quel movimento: il movimento resterebbe
--- senza nessuno. Non toglie la regola della 594: per quella c'e' il suo rollback.
+-- senza nessuno. Non toglie la regola della 594: per quella c'e' il suo rollback,
+-- che va eseguito DOPO questo, mai prima.
 
 BEGIN;
 

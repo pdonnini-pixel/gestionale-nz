@@ -7,6 +7,10 @@
 -- Dopo il rollback il motore torna a dare il movimento alla scadenza piu' vecchia
 -- rimasta libera fra quelle dello stesso fornitore e importo: e' il comportamento
 -- che ha portato il POS VAIMO del 09/12/2026 sulla fattura del 27/03.
+--
+-- ORDINE: se c'e' anche la 595, si esegue PRIMA il suo rollback. La 595 inserisce
+-- due condizioni dentro il blocco della 594, quindi questo rollback non lo
+-- riconoscerebbe piu' e si fermerebbe con un'eccezione, senza toccare niente.
 
 BEGIN;
 

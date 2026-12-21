@@ -17,6 +17,13 @@
 -- condizione si aggiunge lo stesso, perche' puo' solo far cedere il posto MENO
 -- spesso: non crea blocchi nuovi, ne toglie.
 --
+-- Resta fuori, per scelta, un bordo da due centesimi: la sottoquery chiede che la
+-- candidata sia entro 0,02 dall'importo della scadenza, mentre il giro vero accetta
+-- uno scarto fra movimento e scadenza fino all'1%. Su un importo grande le due
+-- soglie possono non coincidere per due centesimi. Nessun caso reale trovato; se
+-- servisse, la riga da aggiungere e'
+--   AND abs(abs(bt.amount) - q.gross_amount) <= GREATEST(0.02, q.gross_amount * 0.01)
+--
 -- Rollback: 20261221_595_candidata_piu_vicina_col_fornitore_confermato_ROLLBACK.sql
 
 BEGIN;
