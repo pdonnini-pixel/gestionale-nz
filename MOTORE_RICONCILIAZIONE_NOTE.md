@@ -1,3 +1,77 @@
+## Controllo settimanale del 21/12/2026: parita' rotta da una migration mai committata
+
+**Esito.** Sette giri del cron `reconcile-recurring-daily`, tutti riusciti, fra 46 e 49 secondi;
+nessun giro fallito in tutta la settimana, su nessun cron. Settimana quasi ferma sul fronte
+agganci: 2 applicati dal motore, 3 scritti dalla migration 572 (la correzione Humatics della
+settimana scorsa), 11 proposte sostituite, 2 nuove proposte `to_confirm` lasciate in sospeso
+(Torino Fashion Village e Wind Tre, un euro di commissione SDD che non torna: giusto che
+aspettino). Controllo d'insieme sulle 5 fatture toccate: zero anomalie. La Humatics 26103688
+e' ancora aperta al 31/12 con residuo 1.231,88, come l'ha lasciata la 572: il motore non l'ha
+riagganciata.
+
+**Parita' NZ/Zago rotta, e rimessa a posto.** Le impronte erano diverse: **491 funzioni su NZ,
+490 su Zago**. Scendendo per lettera (ordinando per nome E firma) sono uscite tre differenze,
+tutte della stessa famiglia:
+
+* `acube_saldo_banca(jsonb)`, solo su NZ;
+* `acube_ob_sync_all_production(text)`, corpo diverso;
+* `sync_acube_account_to_bank_account()`, corpo diverso.
+
+La causa: il 16/12/2026 su NZ e' stata applicata una migration registrata come
+`20261216_577_saldo_banca_contabile` che **non e' mai finita nel repository** e non e' mai
+arrivata su Zago. Fa scrivere in `bank_accounts.current_balance` il saldo **contabile** della
+banca invece del «previsto» di A-Cube, e tiene l'intera risposta in `acube_accounts.extra`. Per
+cinque giorni Zago ha mostrato il previsto e NZ il contabile.
+
+**Il numero 577 nel repository e' doppio**: c'e' gia' `20261216_577_sigla_conti_bancari.sql`,
+che e' un'altra cosa (le sigle dei conti) ed e' arrivata su tutti e due i tenant. I commenti
+`-- migration 577` dentro le funzioni vive si riferiscono alla migration del saldo, quella senza
+file. Chi cerca «577» nel repo trova l'altra.
+
+Rimessa con la `20261221_592_saldo_banca_anche_su_zago` (piu' la `593` sui permessi): la funzione
+pura creata per intero, le due esistenti **innestate sul testo vivo** (`pg_get_functiondef` +
+`replace`, con il controllo che ogni riga attesa ci sia **una volta sola**). Dopo: **491 funzioni
+e impronta `51ea33a864b36b0e79cc5715ef7825b7` su tutti e due**. L'impronta identica e' anche la
+prova che il resto dei due corpi era gia' uguale al byte: se non lo fosse stato, non avrebbe
+potuto coincidere.
+
+**Un aggancio storto, piccolo ma sistematico: VAIMO.** Il POS del **09/12** da 12,20 a VAIMO
+Valmontone e' stato agganciato alla fattura **71c43 del 27/03/2026** (nota «abbinamento per data
+— stesso fornitore/importo (gia' pagata)»), mentre la fattura **71c217 e' del 09/12**, dello
+stesso importo, e resta aperta. Non si e' mosso un centesimo, perche' per una scadenza gia'
+`pagato` quel percorso fa solo il collegamento, e la 71c217 si chiudera' da sola come pagamento
+con carta alla sua scadenza. Resta che il movimento di dicembre e' attribuito a una fattura di
+marzo.
+
+La causa sta in `rerun_bijective_reconciliation`: il giro esterno scorre le scadenze **ordinate
+per data fattura crescente**, quindi la piu' vecchia dello stesso fornitore e importo prende il
+movimento per prima, e il giro interno non ha nessun tetto su quanto tardi possa arrivare un
+pagamento (il pavimento e' `data fattura - 15`, sopra niente). Misura su tutti gli agganci di
+quel percorso dal 23/07: **98 in tutto, 9 oltre i 60 giorni, 1 solo oltre i 150**. Guardando se
+esistesse una scadenza libera dello stesso fornitore e importo **piu' vicina** al movimento, solo
+tre casi ne avevano: VAIMO (6 candidate piu' vicine, 257 giorni di distanza), EPPI e ATENA (una
+ciascuna, fatture mensili a importo fisso tutte gia' pagate, dove quale movimento vada su quale
+mese e' indifferente). Gli altri sei sono pagamenti tardivi normali, a 60-90 giorni.
+
+Quindi il difetto e' reale ma stretto: **si vede solo quando lo stesso fornitore ha piu'
+scadenze dello stesso importo e una vecchia e' rimasta senza movimento**. La correzione naturale
+e' far preferire, fra le candidate, quella con la data fattura piu' vicina al movimento (oggi
+decide l'ordine del giro esterno, non la distanza). Tocca il motore su tutti e due i tenant,
+quindi aspetta una parola di Patrizio: annullare l'aggancio a mano non servirebbe, la notte dopo
+il motore lo rifarebbe uguale.
+
+**Due cose imparate qui.**
+
+1. **Un `CREATE FUNCTION` concede EXECUTE a PUBLIC**, e `anon` lo eredita. Il `REVOKE ... FROM
+   anon` da solo non serve a niente: ci vuole `FROM PUBLIC, anon`. Su NZ anon non poteva
+   eseguirla, su Zago subito dopo la 592 si': corretto con la 593. **Il controllo dopo una
+   funzione nuova non e' «esiste», e' «chi la puo' chiamare»**, con
+   `has_function_privilege('anon', p.oid, 'execute')`.
+2. **L'impronta di parita' va letta ogni settimana anche quando il motore e' pulito.** Qui il
+   motore non c'entrava niente: la differenza nasceva da un'altra area (i saldi di banca) e
+   l'unico posto dove si vedeva era il confronto fra i due tenant. Una migration applicata e non
+   committata non lascia nessuna altra traccia da cercare.
+
 ## Controllo settimanale del 14/12/2026: motore pulito, un aggancio a mano sbagliato
 
 **Esito.** Sette giri del cron `reconcile-recurring-daily`, tutti riusciti, fra 46 e 52 secondi;
