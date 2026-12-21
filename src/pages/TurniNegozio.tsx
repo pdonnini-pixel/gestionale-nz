@@ -272,7 +272,9 @@ export default function TurniNegozio() {
             <div className="rounded-xl border border-slate-200 bg-white p-3">
               {conProfilo ? (
                 <p className="flex items-center gap-2 text-sm text-emerald-800"><Unlock size={16} />
-                  {sbloccato ? `Sei entrata con il tuo profilo come ${guide.find((g) => g.id === n.io)?.nome ?? 'referente'}${n.io === n.vice?.id ? ' (vice)' : ''}: puoi cambiare e pubblicare i turni, senza PIN.` : aperturaFallita ? 'Non sono riuscita ad aprire il piano con il tuo profilo.' : 'Apro il piano con il tuo profilo…'}
+                  {sbloccato ? (giro.prova && profile?.role !== 'operatore_cassa'
+                    ? `Prova: fai tu la referente con il tuo profilo, al posto di ${guide.find((g) => g.id === n.io)?.nome ?? 'la referente'}. Puoi cambiare, rinviare e «pubblicare» i turni senza PIN; niente arriva alle ragazze.`
+                    : `Sei entrata con il tuo profilo come ${guide.find((g) => g.id === n.io)?.nome ?? 'referente'}${n.io === n.vice?.id ? ' (vice)' : ''}: puoi cambiare e pubblicare i turni, senza PIN.`) : aperturaFallita ? 'Non sono riuscita ad aprire il piano con il tuo profilo.' : 'Apro il piano con il tuo profilo…'}
                   {!sbloccato && aperturaFallita && (
                     <button onClick={() => setAperturaFallita(false)} disabled={lavoro} className="ml-2 px-3 py-1.5 rounded-lg border border-slate-200 text-slate-700">Riprova</button>
                   )}
