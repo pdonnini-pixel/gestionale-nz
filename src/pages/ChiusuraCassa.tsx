@@ -615,7 +615,7 @@ export default function ChiusuraCassa() {
     notes: form.notes.trim() || null,
     is_closed_day: form.isClosedDay,
     // La colonna c'è solo dove è passata la migration 600: altrove non si scrive.
-    ...(hasUnreceiptedCol ? { unreceipted_sales: form.isClosedDay ? null : (parseAmount(form.unreceipted) || null) } : {}),
+    ...(hasUnreceiptedCol ? { unreceipted_sales: form.isClosedDay ? null : (Math.max(0, parseAmount(form.unreceipted) ?? 0) || null) } : {}),
   })
 
   /** Crea la riga di chiusura se non esiste ancora (serve prima di foto e spese). */
