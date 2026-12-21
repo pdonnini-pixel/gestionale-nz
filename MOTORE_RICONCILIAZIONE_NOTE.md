@@ -54,11 +54,36 @@ ciascuna, fatture mensili a importo fisso tutte gia' pagate, dove quale moviment
 mese e' indifferente). Gli altri sei sono pagamenti tardivi normali, a 60-90 giorni.
 
 Quindi il difetto e' reale ma stretto: **si vede solo quando lo stesso fornitore ha piu'
-scadenze dello stesso importo e una vecchia e' rimasta senza movimento**. La correzione naturale
-e' far preferire, fra le candidate, quella con la data fattura piu' vicina al movimento (oggi
-decide l'ordine del giro esterno, non la distanza). Tocca il motore su tutti e due i tenant,
-quindi aspetta una parola di Patrizio: annullare l'aggancio a mano non servirebbe, la notte dopo
-il motore lo rifarebbe uguale.
+scadenze dello stesso importo e una vecchia e' rimasta senza movimento**.
+
+**Corretto il 21/12/2026**, con il via libera di Patrizio, dalla
+`20261221_594_fattura_piu_vicina_al_movimento` (NZ + Zago, innesto sul testo vivo, impronta
+identica fra i due: 491 funzioni, `55733c73501c1da18c6d3e929df757c1`). Regola nuova nella WHERE
+del giro interno: **una scadenza non prende un movimento se esiste un'altra scadenza libera dello
+stesso fornitore e dello stesso importo con la data fattura strettamente piu' vicina a quel
+movimento**, e che quel movimento potrebbe davvero prenderlo (stesso pavimento dei 15 giorni,
+stessa regola sull'anticipo, non esclusa a mano, senza note di credito in sospeso, e col numero
+citato in causale se la causale ne cita uno). Tre dettagli che contano:
+
+* **«strettamente» piu' vicina**, altrimenti due scadenze alla stessa distanza si bloccherebbero
+  a vicenda e il movimento non lo prenderebbe nessuno; a parita' decide l'ordine di prima;
+* **chi ha il proprio numero di fattura citato in causale salta il confronto**: quella resta la
+  prova piu' forte e vince anche se un'altra e' piu' vicina di data (regole 366 e 444);
+* la candidata concorrente deve passare **le stesse condizioni** che dipendono da lei, altrimenti
+  si rischiava di far cedere il posto a chi quel movimento non puo' prenderlo, e di lasciare il
+  movimento senza nessuno.
+
+**Misure.** Ripetendo il giro del motore sulle scadenze aperte di oggi, prima e dopo: NZ 2 coppie,
+Zago 1, le stesse di prima, nessuna bloccata dalla regola nuova. Prova di esecuzione vera dentro
+una transazione poi annullata (`BEGIN; SELECT rerun_bijective_reconciliation(); ROLLBACK;`): gira
+in **3,9 secondi** su NZ e non lascia niente dietro (zero righe nuove nel log). Sul caso VAIMO,
+con la regola nuova la 71c43 di marzo cede il posto (esiste una candidata piu' vicina) e la
+71c217 del 09/12 lo prende (distanza zero).
+
+**Quello che la correzione non fa**: l'aggancio sbagliato di VAIMO resta com'e', perche' il
+movimento e' gia' riconciliato e il motore non lo riguarda piu'. Spostarlo e' una correzione di
+dati a parte, da fare solo se Patrizio la chiede: in gioco ci sono 12,20 e nessun importo
+sbagliato.
 
 **Due cose imparate qui.**
 
