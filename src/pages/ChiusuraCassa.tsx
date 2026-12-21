@@ -37,7 +37,7 @@ import { useToast } from '../components/Toast'
 import { Modal } from '../components/ui/Modal'
 import PageHeader from '../components/PageHeader'
 import type { Database } from '../types/database'
-import { assignPosReceipts, isPayByLink, posReceiptsFrom, openPosTotal, posCarryOver, carryOverChannel, carryOverNote, pendingReceiptNote, receiptFromPreviousDay, previousDayReceiptNote, posRowsVsPhoto, type PosRowMismatch, type CarryOver, type PosChannelAssignment } from '../lib/posScontrini'
+import { assignPosReceipts, isPayByLink, posReceiptsFrom, openPosTotal, posCarryOver, carryOverChannel, carryOverNote, pendingReceiptNote, receiptFromPreviousDay, previousDayReceiptNote, posRowsVsPhoto, carryRemovedFromNote, type PosRowMismatch, type CarryOver, type PosChannelAssignment } from '../lib/posScontrini'
 import {
   type PaymentChannel, type AttachmentTarget, type ExpenseKind, type ExtractedData, CLOSING_STATUS_LABELS, EXPENSE_KIND_LABELS, kindForTarget,
   parseAmount, formatAmount, formatEuro, computeQuadrature, todayIso, addDaysIso, monthDays,
@@ -181,6 +181,9 @@ export default function ChiusuraCassa() {
   const [prevDifference, setPrevDifference] = useState<number | null>(null)
   const [carryWarn, setCarryWarn] = useState<CarryOver | null>(null)
   const [posWarn, setPosWarn] = useState<PosRowMismatch[] | null>(null)
+  /** L'amministrazione ha confermato con le righe POS diverse dalla foto. */
+  // Ref e non stato: il pulsante la accende e richiama subito la conferma, che deve già vederla.
+  const posOverride = useRef(false)
   const [carryAccepted, setCarryAccepted] = useState(false)
   const fondoRef = useRef<HTMLElement>(null)
   const posRowsRef = useRef<HTMLParagraphElement>(null)
@@ -380,7 +383,7 @@ export default function ChiusuraCassa() {
     setForm((f) => (f.cashFloatOpening === v ? f : { ...f, cashFloatOpening: v }))
     setDirty(true)
   }, [derivedOpening])
-  useEffect(() => { setAllCashNow(''); setPendingAccepted(false); setPendingWarn(null); setTotalAccepted(false); setTotalWarn(null); setDiffAccepted(false); setDiffWarn(null); setCancelAccepted(false); setCancelWarn(null); setCarryAccepted(false); setCarryWarn(null) }, [outletId, dateIso])
+  useEffect(() => { setAllCashNow(''); setPendingAccepted(false); setPendingWarn(null); setTotalAccepted(false); setTotalWarn(null); setDiffAccepted(false); setDiffWarn(null); setCancelAccepted(false); setCancelWarn(null); setCarryAccepted(false); setCarryWarn(null); setPosWarn(null); posOverride.current = false }, [outletId, dateIso])
 
   const update = (patch: Partial<FormState>) => { setForm((f) => ({ ...f, ...patch })); setDirty(true) }
   const updateAmount = (channelId: string, v: string) => { setForm((f) => ({ ...f, amounts: { ...f.amounts, [channelId]: v } })); setDirty(true) }
@@ -453,7 +456,9 @@ export default function ChiusuraCassa() {
     const last = lette[lette.length - 1]
     const receipts = last ? posReceiptsFrom(last.extracted) : []
     const electronic = last ? extractedNumber(last.extracted, 'electronic') : null
-    return { receipts, electronic, byChannel: assignPosReceipts(receipts, channels) as Record<string, PosChannelAssignment> }
+    // Lettura incerta («da_rivedere»): i numeri si mostrano ma non bloccano la conferma.
+    const sicura = last?.extraction_status === 'letta'
+    return { receipts, electronic, sicura, byChannel: assignPosReceipts(receipts, channels) as Record<string, PosChannelAssignment> }
   }, [totalPhotos, channels])
   const openToday = useMemo(() => photoPos.receipts.filter((r) => r.status === 'non_chiusa'), [photoPos])
   const posTypedByChannel = useMemo(() => {
@@ -492,11 +497,14 @@ export default function ChiusuraCassa() {
   // Righe POS uguali allo scontrino della foto, al centesimo: blocca la conferma (Patrizio, 21/12/2026).
   const posMismatch = useMemo(() => posRowsVsPhoto({
     isClosedDay: form.isClosedDay, byChannel: photoPos.byChannel, typed: posTypedByChannel, previousOpen: prevOpenPos.total,
-  }), [form.isClosedDay, photoPos, posTypedByChannel, prevOpenPos.total])
+    removedForOtherDay: carryRemovedFromNote(form.notes),
+  }), [form.isClosedDay, photoPos, posTypedByChannel, prevOpenPos.total, form.notes])
+  const posBlocks = posMismatch.length > 0 && photoPos.sicura
   const posMismatchOf = (id: string) => posMismatch.find((m) => m.channelId === id) ?? null
   /** Scrive nelle righe POS gli importi dello scontrino della foto. */
   const fixPosRows = (list: PosRowMismatch[]) => {
-    setForm((f) => ({ ...f, amounts: { ...f.amounts, ...Object.fromEntries(list.map((m) => [m.channelId, formatAmount(m.photo)])) } }))
+    const certe = list.filter((m) => m.certain)
+    setForm((f) => ({ ...f, amounts: { ...f.amounts, ...Object.fromEntries(certe.map((m) => [m.channelId, formatAmount(m.photo)])) } }))
     setDirty(true)
     setPosWarn(null)
   }
@@ -692,7 +700,11 @@ export default function ChiusuraCassa() {
 
   const confirm = async (force = false, pendingOk = false, totalOk = false, cancelOk = false, carryOk = false, diffOk = false) => {
     if (missingData.length > 0) { setBlockers(missingData); return }
-    if (posMismatch.length > 0 && !(isAdmin && force)) { setPosWarn(posMismatch); return }
+    if (totalPhotos.some((a) => readingIds.has(a.id))) {
+      toast({ type: 'warning', message: 'Aspetta qualche secondo: la foto dello scontrino si sta ancora leggendo.' })
+      return
+    }
+    if (posBlocks && !posOverride.current) { setPosWarn(posMismatch); return }
     if (!totalOk && !totalAccepted && totalHint != null) { setTotalWarn(totalHint); return }
     if (!pendingOk && !pendingAccepted && pendingHint != null) { setPendingWarn(pendingHint); return }
     if (!cancelOk && !cancelAccepted && cancelHint != null) { setCancelWarn(cancelHint); return }
@@ -1175,8 +1187,10 @@ export default function ChiusuraCassa() {
                     )}
                     {posMismatchOf(ch.id) != null && !readOnly && (
                       <p className="mt-1 text-xs text-red-700">
-                        {posMismatchOf(ch.id)!.typed === 0 ? 'Riga vuota' : 'Importo diverso'}: lo scontrino di questo POS nella foto dice <strong>{formatEuro(posMismatchOf(ch.id)!.photo)}</strong>. La riga deve essere uguale allo scontrino, altrimenti la chiusura non si conferma.
-                        {editable && <button type="button" onClick={() => fixPosRows([posMismatchOf(ch.id)!])} className="ml-2 underline font-semibold">Scrivi {formatEuro(posMismatchOf(ch.id)!.photo)}</button>}
+                        {posMismatchOf(ch.id)!.certain
+                          ? <>{posMismatchOf(ch.id)!.typed === 0 ? 'Riga vuota' : 'Importo diverso'}: lo scontrino di questo POS nella foto dice <strong>{formatEuro(posMismatchOf(ch.id)!.photo)}</strong>. La riga deve essere uguale allo scontrino{photoPos.sicura ? ', altrimenti la chiusura non si conferma' : ''}.</>
+                          : <>Nella foto ci sono scontrini POS per <strong>{formatEuro(posMismatchOf(ch.id)!.photo)}</strong> di cui non si riconosce il terminale, e nelle righe POS mancano: scrivili nella riga del POS che hai usato.</>}
+                        {editable && posMismatchOf(ch.id)!.certain && <button type="button" onClick={() => fixPosRows([posMismatchOf(ch.id)!])} className="ml-2 underline font-semibold">Scrivi {formatEuro(posMismatchOf(ch.id)!.photo)}</button>}
                       </p>
                     )}
                   </div>
@@ -1194,7 +1208,7 @@ export default function ChiusuraCassa() {
                         ? <><strong>Il POS comprende anche ieri.</strong> Le righe POS superano il pagato elettronico del registratore ({formatEuro(photoPos.electronic)}) di <strong>{formatEuro(carryHint.excess)}</strong>, esattamente quanto il POS non chiuso del {prevOpenPos.date?.split('-').reverse().join('/')}. Quelle vendite sono già nella chiusura di quel giorno.</>
                         : <><strong>Le righe POS superano il registratore.</strong> Il pagato elettronico dello scontrino di chiusura è {formatEuro(photoPos.electronic)}, le righe POS fanno {formatEuro(carryHint.excess)} in più. Due casi: se un POS non ha chiuso un giorno prima, la differenza sono vendite di quel giorno e vanno tolte da qui; se invece oggi una cliente ha pagato col POS e il registratore non ha emesso lo scontrino, il POS è giusto e lo scontrino sarà nel corrispettivo di domani.</>}
                     </p>
-                    {carryChannelId && carryHint.fromPreviousDay && (
+                    {carryChannelId && (
                       <button type="button" onClick={() => fixCarry(carryHint)}
                         className="inline-flex items-center gap-2 px-3 py-2 rounded-lg bg-amber-600 text-white text-sm font-semibold">
                         <Check size={14} />Togli {formatEuro(carryHint.excess)} da {channels.find((c) => c.id === carryChannelId)?.label} e scrivilo in nota
@@ -1621,19 +1635,21 @@ export default function ChiusuraCassa() {
         <ul className="space-y-2 mb-4">
           {(posWarn ?? []).map((m) => (
             <li key={m.channelId} className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm">
-              <strong>{channels.find((c) => c.id === m.channelId)?.label ?? 'POS'}</strong>: scontrino {formatEuro(m.photo)}, nella riga {m.typed === 0 ? 'niente' : formatEuro(m.typed)}
+              {m.certain
+                ? <><strong>{channels.find((c) => c.id === m.channelId)?.label ?? 'POS'}</strong>: scontrino {formatEuro(m.photo)}, nella riga {m.typed === 0 ? 'niente' : formatEuro(m.typed)}</>
+                : <><strong>POS senza terminale riconosciuto</strong>: scontrini per {formatEuro(m.photo)}, nelle righe POS {formatEuro(m.typed)}. Scrivili nella riga del POS che hai usato.</>}
             </li>
           ))}
         </ul>
-        <p className="text-xs text-slate-500 mb-4">Se la foto è stata letta male, rifai la foto o tocca «riprova» sotto la foto.</p>
+        <p className="text-xs text-slate-500 mb-4">Se lo scontrino comprende vendite di un altro giorno (POS non chiuso), usa «Togli dal POS» nel riquadro giallo dei POS. Se la foto è stata letta male, rifai la foto o tocca «riprova» sotto la foto; se non basta, chiedi all'amministrazione.</p>
         <div className="flex flex-wrap justify-end gap-2">
           {isAdmin && (
-            <button onClick={() => { setPosWarn(null); void confirm(true) }}
+            <button onClick={() => { posOverride.current = true; setPosWarn(null); void confirm() }}
               className="px-4 py-3 text-sm rounded-xl border border-slate-300 text-slate-700 font-medium">Conferma lo stesso (amministrazione)</button>
           )}
           <button onClick={() => { setPosWarn(null); posRowsRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' }) }}
             className="px-4 py-3 text-sm rounded-xl border border-slate-300 text-slate-700 font-medium">Portami alle righe POS</button>
-          {editable && (
+          {editable && (posWarn ?? []).some((m) => m.certain) && (
             <button onClick={() => fixPosRows(posWarn ?? [])}
               className="px-4 py-3 text-sm rounded-xl bg-emerald-600 text-white font-semibold inline-flex items-center gap-2">
               <Check size={16} />Scrivi gli importi degli scontrini
@@ -1658,7 +1674,7 @@ export default function ChiusuraCassa() {
             <button onClick={() => keepPending(carryWarn)}
               className="px-4 py-3 text-sm rounded-xl border border-amber-600 text-amber-800 font-semibold">Lo scontrino si emette domani</button>
           )}
-          {carryChannelId && carryWarn?.fromPreviousDay && (
+          {carryChannelId && (
             <button onClick={() => carryWarn != null && fixCarry(carryWarn)}
               className="px-4 py-3 text-sm rounded-xl bg-emerald-600 text-white font-semibold inline-flex items-center gap-2">
               <Check size={16} />Togli {formatEuro(carryWarn?.excess)} dal POS
