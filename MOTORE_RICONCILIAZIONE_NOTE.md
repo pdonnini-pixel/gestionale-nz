@@ -71,7 +71,14 @@ citato in causale se la causale ne cita uno). Tre dettagli che contano:
   prova piu' forte e vince anche se un'altra e' piu' vicina di data (regole 366 e 444);
 * la candidata concorrente deve passare **le stesse condizioni** che dipendono da lei, altrimenti
   si rischiava di far cedere il posto a chi quel movimento non puo' prenderlo, e di lasciare il
-  movimento senza nessuno.
+  movimento senza nessuno. **La 594 ne aveva dimenticate due**, quelle che dipendono dalla P.IVA
+  (`supplier_confirmed_in_text` e `beneficiario_coerente` della regola 444): rilievo del revisore
+  del database, chiuso subito dalla `20261221_595_candidata_piu_vicina_col_fornitore_confermato`.
+  Lo scenario era due scadenze con lo stesso nome fornitore ma P.IVA diversa e un movimento che
+  nomina il fornitore solo per P.IVA; misurato, oggi su NZ e Zago non esiste nessun nome di
+  fornitore con piu' di una P.IVA fra le scadenze senza movimento, ma la condizione in piu' puo'
+  solo far cedere il posto **meno** spesso, quindi non c'era motivo di lasciarla fuori. Impronta
+  dopo la 595, uguale sui due tenant: 491 funzioni, `bc904f37627c2041a882494319d38516`.
 
 **Misure.** Ripetendo il giro del motore sulle scadenze aperte di oggi, prima e dopo: NZ 2 coppie,
 Zago 1, le stesse di prima, nessuna bloccata dalla regola nuova. Prova di esecuzione vera dentro

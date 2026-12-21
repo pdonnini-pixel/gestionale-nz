@@ -27,8 +27,9 @@
 -- avevano una scadenza libera piu' vicina: VAIMO (6 candidate piu' vicine, 257
 -- giorni), EPPI e ATENA, queste due con fatture mensili a importo fisso tutte gia'
 -- pagate, dove quale movimento vada su quale mese e' indifferente. Ripetendo il
--- giro del motore sulle scadenze aperte di oggi: NZ 3 coppie, Zago 1, e la regola
--- nuova non ne blocca nessuna.
+-- giro del motore sulle scadenze aperte di oggi: NZ 2 coppie, Zago 1, e la regola
+-- nuova non ne blocca nessuna (il «3» di una prima stima contava anche due scadenze
+-- che si contendevano lo stesso movimento: il motore e' sequenziale e ne serve una).
 --
 -- COME: innesto sul testo vivo (pg_get_functiondef + replace), con il controllo che
 -- la riga di aggancio ci sia una volta sola. Dove il cambiamento c'e' gia' (il corpo
