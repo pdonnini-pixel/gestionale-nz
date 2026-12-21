@@ -150,6 +150,7 @@ export const GUIDE_TUTORIALS: GuideTutorial[] = [
           { n: 14, text: 'Tocca «Conferma chiusura». Se manca qualcosa di obbligatorio (foto dello scontrino, fondo, contanti da versare, nota quando non quadra) il gestionale te lo dice e ti porta lì. Se vede qualcosa di strano te lo spiega: a volte puoi confermare lo stesso, a volte ti propone la correzione con un pulsante.' },
           { n: 15, text: 'Non hai finito? «Salva bozza» e riprendi dopo.' },
           { n: 16, text: 'Calendario: verde confermata, arancione bozza, rosso manca, grigio negozio chiuso. Negozio chiuso tutto il giorno? Spunta «Negozio chiuso» in alto e conferma, senza numeri né foto. Dopo la conferma non si cambia più niente: se hai sbagliato tocca «Chiedi riapertura» e scrivi il motivo.' },
+          { n: 17, text: 'I conti non tornano e non sai perché? Non lasciare la chiusura in bozza: tocca «Chiedi aiuto», scrivi cosa non ti torna e invia. L\'amministrazione riceve subito i numeri e la foto e ti risponde.' },
         ],
       },
     ],

@@ -37,6 +37,7 @@ import { useToast } from '../components/Toast'
 import { Modal } from '../components/ui/Modal'
 import PageHeader from '../components/PageHeader'
 import type { Database } from '../types/database'
+import { quadraturaDaFoto, propostaContantiNota, type PropostaContanti } from '../lib/quadraturaFoto'
 import { assignPosReceipts, isPayByLink, posReceiptsFrom, openPosTotal, posCarryOver, carryOverChannel, carryOverNote, pendingReceiptNote, receiptFromPreviousDay, previousDayReceiptNote, type CarryOver, type PosChannelAssignment } from '../lib/posScontrini'
 import {
   type PaymentChannel, type AttachmentTarget, type ExpenseKind, type ExtractedData, CLOSING_STATUS_LABELS, EXPENSE_KIND_LABELS, kindForTarget,
@@ -152,6 +153,10 @@ export default function ChiusuraCassa() {
   const [dirty, setDirty] = useState(false)
   const [reopenOpen, setReopenOpen] = useState(false)
   const [reopenReason, setReopenReason] = useState('')
+  // «Chiedi aiuto»: la cassiera che non riesce a far tornare i conti avvisa subito l'amministrazione.
+  const [helpOpen, setHelpOpen] = useState(false)
+  const [helpText, setHelpText] = useState('')
+  const [helpSending, setHelpSending] = useState(false)
   const [missingPhotos, setMissingPhotos] = useState<string[] | null>(null)
   const [deleteOpen, setDeleteOpen] = useState(false)
   const [deleteReason, setDeleteReason] = useState('')
@@ -465,6 +470,40 @@ export default function ChiusuraCassa() {
     posTyped: Object.values(posTypedByChannel).reduce((s, v) => s + v, 0), previousOpen: prevOpenPos.total,
     invoicesTotal: quad.invoicesTotal,
   }), [photoPos, form.isClosedDay, posTypedByChannel, prevOpenPos.total, quad.invoicesTotal])
+  // Quadratura con i numeri della foto (Valdichiana, 20/12/2026): corrispettivo e
+  // POS dalla foto, contanti per differenza; dice quale riga non torna e, se il POS
+  // è giusto, propone totale e contanti in un gesto solo.
+  const quadFoto = useMemo(() => {
+    const lette = totalPhotos.filter((a) => ['letta', 'da_rivedere'].includes(a.extraction_status ?? ''))
+    const last = lette[lette.length - 1]
+    const ricevute = photoPos.receipts
+    const posFromPhoto = ricevute.length === 0 || ricevute.some((r) => r.status === 'non_chiusa')
+      ? null : Math.round(ricevute.reduce((s, r) => s + r.amount, 0) * 100) / 100
+    const otherTyped = channels
+      .filter((ch) => ch.counts_in_total && ch.kind !== 'contanti' && ch.kind !== 'fattura' && !((ch.kind === 'pos' || ch.kind === 'pos_amex') && !isPayByLink(ch)))
+      .reduce((s, ch) => s + (parseAmount(form.amounts[ch.id]) ?? 0), 0)
+    return quadraturaDaFoto({
+      isClosedDay: form.isClosedDay, photoTotal,
+      photoRtCash: last ? extractedNumber(last.extracted, 'cash') : null,
+      photoCancellations, photoPosRefunds: last ? extractedNumber(last.extracted, 'pos_refunds') : null,
+      posFromPhoto, totalTyped: parseAmount(form.total),
+      posTyped: Object.values(posTypedByChannel).reduce((s, v) => s + v, 0),
+      cashTyped: quad.cashLine, otherTyped, invoicesTotal: quad.invoicesTotal,
+    })
+  }, [totalPhotos, photoPos, channels, form.amounts, form.isClosedDay, form.total, photoTotal, photoCancellations, posTypedByChannel, quad.cashLine, quad.invoicesTotal])
+  /** Scrive corrispettivo e contanti della proposta, con la nota. */
+  const fixQuadFoto = (p: PropostaContanti) => {
+    if (!cashChannelId) return
+    const nota = propostaContantiNota(p)
+    setForm((f) => ({
+      ...f,
+      total: formatAmount(p.total),
+      amounts: { ...f.amounts, [cashChannelId]: formatAmount(p.cash) },
+      notes: f.notes.includes(nota) ? f.notes : [f.notes.trim(), nota].filter(Boolean).join('\n'),
+    }))
+    setDirty(true)
+    setDiffWarn(null)
+  }
   // Fattura incassata ma non scritta nei pagamenti (Barberino, 20/12/2026): parte POS dalla foto, il resto in contanti se la cassa lo conferma.
   const invoiceFix = useMemo(() => invoicePaymentsMissing({
     isClosedDay: form.isClosedDay, invoicesTotal: quad.invoicesTotal, receiptsDifference: quad.receiptsDifference,
@@ -760,6 +799,23 @@ export default function ChiusuraCassa() {
    * nessuno l'aveva vista. Se la function non risponde si ricade sulla RPC, così
    * la richiesta parte comunque.
    */
+  const requestHelp = async () => {
+    setHelpSending(true)
+    try {
+      const c = await saveDraft(true)
+      if (!c) return
+      const { data, error } = await supabase.functions.invoke<{ data?: { mail?: string }; error?: string }>(
+        'cash-closing-help-request', { body: { closing_id: c.id, message: helpText.trim() } })
+      if (error || !data?.data) { toast({ type: 'error', message: 'Richiesta non partita: chiama l\'amministrazione.' }); return }
+      setHelpOpen(false); setHelpText('')
+      toast({
+        type: data.data.mail === 'sent' ? 'success' : 'warning',
+        message: data.data.mail === 'sent'
+          ? 'Richiesta inviata: l\'amministrazione ha ricevuto i numeri e la foto. La chiusura resta in bozza finché non la confermi.'
+          : 'La mail non è partita: chiama l\'amministrazione. La chiusura è salvata in bozza.',
+      })
+    } finally { setHelpSending(false) }
+  }
   const requestReopen = async () => {
     if (!closing) return
     const reason = reopenReason || undefined
@@ -1161,6 +1217,52 @@ export default function ChiusuraCassa() {
                     )}
                   </div>
                 ))}
+                {quadFoto != null && !readOnly && (parseAmount(form.total) ?? 0) > 0 && (
+                  <div className={`rounded-lg border px-3 py-2 space-y-2 ${quadFoto.tuttoTorna ? 'border-emerald-300 bg-emerald-50' : 'border-amber-300 bg-amber-50'}`}>
+                    <p className={`text-sm font-semibold ${quadFoto.tuttoTorna ? 'text-emerald-900' : 'text-amber-900'}`}>
+                      {quadFoto.tuttoTorna ? 'I numeri tornano con la foto.' : 'Controllo con la foto: qualcosa non torna.'}
+                    </p>
+                    <table className="w-full text-sm tabular-nums">
+                      <thead><tr className="text-xs text-slate-500"><th className="text-left font-normal">Voce</th><th className="text-right font-normal">Dalla foto</th><th className="text-right font-normal">Scritto</th><th></th></tr></thead>
+                      <tbody>
+                        {quadFoto.righe.map((r) => (
+                          <tr key={r.voce} className={r.ok ? 'text-slate-700' : 'text-red-700 font-semibold'}>
+                            <td>{r.voce === 'corrispettivo' ? 'Corrispettivo' : r.voce === 'pos' ? 'POS (chiusure)' : 'Contanti (corrispettivo + fatture − POS)'}</td>
+                            <td className="text-right">{r.foto == null ? '—' : formatEuro(r.foto)}</td>
+                            <td className="text-right">{formatEuro(r.scritto)}</td>
+                            <td className="text-right pl-2">{r.foto == null ? '' : r.ok ? '✓' : `${(r.differenza ?? 0) > 0 ? '+' : ''}${formatEuro(r.differenza)}`}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                    {quadFoto.proposta != null && (
+                      <>
+                        <p className="text-sm text-amber-900">
+                          <strong>Il POS è giusto, i contanti del registratore no.</strong> Il registratore divide i pagamenti contando
+                          {quadFoto.proposta.annulli != null ? <> anche gli annulli ({formatEuro(quadFoto.proposta.annulli)}{quadFoto.proposta.storniPos != null ? <>, già stornati sul POS per {formatEuro(quadFoto.proposta.storniPos)}</> : null})</> : ' in modo diverso dal POS'}
+                          {', oppure una carta è stata battuta come contanti. '}
+                          I contanti veri sono il corrispettivo meno il POS: <strong>{formatEuro(quadFoto.proposta.cash)}</strong>, cioè {formatEuro(quadFoto.proposta.gap)} meno di quelli scritti. Dopo, ricontali: fondo e da versare devono tornare con questi.
+                        </p>
+                        {editable && cashChannelId && (
+                          <button type="button" onClick={() => fixQuadFoto(quadFoto.proposta!)}
+                            className="inline-flex items-center gap-2 px-3 py-2 rounded-lg bg-amber-600 text-white text-sm font-semibold">
+                            <Check size={14} />Scrivi totale {formatEuro(quadFoto.proposta.total)} e contanti {formatEuro(quadFoto.proposta.cash)}
+                          </button>
+                        )}
+                      </>
+                    )}
+                    {!quadFoto.tuttoTorna && quadFoto.proposta == null && (
+                      <p className="text-sm text-amber-900">
+                        {!quadFoto.righe[1].ok
+                          ? 'Il POS scritto non è quello delle chiusure POS nella foto: controlla gli scontrini dei POS riga per riga.'
+                          : !quadFoto.righe[0].ok
+                            ? 'Il totale non è il corrispettivo dello scontrino di chiusura: controllalo con lo scontrino in mano.'
+                            : 'I contanti non sono il corrispettivo meno il POS: controlla la riga Contanti e le fatture pagate in contanti.'}
+                        {' Se non riesci a farla tornare, usa «Chiedi aiuto» in fondo alla pagina.'}
+                      </p>
+                    )}
+                  </div>
+                )}
                 {openToday.length > 0 && !readOnly && (
                   <div className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900">
                     <strong>POS non chiuso.</strong> Lo scontrino {openToday.map((r) => r.terminal_id ? `del TML ${r.terminal_id}` : 'POS').join(', ')} riporta solo i totali, la chiusura non è riuscita ({formatEuro(openPosTotal(openToday))}).
@@ -1446,6 +1548,17 @@ export default function ChiusuraCassa() {
             {readOnly && photosFor('altro').length > 0 && <PhotoStrip t={{ target: 'altro' }} hint={false} />}
           </section>
 
+          {/* Chiedi aiuto: prima di lasciare la chiusura in bozza (Valdichiana, 20/12/2026) */}
+          {canWrite && !readOnly && !form.isClosedDay && (
+            <div className={`rounded-xl border px-4 py-3 mb-4 flex flex-wrap items-center gap-3 ${needsNote || (quadFoto != null && !quadFoto.tuttoTorna) ? 'border-amber-300 bg-amber-50' : 'border-slate-200 bg-white'}`}>
+              <p className="text-sm text-slate-700 flex-1 min-w-[12rem]">Non riesci a far tornare i conti? Non lasciare la chiusura a metà: l'amministrazione riceve subito i numeri e la foto e ti aiuta.</p>
+              <button type="button" onClick={() => setHelpOpen(true)} disabled={saving || helpSending}
+                className="inline-flex items-center gap-2 px-3 py-2 rounded-lg border border-amber-600 text-amber-800 bg-white text-sm font-semibold disabled:opacity-60">
+                <MessageSquareWarning size={16} />Chiedi aiuto
+              </button>
+            </div>
+          )}
+
           {/* Azioni */}
           {/* Su telefono la barra sta sopra la bottom nav; il padding a destra lascia
               libero il pulsante "?" dell'aiuto (fixed bottom-20 right-4), che altrimenti
@@ -1556,6 +1669,22 @@ export default function ChiusuraCassa() {
         </div>
       </Modal>
 
+      {/* Chiedi aiuto all'amministrazione */}
+      <Modal open={helpOpen} onClose={() => setHelpOpen(false)} title="Chiedi aiuto all'amministrazione">
+        <p className="text-sm text-slate-700 mb-3">
+          La chiusura si salva in bozza e l'amministrazione riceve subito per mail i numeri che hai scritto, quelli letti dalla foto e la tua domanda. Resta in negozio finché non ti rispondono, poi conferma la chiusura.
+        </p>
+        <textarea value={helpText} onChange={(e) => setHelpText(e.target.value)} rows={3} maxLength={500}
+          placeholder="Cosa non ti torna? (es. il totale della foto è diverso dal mio)" className={textCls} />
+        <div className="flex flex-wrap justify-end gap-2 mt-3">
+          <button onClick={() => setHelpOpen(false)} className="px-4 py-3 text-sm rounded-xl border border-slate-300 text-slate-700 font-medium">Annulla</button>
+          <button onClick={() => void requestHelp()} disabled={helpSending}
+            className="px-4 py-3 text-sm rounded-xl bg-amber-600 text-white font-semibold inline-flex items-center gap-2 disabled:opacity-60">
+            {helpSending ? <Loader2 className="animate-spin" size={16} /> : <MessageSquareWarning size={16} />}Invia la richiesta
+          </button>
+        </div>
+      </Modal>
+
       {/* Totale diverso dal corrispettivo della foto: avviso al centro prima di confermare */}
       <Modal open={diffWarn != null} onClose={() => setDiffWarn(null)} title="Il totale non è quello della foto">
         <p className="text-sm text-slate-700 mb-3">
@@ -1564,13 +1693,25 @@ export default function ChiusuraCassa() {
         <p className="text-sm text-slate-600 mb-4">
           Controlla con lo scontrino in mano. La lettura della foto può sbagliare: se il tuo numero è giusto, confermalo.
         </p>
+        {quadFoto?.proposta != null && (
+          <p className="text-sm text-amber-900 bg-amber-50 border border-amber-300 rounded-lg px-3 py-2 mb-4">
+            Il POS scritto è quello della foto: con il corrispettivo giusto i contanti diventano <strong>{formatEuro(quadFoto.proposta.cash)}</strong>. Il pulsante qui sotto scrive tutti e due.
+          </p>
+        )}
         <div className="flex flex-wrap justify-end gap-2">
           <button onClick={() => { setDiffAccepted(true); setDiffWarn(null); void confirm(false, false, true, false, false, true) }}
             className="px-4 py-3 text-sm rounded-xl border border-slate-300 text-slate-700 font-medium">Il mio numero è giusto</button>
-          <button onClick={() => diffWarn != null && fixTotal(diffWarn)}
-            className="px-4 py-3 text-sm rounded-xl bg-emerald-600 text-white font-semibold inline-flex items-center gap-2">
-            <Check size={16} />Scrivi {formatEuro(diffWarn)}
-          </button>
+          {quadFoto?.proposta != null && cashChannelId ? (
+            <button onClick={() => fixQuadFoto(quadFoto.proposta!)}
+              className="px-4 py-3 text-sm rounded-xl bg-emerald-600 text-white font-semibold inline-flex items-center gap-2">
+              <Check size={16} />Scrivi {formatEuro(quadFoto.proposta.total)} e contanti {formatEuro(quadFoto.proposta.cash)}
+            </button>
+          ) : (
+            <button onClick={() => diffWarn != null && fixTotal(diffWarn)}
+              className="px-4 py-3 text-sm rounded-xl bg-emerald-600 text-white font-semibold inline-flex items-center gap-2">
+              <Check size={16} />Scrivi {formatEuro(diffWarn)}
+            </button>
+          )}
         </div>
       </Modal>
 
