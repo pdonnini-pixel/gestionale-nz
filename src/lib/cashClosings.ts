@@ -430,6 +430,71 @@ export function totalDifferentFromPhoto(i: {
   return r2(Math.abs(scritto - i.photoTotal)) > TOTALE_FOTO_TOLLERANZA ? r2(i.photoTotal) : null
 }
 
+/**
+ * Fattura incassata ma non scritta nei mezzi di pagamento.
+ *
+ * Nata da Barberino, 20/12/2026: fattura di 160,95 € pagata 56,40 € col POS
+ * MPS e 104,55 € in contanti. Il registratore non vede la fattura, quindi la
+ * cassiera ha copiato dallo scontrino di chiusura contanti e pagato
+ * elettronico: le righe dei pagamenti restavano 160,95 € sotto il totale
+ * incassato e in cassa c'erano 104,55 € «in più». I soldi della fattura
+ * vanno nelle righe di come è stato pagato, come ogni altra vendita.
+ *
+ * La parte POS si legge dalla foto: per ogni riga POS, quanto la chiusura del
+ * terminale supera il numero scritto. Il resto è contante, e si propone solo
+ * se l'eccedenza contata in cassa è proprio quella: due prove indipendenti,
+ * niente da chiedere. Restituisce null se non è il caso.
+ */
+export interface InvoicePaymentsFix {
+  /** Quanto aggiungere a ciascuna riga POS (id del canale → euro). */
+  pos: Record<string, number>
+  /** Quanto aggiungere alla riga Contanti. */
+  cash: number
+}
+
+export function invoicePaymentsMissing(i: {
+  isClosedDay: boolean
+  invoicesTotal: number
+  /** totale incassato − mezzi di pagamento. */
+  receiptsDifference: number
+  /** contato − atteso; null se il fondo non è contato. */
+  cashDifference: number | null
+  /** Righe POS scritte (id → euro). */
+  posTyped: Record<string, number>
+  /** Chiusure POS lette dalla foto per riga (id → euro). */
+  posFromPhoto: Record<string, number>
+}): InvoicePaymentsFix | null {
+  if (i.isClosedDay || !(i.invoicesTotal > 0)) return null
+  const manca = r2(i.receiptsDifference)
+  if (manca < 0.01 || manca > r2(i.invoicesTotal) + 0.005) return null
+  const pos: Record<string, number> = {}
+  let posTot = 0
+  for (const [id, foto] of Object.entries(i.posFromPhoto)) {
+    const gap = r2(foto - (i.posTyped[id] ?? 0))
+    if (gap < 0.01) continue
+    if (posTot + gap > manca + 0.005) return null
+    pos[id] = gap
+    posTot = r2(posTot + gap)
+  }
+  const cash = r2(manca - posTot)
+  if (cash > 0.005) {
+    if (i.cashDifference == null || Math.abs(i.cashDifference - cash) >= 0.005) return null
+  } else if (i.cashDifference != null && Math.abs(i.cashDifference) >= 0.005) {
+    return null
+  }
+  return { pos, cash: cash > 0.005 ? cash : 0 }
+}
+
+/** Nota scritta in chiusura quando si aggiungono i pagamenti della fattura. */
+export function invoicePaymentsNote(fix: InvoicePaymentsFix, labels: Record<string, string>): string {
+  const euro = (n: number) => n.toFixed(2).replace('.', ',')
+  const parti = [
+    ...Object.entries(fix.pos).map(([id, v]) => `${euro(v)} € con ${labels[id] ?? 'POS'}`),
+    ...(fix.cash > 0 ? [`${euro(fix.cash)} € in contanti`] : []),
+  ]
+  return `Fattura pagata ${parti.join(' e ')}: il registratore non la comprende, quindi gli importi sono aggiunti alle righe dei pagamenti.`
+}
+
 export function pendingLooksLikeExpected(i: {
   cashFloatExpected: number | null
   cashFloatDeclared: number | null
