@@ -11,7 +11,8 @@ UPDATE public.employees SET is_active = false WHERE is_demo AND first_name = 'De
 UPDATE public.shifts SET stato = 'annullato'
  WHERE nota = 'Turno di prova (app New Zago)' AND data >= CURRENT_DATE
    AND employee_id IN (SELECT id FROM public.employees WHERE is_demo)
-   AND outlet_id = (SELECT id FROM public.outlets WHERE code = 'BRB');
+   AND outlet_id = (SELECT id FROM public.outlets WHERE code = 'BRB')
+   AND NOT public.turni_mese_chiuso(company_id, data);
 UPDATE public.attendance_settings SET attive = false WHERE outlet_id = (SELECT id FROM public.outlets WHERE code = 'BRB');
 UPDATE public.user_profiles SET is_active = false
  WHERE role = 'operatore_cassa' AND first_name = 'Barberino' AND last_name = 'Prova';

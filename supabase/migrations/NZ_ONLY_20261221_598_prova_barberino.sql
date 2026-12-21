@@ -9,7 +9,8 @@
 --      a Barberino.
 --   2. Nasce un secondo dipendente di prova a Barberino, «Demo Barberino», per l'iPhone di Lilian.
 --      Il codice di attivazione lo crea il trigger trg_employees_accesso_app.
---   3. Turni a mano, pubblicati, per i due di prova dal 21/12/2026 al 31/01/2027: 10:00-18:30 con
+--   3. Turni a mano, pubblicati, per i due di prova dal 21/12/2026 al 31/01/2027 (solo nei mesi
+--      non chiusi: al 21/12 dicembre ha gia' i cedolini, quindi da gennaio): 10:00-18:30 con
 --      30 minuti di pausa; riposo la domenica per «Demo New Zago» e il mercoledi' per «Demo
 --      Barberino»; niente turni il 25/12 e l'1/1. Le ragazze vere non li vedono.
 --   4. Timbrature accese a Barberino SENZA nessun avviso (niente notifiche sul telefono, niente
@@ -60,6 +61,9 @@ BEGIN
   -- 3. turni di prova, solo se la persona di prova non ne ha gia' in quel giorno
   FOR g IN SELECT generate_series(DATE '2026-12-21', DATE '2027-01-31', interval '1 day')::date LOOP
     CONTINUE WHEN g IN (DATE '2026-12-25', DATE '2027-01-01');
+    -- un mese con i cedolini arrivati non accetta turni nuovi (trigger turni_blocca_mese_chiuso):
+    -- al 21/12/2026 dicembre e' gia' chiuso, quindi i turni di prova partono da gennaio
+    CONTINUE WHEN public.turni_mese_chiuso(v_company, g);
     IF extract(isodow FROM g) <> 7 AND NOT EXISTS (SELECT 1 FROM public.shifts s WHERE s.employee_id = v_demo1 AND s.data = g) THEN
       INSERT INTO public.shifts (company_id, outlet_id, employee_id, data, inizio, fine, pausa_minuti, origine, stato, nota)
       VALUES (v_company, v_brb, v_demo1, g, TIME '10:00', TIME '18:30', 30, 'manuale', 'pubblicato', 'Turno di prova (app New Zago)');
