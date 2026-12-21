@@ -121,7 +121,8 @@ Deno.serve(async (req: Request) => {
       const { data: ref } = g.prova_cassa
         ? await admin.from("user_profiles").select("email, role, is_active").eq("id", g.prova_cassa).eq("company_id", g.company_id).maybeSingle()
         : { data: null };
-      provaConProfilo = !!ref && ref.role !== "operatore_cassa" && ref.is_active !== false;
+      provaConProfilo = !!ref && ref.is_active !== false
+        && !["operatore_cassa", "dipendente", "viewer", "responsabile", ""].includes(String(ref.role ?? ""));
       const destinatario = daAzienda && provaConProfilo ? g.prova_cassa : g.inviato_da;
       const { data: chi } = await admin.from("user_profiles").select("email").eq("id", destinatario).eq("company_id", g.company_id).maybeSingle();
       recipients = [(chi?.email as string | null) ?? ""];

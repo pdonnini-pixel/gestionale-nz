@@ -16,7 +16,7 @@
 --      WhatsApp, niente avvisi a dipendenti, responsabile, ufficio o chi conferma): serve solo a
 --      far comparire Barberino sulla timbratrice di prova. Nessuna delle ragazze vere ha l'app.
 --   5. L'account di cassa di prova di Barberino (ruolo operatore_cassa, gia' esistente e spento)
---      torna attivo per fare da timbratrice.
+--      torna attivo per fare da timbratrice (profilo attivo e blocco del login tolto).
 -- Nessun dato vero toccato: niente piani, turni o schede delle persone vere.
 -- Idempotente. Rollback: NZ_ONLY_20261221_598_prova_barberino_ROLLBACK.sql
 -- =====================================================================
@@ -75,13 +75,19 @@ BEGIN
          ritardo_attivo, uscita_attivo, avvisa_dipendente, avvisa_responsabile, avvisa_ufficio, avvisa_confermatori)
   VALUES (v_brb, v_company, true, false, false, false, false, false, false, false, false)
   ON CONFLICT (outlet_id) DO NOTHING;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Barberino ha già le impostazioni delle timbrature: guardarle prima della prova';
+  END IF;
 
   -- 5. l'account di cassa di prova di Barberino torna attivo (timbratrice)
   SELECT u.id INTO v_cassa FROM public.user_profiles u
     JOIN public.user_outlet_access a ON a.user_id = u.id AND a.outlet_id = v_brb
    WHERE u.company_id = v_company AND u.role = 'operatore_cassa' AND u.first_name = 'Barberino' AND u.last_name = 'Prova';
+  IF v_cassa IS NULL THEN RAISE EXCEPTION 'Account di cassa di prova di Barberino non trovato'; END IF;
   IF v_cassa IS NOT NULL THEN
     UPDATE public.user_profiles SET is_active = true WHERE id = v_cassa AND is_active IS DISTINCT FROM true;
+    -- spento dal 04/12/2026 anche nel login (banned_until): si toglie il blocco, come «Riattiva» in Utenti
+    UPDATE auth.users SET banned_until = NULL WHERE id = v_cassa AND banned_until IS NOT NULL;
   END IF;
 END;
 $$;

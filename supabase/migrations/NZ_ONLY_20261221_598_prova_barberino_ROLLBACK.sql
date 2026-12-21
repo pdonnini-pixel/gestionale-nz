@@ -15,4 +15,6 @@ UPDATE public.shifts SET stato = 'annullato'
 UPDATE public.attendance_settings SET attive = false WHERE outlet_id = (SELECT id FROM public.outlets WHERE code = 'BRB');
 UPDATE public.user_profiles SET is_active = false
  WHERE role = 'operatore_cassa' AND first_name = 'Barberino' AND last_name = 'Prova';
+UPDATE auth.users SET banned_until = now() + interval '100 years'
+ WHERE id IN (SELECT id FROM public.user_profiles WHERE role = 'operatore_cassa' AND first_name = 'Barberino' AND last_name = 'Prova');
 COMMIT;
