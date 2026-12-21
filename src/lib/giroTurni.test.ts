@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { REGOLE_DEFAULT, type GiornoPiano } from './turni';
 import {
-  avvisiDelGiro, avvisiFerie, conModifiche, costruisciContesto, differenze, inOrdine, livelloDi, oreDisponibiliSettimana,
+  avvisiDelGiro, avvisiFerie, avvisiSaldo, conModifiche, contestoConProposte, costruisciContesto, oreProposte, propostaInParole, senzaTurniInFerie, differenze, inOrdine, livelloDi, oreDisponibiliSettimana,
   oreMancantiSettimana, pausaDelTurno, sottoModaDelGiorno, versoTurno, type ContestoGiro, type TurnoGiro,
 } from './giroTurni';
 
@@ -154,5 +154,58 @@ describe('le modifiche della referente', () => {
   it('la pausa del turno scritto a mano segue le regole del negozio', () => {
     expect(pausaDelTurno('10:00', '16:00', R)).toBe(0);
     expect(pausaDelTurno('10:00', '18:30', R)).toBe(30);
+  });
+});
+
+// Ferie e permessi proposti dalla referente (21/12/2026, migration 600)
+describe('le proposte di ferie e permessi della referente', () => {
+  it('il permesso toglie le sue ore dal contratto della settimana, la giornata rende la persona non disponibile', () => {
+    const ctx = contestoConProposte(contesto(), [
+      { employee_id: 'bea', data: '2026-12-15', tipo: 'ore', ore: 2 },
+      { employee_id: 'bea', data: '2026-12-16', tipo: 'giornata', ore: 4 },
+    ]);
+    const bea = ctx.persone.find((p) => p.id === 'bea')!;
+    expect(oreDisponibiliSettimana(bea, '2026-12-14', DICEMBRE)).toBe(18); // 24 - 2 - 4
+    expect(bea.nonDisponibile).toEqual(['2026-12-16']);
+    expect(bea.ferieOre).toEqual({ '2026-12-15': 2, '2026-12-16': 4 });
+  });
+
+  it('il permesso chiude le ore di contratto che mancano: niente più avviso rosso', () => {
+    // Bea 24 h: tre turni da 6 ore lavorate = 18, mancano 6
+    const turni = ['2026-12-15', '2026-12-16', '2026-12-17'].map((d) => t('bea', d, '10:00', '16:00'));
+    const prima = avvisiDelGiro(contesto(), turni).filter((a) => a.regola === 'ore_contratto' && a.employeeId === 'bea' && a.settimana === '2026-12-14');
+    expect(prima).toHaveLength(1);
+    const ctx = contestoConProposte(contesto(), [{ employee_id: 'bea', data: '2026-12-18', tipo: 'ore', ore: 6 }]);
+    const dopo = avvisiDelGiro(ctx, turni).filter((a) => a.regola === 'ore_contratto' && a.employeeId === 'bea' && a.settimana === '2026-12-14');
+    expect(dopo).toHaveLength(0);
+  });
+
+  it('le proposte rifiutate non contano', () => {
+    const ctx = contestoConProposte(contesto(), [{ employee_id: 'bea', data: '2026-12-15', tipo: 'ore', ore: 2, decisione: 'rifiutata' }]);
+    expect(ctx.persone.find((p) => p.id === 'bea')!.ferieOre).toEqual({});
+    expect(oreProposte([{ employee_id: 'bea', data: '2026-12-15', tipo: 'ore', ore: 2, decisione: 'rifiutata' }], 'bea')).toEqual({ ferie: 0, permessi: 0 });
+  });
+
+  it('avviso rosso se il saldo non basta, o se non è nel tabulato; niente se basta', () => {
+    const ctx = contesto();
+    const proposte = [{ employee_id: 'bea', data: '2026-12-15', tipo: 'ore' as const, ore: 3 }, { employee_id: 'anna', data: '2026-12-16', tipo: 'giornata' as const, ore: 6.67 }];
+    const a = avvisiSaldo(ctx, proposte, [{ employee_id: 'bea', ferie: 10, permessi: 2 }]);
+    expect(a.map((x) => x.employeeId).sort()).toEqual(['anna', 'bea']);
+    expect(a.every((x) => livelloDi(x) === 'grave')).toBe(true);
+    expect(a.find((x) => x.employeeId === 'bea')!.testo).toContain('mancano 1 h');
+    expect(a.find((x) => x.employeeId === 'anna')!.testo).toContain('non è nel tabulato');
+    expect(avvisiSaldo(ctx, proposte, [{ employee_id: 'bea', ferie: 0, permessi: 5 }, { employee_id: 'anna', ferie: 20, permessi: 0 }])).toEqual([]);
+  });
+
+  it('il turno di una giornata di ferie proposta non si conta; con la proposta rifiutata sì', () => {
+    const turni = [t('bea', '2026-12-16', '10:00', '16:00'), t('bea', '2026-12-17', '10:00', '16:00')];
+    expect(senzaTurniInFerie(turni, [{ employee_id: 'bea', data: '2026-12-16', tipo: 'giornata', ore: 4 }]).map((x) => x.data)).toEqual(['2026-12-17']);
+    expect(senzaTurniInFerie(turni, [{ employee_id: 'bea', data: '2026-12-16', tipo: 'giornata', ore: 4, decisione: 'rifiutata' }])).toHaveLength(2);
+    expect(senzaTurniInFerie(turni, [{ employee_id: 'bea', data: '2026-12-16', tipo: 'ore', ore: 2 }])).toHaveLength(2);
+  });
+
+  it('come si legge una proposta', () => {
+    expect(propostaInParole({ tipo: 'ore', ore: 2 })).toBe('permesso 2 h');
+    expect(propostaInParole({ tipo: 'giornata', ore: 4 })).toBe('ferie (4 h)');
   });
 });

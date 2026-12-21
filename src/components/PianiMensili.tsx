@@ -54,7 +54,7 @@ import { festivitaItaliane } from '../lib/ferieRichiesta';
 import FerieInLinea, { type RigaFerieInLinea } from './FerieInLinea';
 import GiroReferente from './GiroReferente';
 import { costruisciContesto, type ContestoGiro } from '../lib/giroTurni';
-import { caricaGiroDelPiano, type Giro, type ModificaGiro } from '../lib/giroTurniDb';
+import { caricaGiroDelPiano, type AssenzaGiro, type Giro, type ModificaGiro } from '../lib/giroTurniDb';
 import {
   pianificaMese, proponiFerie, oreFerieGiorno, suggerisciFinestre, trafficoAtteso, tipoDelGiorno, ETICHETTE_REGOLA, NOMI_MESE,
   type EsitoPianoMese, type SettimanaPiano, type FeriaProposta, type FinestraSuggerita, type PersonaPiano, type RegolaWeekend,
@@ -235,7 +235,7 @@ export default function PianiMensili({ companyId, outletId, nomeNegozio, dati, p
   const [versione, setVersione] = useState(0);
   // Il giro del piano scelto con la referente (03/12/2026, migration 531): null = nessun giro o 531 assente.
   // undefined = non ancora letto (o lettura non riuscita): i turni restano fermi finché non si sa.
-  const [giroPiano, setGiroPiano] = useState<{ giro: Giro; modifiche: ModificaGiro[] } | null | undefined>(undefined);
+  const [giroPiano, setGiroPiano] = useState<{ giro: Giro; modifiche: ModificaGiro[]; assenze: AssenzaGiro[] } | null | undefined>(undefined);
   const [turniPiano, setTurniPiano] = useState<TurnoDb[]>([]);
   const [liberiPiano, setLiberiPiano] = useState<{ employee_id: string; data: string }[]>([]);
   const [lavoro, setLavoro] = useState<string | null>(null);
@@ -2190,7 +2190,7 @@ export default function PianiMensili({ companyId, outletId, nomeNegozio, dati, p
           )}
           {puoScrivere && !pianoAperto.simulazione && (pianoAperto.stato === 'scelto' || (giroPiano && ['alla_referente', 'all_azienda', 'da_pubblicare'].includes(giroPiano.giro.stato))) && (
             <GiroReferente outletId={outletId} planId={pianoAperto.id} giro={giroPiano?.giro ?? null}
-              turniPiano={turniPiano.map((t) => ({ employee_id: t.employee_id, data: t.data, inizio: t.inizio, fine: t.fine, pausa_minuti: t.pausa_minuti, stato: t.stato }))} modifiche={giroPiano?.modifiche ?? []} pianoScelto={pianoAperto.stato === 'scelto'}
+              turniPiano={turniPiano.map((t) => ({ employee_id: t.employee_id, data: t.data, inizio: t.inizio, fine: t.fine, pausa_minuti: t.pausa_minuti, stato: t.stato }))} modifiche={giroPiano?.modifiche ?? []} assenze={giroPiano?.assenze ?? []} pianoScelto={pianoAperto.stato === 'scelto'}
               puoAgire={eHr && puoScrivere && !chiuso} occupato={!!lavoro}
               contesto={async () => {
                 try { return await contestoDelGiro(); }

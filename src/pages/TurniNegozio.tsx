@@ -18,12 +18,12 @@ import { Modal } from '../components/ui/Modal'
 import { useToast } from '../components/Toast'
 import { giorniDellaSettimana, oreEMinuti } from '../lib/turni'
 import {
-  avvisiDelGiro, avvisiFerie, chiaveGiorno, differenze, giornoInParole, orariDelGiorno,
-  pausaDelTurno, settimaneDelMese, type AvvisoGiro, type TurnoGiro,
+  avvisiDelGiro, avvisiFerie, avvisiSaldo, senzaTurniInFerie, chiaveGiorno, contestoConProposte, differenze, giornoInParole, orariDelGiorno,
+  oreProposte, pausaDelTurno, propostaInParole, settimaneDelMese, type AvvisoGiro, type TurnoGiro,
 } from '../lib/giroTurni'
 import {
-  avvisaPerMail, controllaPin, datiNegozio, pubblicaDalNegozio, rinviaAllAzienda, salvaNellaCopia,
-  type FerieGiro, type NegozioGiro, type OrarioGiro,
+  assenzeDelGiro, avvisaPerMail, controllaPin, datiNegozio, proponiAssenza, pubblicaDalNegozio, rinviaAllAzienda, salvaNellaCopia,
+  type AssenzaGiro, type FerieGiro, type NegozioGiro, type OrarioGiro, type SaldoGiro,
 } from '../lib/giroTurniDb'
 import type { ContestoGiro } from '../lib/giroTurni'
 import { livelloDi } from '../lib/giroTurni'
@@ -69,6 +69,8 @@ export default function TurniNegozio() {
   const [bozzaRinvio, setBozzaRinvio] = useState<{ giro: string; motivi: Record<string, string>; nota: string } | null>(null)
   const [pubblica, setPubblica] = useState(false)
   const [finito, setFinito] = useState<string | null>(null)
+  // Ferie e permessi proposti dalla referente e saldi delle colleghe (migration 600): arrivano con il PIN
+  const [proposte, setProposte] = useState<{ giro: string; assenze: AssenzaGiro[]; saldi: SaldoGiro[] } | null>(null)
   const avvisa = (type: 'success' | 'error', message: string) => { toast({ type, message }) }
 
   const carica = useCallback(async () => {
@@ -86,8 +88,16 @@ export default function TurniNegozio() {
   const n = negozi?.[scelto] ?? null
   const giro = n?.giro ?? null
   const completo = !!pieno && !!giro && pieno.giro === giro.id
-  const ctx = completo ? pieno!.contesto : (giro?.contesto ?? null)
-  const ferieMese = completo ? pieno!.ferie : (n?.ferie ?? [])
+  const assenze = useMemo(() => (proposte && giro && proposte.giro === giro.id ? proposte.assenze : []), [proposte, giro])
+  const saldi = proposte && giro && proposte.giro === giro.id ? proposte.saldi : []
+  // le proposte contano nelle ore della settimana come le ferie approvate (finche' non sono decise)
+  // (in una prova anche quelle approvate: nessuna ferie vera nasce, ma il piano si vede come sarebbe)
+  const inAttesa = useMemo(() => assenze.filter((a) => !a.decisione || (!!giro?.prova && a.decisione === 'approvata')), [assenze, giro?.prova])
+  const ctx = useMemo(() => (completo ? contestoConProposte(pieno!.contesto, inAttesa) : (giro?.contesto ?? null)), [completo, pieno, inAttesa, giro?.contesto])
+  const ferieMese: FerieGiro[] = useMemo(() => [
+    ...(completo ? pieno!.ferie : (n?.ferie ?? [])),
+    ...inAttesa.map((a) => ({ employee_id: a.employee_id, data: a.data, tipo: a.tipo, ore: a.ore, proposta: true })),
+  ], [completo, pieno, n?.ferie, inAttesa])
   const settimane = useMemo(() => (ctx ? settimaneDelMese(ctx) : []), [ctx])
   const sett = settimane[Math.min(settimana, Math.max(0, settimane.length - 1))]
 
@@ -106,10 +116,13 @@ export default function TurniNegozio() {
     return giro.copia ?? []
   }, [giro, n?.turni_piano])
 
+  // il turno di un giorno con la giornata di ferie proposta non si conta: se l'azienda approva si toglie
+  const turniContati = useMemo(() => senzaTurniInFerie(turni, inAttesa), [turni, inAttesa])
+
   const avvisi: AvvisoGiro[] = useMemo(() => {
     if (!ctx || !completo) return []
-    return [...avvisiFerie(ctx, turni, ferieMese, n?.ferie_entrate ?? []), ...avvisiDelGiro(ctx, turni)]
-  }, [ctx, completo, turni, ferieMese, n?.ferie_entrate])
+    return [...avvisiSaldo(ctx, inAttesa, saldi), ...avvisiFerie(ctx, turniContati, ferieMese, n?.ferie_entrate ?? []), ...avvisiDelGiro(ctx, turniContati)]
+  }, [ctx, completo, turniContati, ferieMese, n?.ferie_entrate, inAttesa, saldi])
 
   const modifiche = useMemo(() => (giro ? differenze(giro.turni_azienda ?? [], giro.copia ?? []) : []), [giro])
   const cambiati = useMemo(() => new Set(modifiche.map((m) => chiaveGiorno(m.employee_id, m.data))), [modifiche])
@@ -154,6 +167,11 @@ export default function TurniNegozio() {
       if (profilo) setChi(profilo)
       setSbloccato(true)
       setPieno({ giro: giro.id, contesto: r.contesto, ferie: r.ferie ?? [] })
+      // ferie e permessi proposti: se la 600 manca o la lettura non riesce, la pagina resta senza
+      try {
+        const a = await assenzeDelGiro(giro.id, persona, profilo ? '' : pin)
+        if (a && a.errore === null) setProposte({ giro: giro.id, assenze: a.assenze, saldi: a.saldi })
+      } catch { /* senza proposte */ }
       if (!profilo) avvisa('success', 'Sbloccato: ora puoi cambiare i turni.')
       return true
     } catch (e) {
@@ -162,7 +180,7 @@ export default function TurniNegozio() {
     } finally { setLavoro(false) }
   }
 
-  const blocca = () => { setSbloccato(false); setPin(''); setPieno(null) }
+  const blocca = () => { setSbloccato(false); setPin(''); setPieno(null); setProposte(null) }
   const [aperturaFallita, setAperturaFallita] = useState(false)
   useEffect(() => { setAperturaFallita(false) }, [n?.io, giro?.id])
 
@@ -210,6 +228,21 @@ export default function TurniNegozio() {
       setCella(null)
     } catch (e) {
       altroErrore(e, 'Non riesco a salvare il turno.')
+    } finally { setLavoro(false) }
+  }
+
+  const salvaProposta = async (persona: string, data: string, tipo: AssenzaGiro['tipo'] | null, ore: number | null, motivo: string | null) => {
+    if (!giro || !chi || !haChiave || !sbloccato) return
+    setLavoro(true)
+    try {
+      const r = await proponiAssenza(giro.id, chi, pin, persona, data, tipo, ore, motivo)
+      if (r.errore !== null) { esitoPin(r.errore); return }
+      setProposte({ giro: giro.id, assenze: r.assenze, saldi: r.saldi })
+      setNegozi((v) => v?.map((x, i) => (i === scelto && x.giro ? { ...x, giro: { ...x.giro, copia: r.copia } } : x)) ?? v)
+      setCella(null)
+      avvisa('success', tipo ? 'Proposta salvata: l\'azienda la vede quando rinvii il piano.' : 'Proposta tolta.')
+    } catch (e) {
+      altroErrore(e, 'Non riesco a salvare la proposta.')
     } finally { setLavoro(false) }
   }
 
@@ -321,12 +354,12 @@ export default function TurniNegozio() {
 
           {sett && (
             <div>
-              <SettimanaGiro ctx={ctx} lunedi={sett.lunedi} turni={turni} avvisi={avvisi}
+              <SettimanaGiro ctx={ctx} lunedi={sett.lunedi} turni={turniContati} avvisi={avvisi}
                 cambiati={giro.stato !== 'chiuso' ? cambiati : undefined} ferie={ferieMese}
                 bozzeInCorsivo={giro.stato === 'da_pubblicare' || giro.stato === 'chiuso'}
                 onCella={puoCambiare ? (persona, data) => setCella({ persona, data }) : undefined} />
               <p className="px-1 pt-2 text-[11px] text-slate-500">
-                Riquadrati in rosso i giorni cambiati rispetto al piano dell'azienda. Le segnalazioni stanno nel giorno e sulla persona, nella colonna Ore (lavorate / contratto che resta, in rosso se mancano ore: vanno in un turno o diventano un permesso che l'azienda propone) e nella riga «In negozio». Rosso da sistemare, arancione regola del negozio, grigio facoltativo.
+                Riquadrati in rosso i giorni cambiati rispetto al piano dell'azienda. Le segnalazioni stanno nel giorno e sulla persona, nella colonna Ore (lavorate / contratto che resta, in rosso se mancano ore: vanno in un turno oppure, d'accordo con la collega, tocchi il giorno e proponi un permesso) e nella riga «In negozio». Rosso da sistemare, arancione regola del negozio, grigio facoltativo.
                 {(giro.stato === 'da_pubblicare' || giro.stato === 'chiuso') && ' In corsivo i turni non ancora pubblicati.'}
               </p>
             </div>
@@ -350,6 +383,22 @@ export default function TurniNegozio() {
           })()}
 
           {/* Decisioni dell'azienda */}
+          {(giro.stato === 'da_pubblicare' || giro.stato === 'chiuso') && assenze.length > 0 && (
+            <section className="rounded-xl border border-slate-200 bg-white p-3 text-sm">
+              <h3 className="font-semibold text-slate-800">Ferie e permessi che hai proposto e la decisione dell'azienda</h3>
+              <ul className="mt-2 space-y-1">
+                {assenze.map((a) => (
+                  <li key={a.id} className="flex flex-wrap items-center gap-2">
+                    {a.decisione === 'approvata'
+                      ? <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2 py-0.5 text-xs text-emerald-800"><Check size={12} /> approvata</span>
+                      : <span className="inline-flex items-center gap-1 rounded-full bg-red-100 px-2 py-0.5 text-xs text-red-800"><X size={12} /> rifiutata</span>}
+                    <span>{ctx.persone.find((p) => p.id === a.employee_id)?.nome} {giornoInParole(a.data)}: {propostaInParole(a)}</span>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
+
           {(giro.stato === 'da_pubblicare' || giro.stato === 'chiuso') && n.modifiche.length > 0 && (
             <section className="rounded-xl border border-slate-200 bg-white p-3 text-sm">
               <h3 className="font-semibold text-slate-800">Le tue modifiche e la decisione dell'azienda</h3>
@@ -369,7 +418,9 @@ export default function TurniNegozio() {
           {/* Azioni */}
           {giro.stato === 'alla_referente' && (
             <div className="flex flex-wrap items-center justify-end gap-2">
-              <span className="text-sm text-slate-600">{modifiche.length ? `${modifiche.length} ${modifiche.length === 1 ? 'giorno cambiato' : 'giorni cambiati'}` : 'Nessun cambio: puoi rinviarlo così com\'è'}</span>
+              <span className="text-sm text-slate-600">{modifiche.length || assenze.length
+                ? [modifiche.length ? `${modifiche.length} ${modifiche.length === 1 ? 'giorno cambiato' : 'giorni cambiati'}` : '', assenze.length ? `${assenze.length} ${assenze.length === 1 ? 'ferie o permesso proposto' : 'ferie e permessi proposti'}` : ''].filter(Boolean).join(', ')
+                : 'Nessun cambio: puoi rinviarlo così com\'è'}</span>
               <button onClick={() => setRinvio(true)} disabled={!sbloccato}
                 className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-emerald-700 text-white disabled:opacity-50"><Send size={16} /> Rinvia all'azienda</button>
             </div>
@@ -402,12 +453,19 @@ export default function TurniNegozio() {
           lavoro={lavoro}
           onClose={() => setCella(null)}
           onSalva={(o) => void salvaCella(cella.persona, cella.data, o)}
+          conProposte={!!proposte && proposte.giro === giro.id}
+          proposta={assenze.find((a) => a.employee_id === cella.persona && a.data === cella.data) ?? null}
+          oreSett={pieno?.contesto.persone.find((p) => p.id === cella.persona)?.oreSett ?? null}
+          saldo={saldi.find((x) => x.employee_id === cella.persona) ?? null}
+          giaProposte={oreProposte(inAttesa.filter((a) => !(a.employee_id === cella.persona && a.data === cella.data)), cella.persona)}
+          onProponi={(tipo, ore, motivo) => void salvaProposta(cella.persona, cella.data, tipo, ore, motivo)}
         />
       )}
 
       {rinvio && giro && ctx && chi && (
         <FinestraRinvio
           modifiche={modifiche}
+          proposte={assenze}
           nomi={new Map(ctx.persone.map((p) => [p.id, p.nome]))}
           avvisi={avvisi}
           lavoro={lavoro}
@@ -472,8 +530,20 @@ function EditorCella(props: {
   nome: string; data: string; giorno: import('../lib/turni').GiornoPiano | undefined; regole: import('../lib/turni').RegoleTurni
   attuale: TurnoGiro | null; azienda: TurnoGiro | null; lavoro: boolean
   onClose: () => void; onSalva: (o: OrarioGiro | null) => void
+  /** ferie e permessi proposti (migration 600): false dove la funzione non c'e' */
+  conProposte: boolean; proposta: AssenzaGiro | null; oreSett: number | null
+  saldo: SaldoGiro | null; giaProposte: { ferie: number; permessi: number }
+  onProponi: (tipo: AssenzaGiro['tipo'] | null, ore: number | null, motivo: string | null) => void
 }) {
   const orari = orariDelGiorno(props.giorno)
+  const [orePermesso, setOrePermesso] = useState(props.proposta?.tipo === 'ore' ? String(props.proposta.ore).replace('.', ',') : '2')
+  const [motivo, setMotivo] = useState(props.proposta?.motivo ?? '')
+  const giornata = props.oreSett ? Math.round(props.oreSett / (props.regole.giorniLavoroMax || 6) * 100) / 100 : 0
+  const ore = Math.round(Number(orePermesso.replace(',', '.')) * 2) / 2
+  // il saldo che resta dopo le altre proposte di questo mese (rosso se non basta: decide l'azienda)
+  const resta = (s: number | null | undefined, gia: number) => (s == null ? null : s - gia)
+  const restaFerie = resta(props.saldo?.ferie, props.giaProposte.ferie)
+  const restaPermessi = resta(props.saldo?.permessi, props.giaProposte.permessi)
   const [inizio, setInizio] = useState(props.attuale?.inizio.slice(0, 5) ?? orari.find((o) => o >= '10:00') ?? orari[0])
   const [fine, setFine] = useState(props.attuale?.fine.slice(0, 5) ?? orari.find((o) => o >= '16:00') ?? orari[orari.length - 1])
   const valido = fine > inizio
@@ -497,6 +567,39 @@ function EditorCella(props: {
         {valido
           ? <p className="text-slate-600">Pausa non pagata: {pausa ? `${pausa} minuti` : 'nessuna'} · ore lavorate {oreEMinuti((toMin(fine) - toMin(inizio) - pausa) / 60)}</p>
           : <p className="text-red-700">L'uscita deve essere dopo l'entrata.</p>}
+        {props.conProposte && (
+          <div className="rounded-lg border border-emerald-200 bg-emerald-50/50 p-3 space-y-2">
+            <p className="font-medium text-slate-800">Ferie o permesso, d'accordo con la collega</p>
+            <p className="text-xs text-slate-600">
+              È una proposta: la decide l'azienda quando rinvii il piano. Il permesso si scala prima dalle ex festività, poi dai ROL. Il turno non si accorcia da solo: se serve, cambialo qui sopra.
+            </p>
+            <p className="text-xs text-slate-700">
+              Saldo ferie: {restaFerie == null ? 'non nel tabulato' : <span className={restaFerie < 0 ? 'text-red-700 font-semibold' : ''}>{oreEMinuti(restaFerie)}</span>}
+              {' · '}Saldo permessi: {restaPermessi == null ? 'non nel tabulato' : <span className={restaPermessi < 0 ? 'text-red-700 font-semibold' : ''}>{oreEMinuti(restaPermessi)}</span>}
+              {(props.giaProposte.ferie > 0 || props.giaProposte.permessi > 0) && ' (già tolte le altre proposte del mese)'}
+            </p>
+            {props.proposta && <p className="text-emerald-800">Proposto: {propostaInParole(props.proposta)}</p>}
+            <input value={motivo} onChange={(e) => setMotivo(e.target.value.slice(0, 300))} placeholder="Perché (facoltativo, lo legge l'azienda)"
+              className="w-full rounded-lg border border-slate-300 px-2 py-1.5" />
+            <div className="flex flex-wrap items-center gap-2">
+              {giornata > 0 && <>
+                <button onClick={() => props.onProponi('giornata', null, motivo.trim() || null)} disabled={props.lavoro}
+                  className="px-3 py-1.5 rounded-lg border border-emerald-600 text-emerald-800 disabled:opacity-50">Giornata di ferie ({oreEMinuti(giornata)})</button>
+                <button onClick={() => props.onProponi('mezza_giornata', null, motivo.trim() || null)} disabled={props.lavoro}
+                  className="px-3 py-1.5 rounded-lg border border-emerald-600 text-emerald-800 disabled:opacity-50">Mezza giornata ({oreEMinuti(giornata / 2)})</button>
+              </>}
+              <span className="flex items-center gap-1">
+                <input value={orePermesso} onChange={(e) => setOrePermesso(e.target.value.replace(/[^0-9.,]/g, '').slice(0, 5))} inputMode="decimal" aria-label="Ore di permesso"
+                  className="w-16 rounded-lg border border-slate-300 px-2 py-1.5" /> h
+                <button onClick={() => props.onProponi('ore', ore, motivo.trim() || null)} disabled={props.lavoro || !(ore >= 0.5 && ore <= 12)}
+                  className="px-3 py-1.5 rounded-lg border border-emerald-600 text-emerald-800 disabled:opacity-50">Proponi permesso</button>
+              </span>
+              {props.proposta && <button onClick={() => props.onProponi(null, null, null)} disabled={props.lavoro}
+                className="px-3 py-1.5 rounded-lg border border-slate-300 text-slate-700">Togli la proposta</button>}
+            </div>
+            <p className="text-[11px] text-slate-500">Con la giornata di ferie il turno del giorno non si conta e si toglie se l'azienda la approva; se la rifiuta resta. Il permesso è a mezz'ore.</p>
+          </div>
+        )}
         <div className="flex flex-wrap justify-between gap-2 pt-2">
           <button onClick={() => props.onSalva(null)} disabled={props.lavoro} className="px-3 py-2 rounded-lg border border-slate-300 text-slate-700">Riposo</button>
           <div className="flex gap-2">
@@ -515,7 +618,7 @@ const toMin = (h: string) => Number(h.slice(0, 2)) * 60 + Number(h.slice(3, 5))
 // ── Rinvio all'azienda: i perché, poi gli avvisi ──────────────────────────
 
 function FinestraRinvio(props: {
-  modifiche: ReturnType<typeof differenze>; nomi: Map<string, string>; avvisi: AvvisoGiro[]; lavoro: boolean
+  modifiche: ReturnType<typeof differenze>; proposte: AssenzaGiro[]; nomi: Map<string, string>; avvisi: AvvisoGiro[]; lavoro: boolean
   /** i perché e la nota scritti finora: li tiene la pagina, cosi' chiudendo la finestra non si perdono */
   motivi: Record<string, string>; nota: string; onBozza: (b: { motivi: Record<string, string>; nota: string }) => void
   onClose: () => void; onInvia: (motivi: Record<string, string>, nota: string | null) => void
@@ -529,8 +632,16 @@ function FinestraRinvio(props: {
     <Modal open onClose={props.onClose} title="Rinvia all'azienda" maxWidthClass="max-w-2xl" closeOnBackdrop={false}>
       {passo === 'motivi' ? (
         <div className="space-y-3 text-sm">
+          {props.proposte.length > 0 && (
+            <div className="rounded-lg border border-emerald-200 bg-emerald-50/50 p-2">
+              <p className="font-medium text-slate-800">Ferie e permessi che proponi ({props.proposte.length})</p>
+              <ul className="mt-1 space-y-0.5 text-slate-700">
+                {props.proposte.map((a) => <li key={a.id}>{props.nomi.get(a.employee_id)} {giornoInParole(a.data)}: {propostaInParole(a)}{a.motivo ? ` · «${a.motivo}»` : ''}</li>)}
+              </ul>
+            </div>
+          )}
           {props.modifiche.length === 0
-            ? <p className="text-slate-600">Non hai cambiato niente: il piano torna all'azienda così com'è.</p>
+            ? <p className="text-slate-600">{props.proposte.length ? 'Non hai cambiato turni.' : 'Non hai cambiato niente: il piano torna all\'azienda così com\'è.'}</p>
             : <p className="text-slate-600">Per ogni cambio scrivi in poche parole il perché: l'azienda lo legge prima di decidere.</p>}
           <ul className="space-y-2 max-h-80 overflow-y-auto">
             {props.modifiche.map((m) => {
@@ -561,7 +672,7 @@ function FinestraRinvio(props: {
             return (
               <div className={`rounded-lg border p-3 ${c.grave ? 'border-red-300 bg-red-50/60 text-red-900' : 'border-amber-300 bg-amber-50 text-amber-900'}`}>
                 <p className="font-semibold flex items-center gap-2"><AlertTriangle size={15} /> Ci sono {props.avvisi.length} regole da guardare nel mese{c.grave ? `, ${c.grave} da sistemare` : ''}</p>
-                {ore > 0 && <p className="mt-1 font-semibold text-red-800">{ore === 1 ? 'Una settimana non torna' : `${ore} settimane non tornano`} con le ore di contratto: le ore che mancano vanno in un turno o diventano un permesso che l'azienda propone.</p>}
+                {ore > 0 && <p className="mt-1 font-semibold text-red-800">{ore === 1 ? 'Una settimana non torna' : `${ore} settimane non tornano`} con le ore di contratto: le ore che mancano vanno in un turno oppure, d'accordo con la collega, in un permesso: tocca il giorno e scegli «Proponi permesso».</p>}
                 <div className="mt-2 max-h-72 overflow-y-auto"><ListaAvvisiGiro avvisi={props.avvisi} /></div>
                 <LegendaAvvisi />
               </div>

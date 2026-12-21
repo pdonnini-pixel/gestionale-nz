@@ -7,11 +7,11 @@
 import { useEffect, useMemo, useState } from 'react'
 import { AlertTriangle, Check, Loader2, Send, Undo2, X } from 'lucide-react'
 import { useToast } from './Toast'
-import { avvisiDelGiro, chiaveGiorno, conModifiche, giornoInParole, settimaneDelMese, type AvvisoGiro, type ContestoGiro, type TurnoGiro } from '../lib/giroTurni'
+import { avvisiDelGiro, chiaveGiorno, conModifiche, contestoConProposte, senzaTurniInFerie, giornoInParole, propostaInParole, settimaneDelMese, type AvvisoGiro, type ContestoGiro, type TurnoGiro } from '../lib/giroTurni'
 import ListaAvvisiGiro, { LegendaAvvisi } from './ListaAvvisiGiro'
 import SettimanaGiro from './SettimanaGiro'
 import {
-  avvisaPerMail, decidiGiro, inviaGiro, pinDellaGuida, ritiraGiro, type Giro, type ModificaGiro, type PinGuida,
+  avvisaPerMail, decidiGiro, inviaGiro, pinDellaGuida, ritiraGiro, type AssenzaGiro, type Giro, type ModificaGiro, type PinGuida,
 } from '../lib/giroTurniDb'
 
 const quando = (iso: string | null) => (iso ? new Date(iso).toLocaleString('it-IT', { timeZone: 'Europe/Rome', day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit' }) : '')
@@ -22,6 +22,8 @@ export default function GiroReferente(props: {
   planId: string
   giro: Giro | null
   modifiche: ModificaGiro[]
+  /** ferie e permessi proposti dalla referente (migration 600) */
+  assenze: AssenzaGiro[]
   /** il piano e' ancora quello che vale: se no del giro aperto resta solo «Ritira» */
   pianoScelto: boolean
   /** chi e' nell'elenco HR, puo' scrivere i turni e il mese e' aperto */
@@ -62,15 +64,19 @@ export default function GiroReferente(props: {
   const avvisiDopo = useMemo(() => {
     if (!giro || giro.stato !== 'all_azienda') return []
     const approvate = props.modifiche.filter((m) => decisioni[m.id] === 'approvata')
-    return avvisiDelGiro(giro.contesto, conModifiche(giro.turni_azienda ?? [], approvate))
-  }, [giro, props.modifiche, decisioni])
+    const ferie = props.assenze.filter((a) => decisioni[a.id] === 'approvata')
+    return avvisiDelGiro(contestoConProposte(giro.contesto, ferie), senzaTurniInFerie(conModifiche(giro.turni_azienda ?? [], approvate), ferie))
+  }, [giro, props.modifiche, props.assenze, decisioni])
+  // da decidere: le modifiche dei turni e le ferie e i permessi proposti, con lo stesso elenco di id
+  const daDecidere = useMemo(() => [...props.modifiche.map((m) => m.id), ...props.assenze.map((a) => a.id)], [props.modifiche, props.assenze])
 
   // Le settimane del mese con i turni dell'azienda e con quelli della referente, e i loro avvisi
   const rinviato = giro?.stato === 'all_azienda'
   const settimane = useMemo(() => (giro && rinviato ? settimaneDelMese(giro.contesto) : []), [giro, rinviato])
-  const copiaReferente = useMemo(() => (giro && rinviato ? conModifiche(giro.turni_azienda ?? [], props.modifiche) : []), [giro, rinviato, props.modifiche])
+  const copiaReferente = useMemo(() => (giro && rinviato ? senzaTurniInFerie(conModifiche(giro.turni_azienda ?? [], props.modifiche), props.assenze) : []), [giro, rinviato, props.modifiche, props.assenze])
   const avvisiAzienda = useMemo(() => (giro && rinviato ? avvisiDelGiro(giro.contesto, giro.turni_azienda ?? []) : []), [giro, rinviato])
-  const avvisiReferente = useMemo(() => (giro && rinviato ? avvisiDelGiro(giro.contesto, copiaReferente) : []), [giro, rinviato, copiaReferente])
+  const ctxReferente = useMemo(() => (giro ? contestoConProposte(giro.contesto, props.assenze) : null), [giro, props.assenze])
+  const avvisiReferente = useMemo(() => (giro && rinviato && ctxReferente ? avvisiDelGiro(ctxReferente, copiaReferente) : []), [giro, rinviato, copiaReferente, ctxReferente])
 
   // La 531 non c'e' su questo gestionale: niente giro.
   if (pin === null && !giro) return null
@@ -110,15 +116,16 @@ export default function GiroReferente(props: {
 
   const decidi = () => esegui(async () => {
     if (!giro) return
-    const lista = props.modifiche.map((m) => ({ id: m.id, decisione: decisioni[m.id] }))
-    if (lista.some((x) => !x.decisione)) { toast({ type: 'error', message: 'Decidi ogni modifica prima di rimandare il piano.' }); return }
+    const lista = daDecidere.map((id) => ({ id, decisione: decisioni[id] }))
+    if (lista.some((x) => !x.decisione)) { toast({ type: 'error', message: 'Decidi ogni modifica e ogni ferie o permesso proposto prima di rimandare il piano.' }); return }
     const r = await decidiGiro(giro.id, lista as { id: string; decisione: 'approvata' | 'rifiutata' }[], nota.trim() || null)
     const approvate = props.modifiche.filter((m) => decisioni[m.id] === 'approvata').map((m) => ({ employeeId: m.employee_id, data: m.data }))
     if (approvate.length && !giro.prova) await props.onApprovate(approvate)
     const mail = await avvisaPerMail(giro.id, 'deciso')
-    toast({ type: 'success', message: giro.prova
-      ? `Prova: ${r.approvate} approvate, ${r.rifiutate} rifiutate, nessun turno vero cambiato. Ora la «pubblicazione» con l'accesso di prova${mail === 'inviata' ? ' (mail arrivata solo a te)' : ''}.`
-      : `Decisioni salvate: ${r.approvate} approvate, ${r.rifiutate} rifiutate. Il piano torna alla referente per la pubblicazione${mail === 'inviata' ? ' (mail partita)' : ''}.` })
+    const ferie = props.assenze.length ? ` Ferie e permessi: ${r.ferie_approvate ?? 0} approvati${giro.prova ? '' : ' (scalano il saldo e sono in Approvazioni ferie)'}, ${r.ferie_rifiutate ?? 0} rifiutati.` : ''
+    toast({ type: 'success', duration: 10000, message: giro.prova
+      ? `Prova: ${r.approvate} approvate, ${r.rifiutate} rifiutate, nessun turno vero cambiato${props.assenze.length ? ' e nessuna ferie vera' : ''}.${ferie} Ora la «pubblicazione» con l'accesso di prova${mail === 'inviata' ? ' (mail arrivata solo a te)' : ''}.`
+      : `Decisioni salvate: ${r.approvate} approvate, ${r.rifiutate} rifiutate. Il piano torna alla referente per la pubblicazione${mail === 'inviata' ? ' (mail partita)' : ''}.${ferie}` })
     props.onCambiato()
   })
 
@@ -203,7 +210,7 @@ export default function GiroReferente(props: {
       {controllo && !aperto && (
         <div role="alert" className="rounded-lg border border-red-300 bg-red-50 px-3 py-2 text-red-900 space-y-2">
           <p className="font-semibold flex items-center gap-1.5"><AlertTriangle size={14} /> Prima di mandare: {controllo.avvisi.length === 1 ? 'una settimana non torna' : `${controllo.avvisi.length} settimane non tornano`} con le ore di contratto</p>
-          <p className="text-xs">Un contratto da 40 ore non chiude a 39 e mezza: le ore che mancano vanno in un turno, oppure diventano un permesso che proponi alla dipendente.</p>
+          <p className="text-xs">Un contratto da 40 ore non chiude a 39 e mezza: le ore che mancano vanno in un turno, oppure in un permesso: lo inserisci tu dal giorno del piano («Ferie o permesso») o lo propone la referente nel giro, d'accordo con la collega.</p>
           <ListaAvvisiGiro avvisi={controllo.avvisi} className="text-xs" />
           <div className="flex flex-wrap justify-end gap-2">
             <button type="button" onClick={() => setControllo(null)} className="px-3 py-1.5 rounded-lg border border-slate-300 bg-white text-slate-700">Torno a sistemare</button>
@@ -224,14 +231,14 @@ export default function GiroReferente(props: {
       {giro?.stato === 'all_azienda' && (
         <div className="space-y-2">
           <p className="text-slate-800">
-            Rinviato da {giro.rinviato_da_nome ?? 'la referente'} il {quando(giro.rinviato_il)} con {props.modifiche.length} {props.modifiche.length === 1 ? 'modifica' : 'modifiche'}.
+            Rinviato da {giro.rinviato_da_nome ?? 'la referente'} il {quando(giro.rinviato_il)} con {props.modifiche.length} {props.modifiche.length === 1 ? 'modifica' : 'modifiche'}{props.assenze.length ? ` e ${props.assenze.length} ${props.assenze.length === 1 ? 'ferie o permesso proposto' : 'ferie e permessi proposti'}` : ''}.
             {giro.nota_referente && <> Nota: «{giro.nota_referente}»</>}
           </p>
-          {props.modifiche.length > 0 && (
+          {daDecidere.length > 0 && (
             <div className="flex justify-end gap-2 text-xs">
-              <button type="button" onClick={() => setDecisioni(Object.fromEntries(props.modifiche.map((m) => [m.id, 'approvata'])))} disabled={fermo}
+              <button type="button" onClick={() => setDecisioni(Object.fromEntries(daDecidere.map((id) => [id, 'approvata'])))} disabled={fermo}
                 className="px-2 py-1 rounded border border-emerald-300 text-emerald-800 bg-white">Approva tutte</button>
-              <button type="button" onClick={() => setDecisioni(Object.fromEntries(props.modifiche.map((m) => [m.id, 'rifiutata'])))} disabled={fermo}
+              <button type="button" onClick={() => setDecisioni(Object.fromEntries(daDecidere.map((id) => [id, 'rifiutata'])))} disabled={fermo}
                 className="px-2 py-1 rounded border border-red-300 text-red-800 bg-white">Rifiuta tutte</button>
             </div>
           )}
@@ -251,7 +258,7 @@ export default function GiroReferente(props: {
                 <h5 className="font-semibold text-slate-800 px-1">Settimana dal {dal}: {mods.length} {mods.length === 1 ? 'modifica' : 'modifiche'} della referente</h5>
                 <SettimanaGiro ctx={giro.contesto} lunedi={sett.lunedi} turni={giro.turni_azienda ?? []} avvisi={avvisiAzienda}
                   titolo={<span className="font-medium text-slate-700">Come l'ha mandata l'azienda</span>} />
-                <SettimanaGiro ctx={giro.contesto} lunedi={sett.lunedi} turni={copiaReferente} avvisi={avvisiReferente} cambiati={cambiati} bordo="rosso"
+                <SettimanaGiro ctx={ctxReferente ?? giro.contesto} lunedi={sett.lunedi} turni={copiaReferente} avvisi={avvisiReferente} cambiati={cambiati} bordo="rosso"
                   titolo={<span className="font-medium text-red-800">Con le modifiche della referente (riquadrate in rosso)</span>} />
                 <ul className="divide-y divide-slate-200 rounded-lg border border-slate-200 bg-white">
                     {mods.map((m) => (
@@ -272,6 +279,28 @@ export default function GiroReferente(props: {
               </section>
             )
           })}
+          {props.assenze.length > 0 && (
+            <section className="rounded-xl border-2 border-emerald-500 bg-emerald-50/50 p-2 space-y-2">
+              <h5 className="font-semibold text-slate-800 px-1">Ferie e permessi proposti dalla referente: {props.assenze.length}</h5>
+              <p className="px-1 text-xs text-slate-600">Approvati diventano richieste approvate come da Approvazioni ferie: scalano il saldo (il permesso prima dalle ex festività, poi dai ROL) e la giornata di ferie toglie il turno del giorno. Rifiutati non lasciano niente: il turno resta com'è.{giro.prova ? ' In questa prova la decisione si registra e basta.' : ''}</p>
+              <ul className="divide-y divide-slate-200 rounded-lg border border-slate-200 bg-white">
+                {props.assenze.map((a) => (
+                  <li key={a.id} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2">
+                    <div>
+                      <p className="font-medium text-slate-800">{nomi.get(a.employee_id) ?? 'Persona'} {giornoInParole(a.data)}: {propostaInParole(a)}</p>
+                      {a.motivo && <p className="text-xs text-slate-600">Perché: «{a.motivo}»</p>}
+                    </div>
+                    <div className="flex gap-1">
+                      <button type="button" onClick={() => setDecisioni((d) => ({ ...d, [a.id]: 'approvata' }))} disabled={fermo} aria-pressed={decisioni[a.id] === 'approvata'}
+                        className={`inline-flex items-center gap-1 px-2 py-1 rounded text-xs border ${decisioni[a.id] === 'approvata' ? 'bg-emerald-600 text-white border-emerald-600' : 'bg-white text-emerald-800 border-emerald-300'}`}><Check size={12} /> Approva</button>
+                      <button type="button" onClick={() => setDecisioni((d) => ({ ...d, [a.id]: 'rifiutata' }))} disabled={fermo} aria-pressed={decisioni[a.id] === 'rifiutata'}
+                        className={`inline-flex items-center gap-1 px-2 py-1 rounded text-xs border ${decisioni[a.id] === 'rifiutata' ? 'bg-red-600 text-white border-red-600' : 'bg-white text-red-800 border-red-300'}`}><X size={12} /> Rifiuta</button>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
           {(giro.avvisi ?? []).length > 0 && (
             <details className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-amber-900">
               <summary className="cursor-pointer font-semibold inline-flex items-center gap-1.5"><AlertTriangle size={14} /> La referente ha inviato con {giro.avvisi.length} avvisi</summary>
@@ -279,7 +308,7 @@ export default function GiroReferente(props: {
             </details>
           )}
           <details className="rounded-lg border border-slate-200 bg-white px-3 py-2" open={avvisiDopo.length > 0}>
-            <summary className="cursor-pointer font-semibold text-slate-800">Come diventa il piano con le modifiche che approvi: {avvisiDopo.length ? `${avvisiDopo.length} avvisi` : 'nessun avviso'}</summary>
+            <summary className="cursor-pointer font-semibold text-slate-800">Come diventa il piano con quello che approvi: {avvisiDopo.length ? `${avvisiDopo.length} avvisi` : 'nessun avviso'}</summary>
             {avvisiDopo.length > 0 && <><ListaAvvisiGiro avvisi={avvisiDopo} className="mt-1 text-xs" /><LegendaAvvisi /></>}
           </details>
           {(() => {
@@ -287,7 +316,7 @@ export default function GiroReferente(props: {
             return ore.length > 0 && (
               <div role="alert" className="rounded-lg border border-red-300 bg-red-50 px-3 py-2 text-red-900">
                 <p className="font-semibold flex items-center gap-1.5"><AlertTriangle size={14} /> Prima di rimandare: {ore.length === 1 ? 'una settimana non torna' : `${ore.length} settimane non tornano`} con le ore di contratto</p>
-                <p className="text-xs">Le ore che mancano vanno in un turno (rifiutando la modifica che le toglie), oppure diventano un permesso che proponi alla dipendente.</p>
+                <p className="text-xs">Le ore che mancano vanno in un turno (rifiutando la modifica che le toglie), oppure in un permesso: dopo la decisione lo inserisci dal giorno del piano («Ferie o permesso»).</p>
                 <ListaAvvisiGiro avvisi={ore} className="mt-1 text-xs" />
               </div>
             )
@@ -296,7 +325,7 @@ export default function GiroReferente(props: {
             <div className="flex flex-wrap items-end gap-2">
               <textarea value={nota} onChange={(e) => setNota(e.target.value.slice(0, 1000))} rows={1} placeholder="Nota per la referente (facoltativa)"
                 className="flex-1 min-w-[14rem] rounded-lg border border-slate-300 px-2 py-1.5 text-sm" />
-              <button type="button" onClick={() => void decidi()} disabled={fermo || props.modifiche.some((m) => !decisioni[m.id])}
+              <button type="button" onClick={() => void decidi()} disabled={fermo || daDecidere.some((id) => !decisioni[id])}
                 className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-emerald-700 text-white font-semibold disabled:opacity-50">
                 {lavoro ? <Loader2 size={14} className="animate-spin" /> : <Send size={14} />} Conferma e rimanda al negozio
               </button>
