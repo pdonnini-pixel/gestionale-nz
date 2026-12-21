@@ -4,6 +4,9 @@
 -- innestando sul testo vivo come fa la 592, al contrario. Si ferma senza toccare
 -- niente se una riga attesa non c'e' o non e' unica.
 --
+-- I permessi scritti dalla 593 (niente ad anon e a PUBLIC, esecuzione ad
+-- authenticated e service_role) restano come sono: questo rollback non li tocca.
+--
 -- La funzione public.acube_saldo_banca(jsonb) NON si cancella: e' pura, non legge
 -- nessuna tabella e, se nessuno la chiama, non fa niente. Toglierla a mano solo
 -- con la conferma di Patrizio, dopo aver controllato che nessuna funzione la citi

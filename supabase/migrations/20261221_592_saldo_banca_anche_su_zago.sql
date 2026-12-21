@@ -17,8 +17,12 @@
 -- COME: la funzione nuova si crea per intero; le due esistenti si innestano sul
 -- testo vivo (pg_get_functiondef + replace, con il controllo che ogni riga da
 -- sostituire ci sia e sia unica), per non sovrascrivere il resto del corpo.
--- Su un database dove il cambiamento c'e' gia' (NZ) la migration non fa niente:
--- se il corpo nomina gia' acube_saldo_banca lo salta e lo dice.
+-- Su un database dove il cambiamento c'e' gia' (NZ) le due funzioni innestate si
+-- saltano da sole: se il corpo nomina gia' acube_saldo_banca la migration lo dice e
+-- non le tocca. La funzione pura, invece, viene SEMPRE ricreata (CREATE OR REPLACE)
+-- e i permessi riscritti: il testo qui sotto e' quello vivo su NZ al 21/12/2026,
+-- quindi rigiocare il file li' non cambia niente, ma chi lo rigioca dopo averla
+-- ritoccata a mano se la ritrova sovrascritta.
 --
 -- Rollback: 20261221_592_saldo_banca_anche_su_zago_ROLLBACK.sql (rimette il saldo
 -- di A-Cube nelle due funzioni e lascia la funzione pura, che da sola non fa nulla).

@@ -23,6 +23,11 @@ arrivata su Zago. Fa scrivere in `bank_accounts.current_balance` il saldo **cont
 banca invece del «previsto» di A-Cube, e tiene l'intera risposta in `acube_accounts.extra`. Per
 cinque giorni Zago ha mostrato il previsto e NZ il contabile.
 
+**Il numero 577 nel repository e' doppio**: c'e' gia' `20261216_577_sigla_conti_bancari.sql`,
+che e' un'altra cosa (le sigle dei conti) ed e' arrivata su tutti e due i tenant. I commenti
+`-- migration 577` dentro le funzioni vive si riferiscono alla migration del saldo, quella senza
+file. Chi cerca «577» nel repo trova l'altra.
+
 Rimessa con la `20261221_592_saldo_banca_anche_su_zago` (piu' la `593` sui permessi): la funzione
 pura creata per intero, le due esistenti **innestate sul testo vivo** (`pg_get_functiondef` +
 `replace`, con il controllo che ogni riga attesa ci sia **una volta sola**). Dopo: **491 funzioni
