@@ -259,3 +259,85 @@ export function previousDayReceiptNote(amount: number, previousDate: string | nu
   const day = previousDate ? ` il ${previousDate.split('-').reverse().join('/')}` : ' il giorno prima'
   return `Il corrispettivo comprende ${euro} € di uno scontrino pagato col POS${day} ed emesso oggi: l'incasso è nella chiusura di quel giorno.`
 }
+
+// ─── Righe POS uguali alla foto (Patrizio, 21/12/2026) ───────────────────
+// Valmontone, 20/12/2026: la foto aveva la chiusura del POS (4.390,04 €), la
+// cassiera ha lasciato le righe POS a zero e ha scritto l'importo solo nella
+// nota. Regola: se nella foto c'è lo scontrino di un POS, la sua riga deve
+// avere lo stesso importo, al centesimo, e la chiusura non si conferma finché
+// non è così. Si guarda riga per riga e solo le righe che hanno uno scontrino
+// nella foto: un POS che nella foto non compare non si può controllare (misura
+// del 21/12 sugli ultimi due mesi: Brugnato 07/12, foto con un solo POS).
+// Unica eccezione: il POS rimasto aperto il giorno prima, già gestito dalla
+// pagina, dove la riga vale la foto meno le vendite di quel giorno.
+
+export interface PosRowMismatch {
+  channelId: string
+  /** Importo dello scontrino (o degli scontrini) del POS nella foto. */
+  photo: number
+  /** Importo scritto nella riga; 0 se vuota. */
+  typed: number
+  /**
+   * true se lo scontrino è abbinato alla riga dal numero di terminale: allora
+   * si può scrivere l'importo nella riga con un tocco. false se l'abbinamento
+   * è un'ipotesi (banca, riga libera): manca POS, ma la riga la sceglie la cassiera.
+   */
+  certain: boolean
+}
+
+const ABBINAMENTO_CERTO: PosMatchReason[] = ['terminale', 'terminale_simile']
+
+/** Le vendite di un altro giorno tolte dalla riga POS con «Togli dal POS» (lette dalla nota). */
+export function carryRemovedFromNote(notes: string): number {
+  let tot = 0
+  for (const m of notes.matchAll(/Scontrino POS comprende ([\d.]+,\d{2}) € di vendite/g)) {
+    tot += Number(m[1].replace(/\./g, '').replace(',', '.'))
+  }
+  return r2(tot)
+}
+
+export function posRowsVsPhoto(i: {
+  isClosedDay: boolean
+  /** Scontrini della foto già assegnati alle righe (assignPosReceipts). */
+  byChannel: Record<string, PosChannelAssignment>
+  /** Righe POS scritte (id → euro; vuota = 0). */
+  typed: Record<string, number>
+  /** POS rimasto aperto il giorno prima (0 se non c'era). */
+  previousOpen: number
+  /** Vendite di un altro giorno già tolte dalle righe POS e scritte in nota (carryRemovedFromNote). */
+  removedForOtherDay?: number
+}): PosRowMismatch[] {
+  if (i.isClosedDay) return []
+  const out: PosRowMismatch[] = []
+  // 1. Righe abbinate dal terminale: uguali allo scontrino, al centesimo.
+  const certe = new Set<string>()
+  let incertiFoto = 0
+  for (const [id, a] of Object.entries(i.byChannel)) {
+    if (!(id in i.typed) || !(a.total > 0)) continue
+    if (a.receipts.length > 0 && a.receipts.every((x) => ABBINAMENTO_CERTO.includes(x.reason))) {
+      certe.add(id)
+      const typed = r2(i.typed[id] ?? 0)
+      if (Math.abs(typed - a.total) >= 0.005) out.push({ channelId: id, photo: r2(a.total), typed, certain: true })
+    } else {
+      incertiFoto = r2(incertiFoto + a.total)
+    }
+  }
+  // 2. Scontrini senza terminale riconosciuto: la riga non è sicura, ma il POS non può mancare.
+  //    Le altre righe POS insieme devono arrivare almeno alla loro somma (un POS che nella foto
+  //    non c'è può esserci lo stesso: Brugnato 07/12/2026).
+  if (incertiFoto > 0) {
+    const altre = r2(Object.entries(i.typed).filter(([id]) => !certe.has(id)).reduce((s, [, v]) => s + (v || 0), 0))
+    if (altre < incertiFoto - 0.005) {
+      const id = Object.keys(i.byChannel).find((k) => !certe.has(k) && k in i.typed) ?? ''
+      out.push({ channelId: id, photo: incertiFoto, typed: altre, certain: false })
+    }
+  }
+  if (out.length === 0) return out
+  // POS non chiuso un altro giorno: le righe scendono sotto la foto esattamente di quelle vendite,
+  // riconosciute dalla foto di ieri o tolte con «Togli dal POS» e scritte in nota.
+  const sotto = r2(out.reduce((s, m) => s + (m.photo - m.typed), 0))
+  const tuttiSotto = out.every((m) => m.typed > 0 && m.typed < m.photo)
+  const permessi = [i.previousOpen, i.removedForOtherDay ?? 0].filter((v) => v > 0)
+  if (tuttiSotto && permessi.some((v) => Math.abs(sotto - v) < 0.01)) return []
+  return out
+}
