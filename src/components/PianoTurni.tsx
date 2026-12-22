@@ -34,7 +34,7 @@ import { caricaDisponibilita, caricaGiorniFerie, caricaStoricoNegozio, nomeNegoz
 import { ottimizzaSettimana, riequilibraRiposi, nienteRiposoInFerie, derogheSettimana, ripartisciStraordinari, sceltePerLaSettimana } from '../lib/ottimizzaTurni';
 import { eventoDaRiga } from '../lib/eventiTurni';
 import { guidaConRipiego } from '../lib/guidaNegozio';
-import { caricaGiorniLiberi, impostaGiornoLibero, caricaCoppiePrima, caricaLunediPrima, guidaDelNegozio, caricaRiposi, caricaEventi, caricaAbilitazioni, chiaviDelNegozio, type GiornoLibero, type RiposiPersone, type Abilitazione } from '../lib/regoleNuoveDb';
+import { caricaGiorniLiberi, impostaGiornoLibero, caricaCoppiePrima, caricaLunediPrima, caricaSaldoPreferiti, guidaDelNegozio, caricaRiposi, caricaEventi, caricaAbilitazioni, chiaviDelNegozio, type GiornoLibero, type RiposiPersone, type Abilitazione } from '../lib/regoleNuoveDb';
 import { cosaMancaAllaGuida, etichettaRuoloGuida, ruoloGuida } from '../lib/guidaNegozio';
 import { getCurrentTenant } from '../lib/tenants';
 import { fasceDelle, fasciaIl, type Accordo } from '../lib/accordiOrario';
@@ -651,6 +651,8 @@ export default function PianoTurni({ companyId, outletId, nomeNegozio, dati, puo
       const coppiePrima = await caricaCoppiePrima(companyId, outletId, date[0]);
       // le coppie dei lunedì prima servono a non ripetere la stessa coppia del lunedì fisso (27/11/2026)
       const lunediVisti = await caricaLunediPrima(companyId, outletId, date[0]);
+      // chi chiede lo stesso giorno preferito gira: quante volte ognuna lo ha già avuto (22/12/2026)
+      const prefSaldo = await caricaSaldoPreferiti(companyId, outletId, date[0]);
       // Il lunedì fisso (Patrizio, 27/11/2026): una persona apre e fa fino alle 18, l'altra entra alle 12 e
       // chiude; chi apre non ha chiuso la domenica prima. Si sceglie qui e diventa un turno fisso della
       // proposta. Se il lunedì ha già turni a mano o pubblicati, si pianifica come prima.
@@ -667,7 +669,7 @@ export default function PianoTurni({ companyId, outletId, nomeNegozio, dati, puo
         const chiusoDomenica = chiHaChiuso(valgono.map((x) => ({ employeeId: x.employee_id, data: x.data, fine: t5(x.fine) })), dom);
         lunFissi = scegliLunedi({
           g: lunG, persone: candidati, regole, guida: { responsabile: guidaTurni.responsabile, vice: guidaTurni.vice }, chiavi,
-          chiusoDomenica, lunediPrima: lunediVisti, riposi: riposiMotore, giornoLibero: riposoATurnazione ? undefined : liberi,
+          chiusoDomenica, lunediPrima: lunediVisti, riposi: riposiMotore, prefSaldo, giornoLibero: riposoATurnazione ? undefined : liberi,
           giorniLavorati: new Map(candidati.map((c) => [c.id, new Set(fissiEsterni.filter((t) => t.employeeId === c.id).map((t) => t.data)).size + (giorniFuori.get(c.id) ?? 0)])),
         }) ?? [];
       }
@@ -693,7 +695,7 @@ export default function PianoTurni({ companyId, outletId, nomeNegozio, dati, puo
         // poi le frazioni di persona che MODA chiede ancora: ore aggiunte ai turni di chi ha ore libere (30/11/2026)
         const nuoveSett = {
           // con la tabella dei riposi i giorni preferiti arrivano da li' (anche piu' di uno a testa)
-          giornoLibero: riposoATurnazione ? undefined : liberi, guida, coppiePrima, lunediPrima: lunediVisti,
+          giornoLibero: riposoATurnazione ? undefined : liberi, guida, coppiePrima, lunediPrima: lunediVisti, prefSaldo,
           riempiContratto: !!regole.riempiContratto, giorniGia: giorniFuori, chiavi,
           // giorni in cui una collega e' in ferie a giornata: le altre lavorano tutte (Patrizio, 01/12/2026)
           giorniFerie: new Set(date.filter((d) => candidati.some((c) => { const f = inFerie(c.id, d); return !!f && f.tipo === 'giornata'; }))),

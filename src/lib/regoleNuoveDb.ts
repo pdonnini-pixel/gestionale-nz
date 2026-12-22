@@ -7,6 +7,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { supabase } from './supabase';
 import { aggiungiGiorni } from './organico';
 import { coppieFeriali, coppieDeiLunedi } from './ottimizzaTurni';
+import { aggiornaSaldo } from './preferenzeTurni';
 import type { Turno } from './turni';
 import { caricaTraffico, storicoProprioBasta, eSede } from './organicoDati';
 import { ingressiPerGiorno } from './eventiTurni';
@@ -80,6 +81,17 @@ export async function caricaCoppiePrima(companyId: string, outletId: string, pri
 export async function caricaLunediPrima(companyId: string, outletId: string, primaDi: string, giorni = 21): Promise<string[]> {
   const turni = await turniVeriPrima(companyId, outletId, primaDi, giorni);
   return turni ? coppieDeiLunedi(turni) : [];
+}
+
+/**
+ * Il conto dei giorni liberi feriali delle quattro settimane prima di `primaDi`: chi chiede lo stesso
+ * giorno preferito gira (Patrizio, 22/12/2026). Se i turni non si leggono si parte da zero.
+ */
+export async function caricaSaldoPreferiti(companyId: string, outletId: string, primaDi: string, giorni = 28): Promise<Map<string, number>> {
+  const saldo = new Map<string, number>();
+  const turni = await turniVeriPrima(companyId, outletId, primaDi, giorni);
+  if (turni) aggiornaSaldo(saldo, turni, [...new Set(turni.map((t) => t.employeeId))]);
+  return saldo;
 }
 
 /** Responsabile e vice del negozio per la regola del lunedi': vuoto se manca una delle due. */
