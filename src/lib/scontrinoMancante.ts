@@ -8,8 +8,7 @@
  *   - trova lo scontrino e fotografa la chiusura giusta, oppure
  *   - riapre il registratore, batte lo scontrino che manca e fa una seconda
  *     chiusura, fotografando tutte e due (il gestionale le somma), oppure
- *   - dichiara che lo scontrino si emette domani (totale = registratore, nota), oppure,
- *   - come ultima possibilità, chiude sotto la sua responsabilità, con motivo e
+ *   - come ultima possibilità (anche quando lo scontrino si batte domani), chiude sotto la sua responsabilità, con motivo e
  *     avviso immediato all'amministrazione.
  *
  * Regola del corrispettivo (PR 1023, Roma Soratte): il totale è sempre quello
@@ -58,10 +57,13 @@ function dataFoto(extracted: unknown): string | null {
 export function chiusureCheValgono<T extends FotoChiusura>(lette: T[]): T[] {
   if (lette.length <= 1) return lette
   const ultima = lette[lette.length - 1]
+  // L'ultima senza numero (foto rifatta e letta male, o solo i POS): vale lei, come prima.
+  if (numeroChiusura(ultima.extracted) == null) return [ultima]
   const perNumero = new Map<number, T>()
   for (const f of lette) {
     const n = numeroChiusura(f.extracted)
-    if (n == null) return [ultima]
+    // Foto senza numero di chiusura (POS da soli, primo scatto non letto): fuori dalla somma.
+    if (n == null) continue
     perNumero.set(n, f)
   }
   if (perNumero.size <= 1) return [ultima]
@@ -73,7 +75,7 @@ export function chiusureCheValgono<T extends FotoChiusura>(lette: T[]): T[] {
   return scelte
 }
 
-const SOMMABILI = ['amount', 'cash', 'electronic', 'cancellations_total', 'returns_total', 'pos_refunds'] as const
+const SOMMABILI = ['amount', 'cash', 'electronic', 'cancellations_total', 'returns_total'] as const
 
 /**
  * Una lettura sola dalle chiusure che valgono: importi sommati, corrispettivo
@@ -89,6 +91,9 @@ export function sommaChiusure(estratti: unknown[]): Record<string, unknown> | nu
     const v = validi.map((e) => extractedNumber(e, k))
     out[k] = v.every((x) => x == null) ? null : r2(v.reduce<number>((s, x) => s + (x ?? 0), 0))
   }
+  // Gli storni POS stanno sugli scontrini dei POS, che possono ripetersi nelle due foto: il più alto, non la somma.
+  const storni = validi.map((e) => extractedNumber(e, 'pos_refunds')).filter((x): x is number => x != null)
+  out.pos_refunds = storni.length ? Math.max(...storni) : null
   const corr = validi.map((e) => corrispettivoDaFoto(e))
   out.fiscal_total = corr.some((c) => c == null) ? null : r2(corr.reduce<number>((s, c) => s + (c ?? 0), 0))
   const visti = new Set<string>()
@@ -96,7 +101,10 @@ export function sommaChiusure(estratti: unknown[]): Record<string, unknown> | nu
   for (const e of validi) {
     const lista = Array.isArray(e.pos_closures) ? e.pos_closures : []
     for (const p of lista) {
-      const key = JSON.stringify(p)
+      // Gli stessi POS fotografati di nuovo accanto alla seconda chiusura: si
+      // riconoscono da terminale, importo ed esito, non dal nome del circuito letto.
+      const r = (p && typeof p === 'object' ? p : {}) as Record<string, unknown>
+      const key = [r.terminal_id ?? '', typeof r.amount === 'number' ? r2(r.amount) : '', r.status ?? ''].join('|')
       if (visti.has(key)) continue
       visti.add(key)
       pos.push(p)
@@ -132,17 +140,15 @@ export function incassatoSenzaScontrino(i: {
   rtCash?: number | null
 }): number | null {
   if (i.isClosedDay || i.photoTotal == null || !i.fotoCerta || i.altroAvvisoSpiega) return null
-  const incassato = r2(i.channelsTotal + (i.cashDifference ?? 0) - i.invoicesTotal)
+  // Il cassetto corregge solo verso il basso (contanti scritti che non ci sono).
+  // Contanti in più nel cassetto restano una differenza di cassa: spesso sono
+  // fondo o «da versare» sbagliati il giorno prima (Palmanova, 23/11/2026).
+  const incassato = r2(i.channelsTotal + Math.min(i.cashDifference ?? 0, 0) - i.invoicesTotal)
   const sopra = r2(incassato - i.photoTotal)
   if (sopra <= SCONTRINO_MANCANTE_TOLLERANZA) return null
   // Resto sbagliato: pochi euro, e tutti nei contanti (il pagato elettronico torna).
   if (sopra <= SOGLIA_RESTO_CONTANTI && i.cashCollected != null && i.rtCash != null && r2(i.cashCollected - i.rtCash) >= sopra - 0.005) return null
   return sopra
-}
-
-/** Nota quando lo scontrino non si può battere stasera e si emette domani. */
-export function scontrinoDomaniNota(importo: number): string {
-  return `Incassati ${euro(importo)} € il cui scontrino fiscale non è stato emesso oggi: sarà nel corrispettivo del giorno dopo. Il totale resta quello del registratore, i pagamenti quelli incassati.`
 }
 
 export const CHIUSURA_FORZATA_PREFISSO = 'CHIUSA SOTTO LA RESPONSABILITÀ DI'
@@ -151,12 +157,6 @@ export const CHIUSURA_FORZATA_PREFISSO = 'CHIUSA SOTTO LA RESPONSABILITÀ DI'
 export function chiusuraForzataNota(importo: number, nome: string, motivo: string): string {
   const chi = nome.trim() || 'chi ha chiuso'
   return `${CHIUSURA_FORZATA_PREFISSO} ${chi.toUpperCase()}: ${euro(importo)} € incassati senza scontrino fiscale. Motivo: ${motivo.trim()}`
-}
-
-/** Il blocco è già risolto dalla nota «si emette domani» con il totale del registratore? */
-export function scontrinoDomaniScelto(i: { notes: string; importo: number; totalTyped: number | null; photoTotal: number | null }): boolean {
-  if (i.photoTotal == null || i.totalTyped == null) return false
-  return i.notes.includes(scontrinoDomaniNota(i.importo)) && Math.abs(i.totalTyped - i.photoTotal) < 0.005
 }
 
 export interface ChiusuraPrecedente {
@@ -208,6 +208,15 @@ export function chiusuraForzataScelta(i: { notes: string; importo: number; total
   return i.notes.includes(CHIUSURA_FORZATA_PREFISSO)
     && i.notes.includes(`${euro(i.importo)} € incassati senza scontrino fiscale. Motivo:`)
     && Math.abs(i.totalTyped - i.photoTotal) < 0.005
+}
+
+/**
+ * «Chiudi ugualmente» si offre solo se la cifra è una parte piccola del
+ * corrispettivo: se manca quasi tutto, la foto è sbagliata (per esempio è stata
+ * letta solo la seconda chiusura) e chiudere scriverebbe un totale falso.
+ */
+export function forzaturaPossibile(importo: number, photoTotal: number | null): boolean {
+  return photoTotal != null && photoTotal > 0 && importo <= photoTotal * 0.2
 }
 
 /** Il motivo scritto basta? Almeno qualche parola vera, non un punto o una lettera. */

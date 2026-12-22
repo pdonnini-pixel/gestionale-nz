@@ -260,6 +260,8 @@ async function buildReport(admin: SupabaseClient, companyId: string, date: strin
       // di closing-checks-run.
       const totFoto = myAtts.filter((a) => a.target === "totale" && ["letta", "da_rivedere"].includes(a.extraction_status))
         .map((a) => corrispettivoFoto(a.extracted)).filter((v): v is number => v != null);
+      // Seconda chiusura del registratore (22/12/2026): vale anche la somma delle foto.
+      if (totFoto.length > 1) totFoto.push(Math.round(totFoto.reduce((s, v) => s + v, 0) * 100) / 100);
       const totScritto = num(c.total_receipts);
       if (totFoto.length > 0 && !totFoto.some((v) => Math.round(Math.abs(totScritto - v) * 100) / 100 <= tol)) {
         anomalies.push(`${o.name}: totale corrispettivi scritto ${eur(totScritto)} ma dalla foto il corrispettivo è ${totFoto.map((v) => eur(v)).join(" oppure ")}`);

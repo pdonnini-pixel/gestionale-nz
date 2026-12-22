@@ -39,7 +39,7 @@ import PageHeader from '../components/PageHeader'
 import type { Database } from '../types/database'
 import { quadraturaDaFoto, propostaContantiNota, type PropostaContanti } from '../lib/quadraturaFoto'
 import {
-  chiusureCheValgono, sommaChiusure, incassatoSenzaScontrino, scontrinoDomaniScelto,
+  chiusureCheValgono, sommaChiusure, incassatoSenzaScontrino, forzaturaPossibile,
   scontrinoDiGiorniPrima, scontrinoDiGiorniPrimaNota, chiusuraForzataNota, chiusuraForzataScelta, MOTIVO_MINIMO, CHIUSURA_FORZATA_PREFISSO, type ChiusuraPrecedente,
 } from '../lib/scontrinoMancante'
 import { assignPosReceipts, isPayByLink, posReceiptsFrom, openPosTotal, posCarryOver, carryOverChannel, carryOverNote, pendingReceiptNote, posRowsVsPhoto, carryRemovedFromNote, type PosRowMismatch, type CarryOver, type PosChannelAssignment } from '../lib/posScontrini'
@@ -571,14 +571,26 @@ export default function ChiusuraCassa() {
     cashCollected: Math.round((quad.cashLine + (quad.cashDifference ?? 0)) * 100) / 100,
     rtCash: fotoChiusura ? extractedNumber(fotoChiusura.extracted, 'cash') : null,
   }), [form.isClosedDay, photoTotal, fotoChiusura, quad.channelsTotal, quad.invoicesTotal, quad.cashDifference, quad.cashLine, carryHint, cancelHint])
-  const domaniScelto = senzaScontrino != null && scontrinoDomaniScelto({ notes: form.notes, importo: senzaScontrino, totalTyped: parseAmount(form.total), photoTotal })
   const forzataScelta = senzaScontrino != null && chiusuraForzataScelta({ notes: form.notes, importo: senzaScontrino, totalTyped: parseAmount(form.total), photoTotal })
-  const bloccoSenzaScontrino = senzaScontrino != null && !domaniScelto && !forzataScelta
+  const bloccoSenzaScontrino = senzaScontrino != null && !forzataScelta
+  const forzaOk = senzaScontrino != null && forzaturaPossibile(senzaScontrino, photoTotal)
+  // Seconda chiusura appena letta: il totale diventa la somma delle chiusure, una volta per somma.
+  const sommaScritta = useRef<number | null>(null)
+  useEffect(() => {
+    if (!editable || !fotoChiusura || fotoChiusura.quante < 2 || photoTotal == null) return
+    if (sommaScritta.current === photoTotal) return
+    sommaScritta.current = photoTotal
+    if (Math.abs((parseAmount(form.total) ?? 0) - photoTotal) < 0.005) return
+    setForm((f) => ({ ...f, total: formatAmount(photoTotal) }))
+    setDirty(true)
+    toast({ type: 'success', message: `Due chiusure del registratore: il totale è la loro somma, ${formatEuro(photoTotal)}.` })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [editable, fotoChiusura, photoTotal])
   useEffect(() => { setForzaSpunta(false); setForzaMotivo('') }, [outletId, dateIso])
   const aggiungiNota = (nota: string) => (f: typeof form) => ({ ...f, notes: f.notes.includes(nota) ? f.notes : [f.notes.trim(), nota].filter(Boolean).join('\n') })
   /** Ultima possibilità: chiude con la nota firmata e avvisa subito l'amministrazione (in confirm). */
   const chiudiForzata = () => {
-    if (senzaScontrino == null || photoTotal == null || !forzaSpunta || forzaMotivo.trim().length < MOTIVO_MINIMO) return
+    if (senzaScontrino == null || photoTotal == null || !forzaOk || !forzaSpunta || forzaMotivo.trim().length < MOTIVO_MINIMO) return
     const nome = form.closedByName.trim() || [profile?.first_name, profile?.last_name].filter(Boolean).join(' ')
     setForm((f) => ({ ...aggiungiNota(chiusuraForzataNota(senzaScontrino, nome, forzaMotivo))(f), total: formatAmount(photoTotal), unreceipted: '' }))
     setDirty(true)
@@ -1716,7 +1728,12 @@ export default function ChiusuraCassa() {
                   <Camera size={16} />Fotografa la seconda chiusura
                 </button>
               </div>
-              <div className="border-t border-dashed border-slate-300 pt-3">
+              {!forzaOk && (
+                <p className="text-sm text-red-900 bg-red-50 border border-red-200 rounded-lg px-3 py-2">
+                  Manca quasi tutto il corrispettivo: la foto non è la chiusura completa del registratore. Rifai la foto della prima chiusura (e della seconda, se l'hai fatta).
+                </p>
+              )}
+              {forzaOk && <div className="border-t border-dashed border-slate-300 pt-3">
                 <div className="rounded-lg border-2 border-red-900 bg-red-50 px-3 py-3 space-y-2">
                   <p className="text-sm font-bold uppercase tracking-wide text-red-900">Ultima possibilità: chiudere senza che i conti tornino</p>
                   <ul className="list-disc ml-5 text-sm text-slate-800 space-y-1">
@@ -1737,7 +1754,7 @@ export default function ChiusuraCassa() {
                     Chiudi ugualmente
                   </button>
                 </div>
-              </div>
+              </div>}
             </section>
           )}
 

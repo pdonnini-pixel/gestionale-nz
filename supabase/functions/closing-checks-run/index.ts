@@ -848,7 +848,12 @@ async function istruisci(
     //     La cassiera aveva scritto 1.922,75, il numero giusto, e il controllo
     //     le diceva di scrivere 2.034,65. Più foto (registratore e POS): basta
     //     che una combaci.
-    const totFoto = letteDi("totale").map((a) => corrispettivoFoto(a.extracted)).filter((v): v is number => v != null);
+    const totFotoSingole = letteDi("totale").map((a) => corrispettivoFoto(a.extracted)).filter((v): v is number => v != null);
+    // Seconda chiusura del registratore dopo uno scontrino battuto in ritardo
+    // (22/12/2026): il corrispettivo è la somma delle chiusure, vale anche quella.
+    const totFoto = totFotoSingole.length > 1
+      ? [...totFotoSingole, r2(totFotoSingole.reduce((s, v) => s + v, 0))]
+      : totFotoSingole;
     // Vendita pagata ma senza scontrino fiscale, segnata dalla cassiera
     // (Valdichiana, 20/12/2026): se spiega la differenza col corrispettivo, non è
     // un errore del negozio ma una cosa da regolarizzare con lo studio. Niente

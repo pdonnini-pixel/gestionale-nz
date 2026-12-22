@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
-  chiusureCheValgono, sommaChiusure, incassatoSenzaScontrino, scontrinoDomaniNota, scontrinoDomaniScelto,
+  chiusureCheValgono, sommaChiusure, incassatoSenzaScontrino, forzaturaPossibile,
   scontrinoDiGiorniPrima, scontrinoDiGiorniPrimaNota, chiusuraForzataNota, chiusuraForzataScelta,
 } from './scontrinoMancante'
 import { corrispettivoDaFoto } from './cashClosings'
@@ -12,6 +12,12 @@ describe('chiusureCheValgono', () => {
     const a = foto({ closure_number: 812, amount: 100 })
     const b = foto({ closure_number: 812, amount: 110 })
     expect(chiusureCheValgono([a, b])).toEqual([b])
+  })
+  it('foto dei soli POS senza numero, poi le due chiusure: si sommano le chiusure', () => {
+    const pos = foto({ amount: 9609.09 })
+    const a = foto({ closure_number: 812, amount: 11001.03 })
+    const b = foto({ closure_number: 813, amount: 92.96 })
+    expect(chiusureCheValgono([a, pos, b])).toEqual([a, b])
   })
   it('senza numero di chiusura: vale l\'ultima', () => {
     const a = foto({ closure_number: 812, amount: 100 })
@@ -62,6 +68,9 @@ describe('incassatoSenzaScontrino', () => {
   it('Valdichiana 20/12: 92,96 incassati senza scontrino', () => {
     expect(incassatoSenzaScontrino(base)).toBe(92.96)
   })
+  it('contanti in più nel cassetto (fondo sbagliato ieri): differenza di cassa, niente blocco', () => {
+    expect(incassatoSenzaScontrino({ ...base, channelsTotal: 11001.03, cashDifference: 434 })).toBeNull()
+  })
   it('contanti scritti in più ma il cassetto non li ha: niente blocco', () => {
     expect(incassatoSenzaScontrino({ ...base, cashDifference: -92.96 })).toBeNull()
   })
@@ -84,15 +93,6 @@ describe('incassatoSenzaScontrino', () => {
   })
   it('registratore sopra l\'incassato: non è questo blocco', () => {
     expect(incassatoSenzaScontrino({ ...base, channelsTotal: 10900 })).toBeNull()
-  })
-})
-
-describe('scontrino che si emette domani', () => {
-  it('risolto solo con la nota e il totale del registratore', () => {
-    const notes = `altro\n${scontrinoDomaniNota(92.96)}`
-    expect(scontrinoDomaniScelto({ notes, importo: 92.96, totalTyped: 11001.03, photoTotal: 11001.03 })).toBe(true)
-    expect(scontrinoDomaniScelto({ notes, importo: 92.96, totalTyped: 11093.99, photoTotal: 11001.03 })).toBe(false)
-    expect(scontrinoDomaniScelto({ notes: 'altro', importo: 92.96, totalTyped: 11001.03, photoTotal: 11001.03 })).toBe(false)
   })
 })
 
@@ -125,5 +125,23 @@ describe('chiusuraForzataScelta', () => {
     expect(chiusuraForzataScelta({ notes, importo: 92.96, totalTyped: 11001.03, photoTotal: 11001.03 })).toBe(true)
     expect(chiusuraForzataScelta({ notes, importo: 50, totalTyped: 11001.03, photoTotal: 11001.03 })).toBe(false)
     expect(chiusuraForzataScelta({ notes, importo: 92.96, totalTyped: 11093.99, photoTotal: 11001.03 })).toBe(false)
+  })
+})
+
+describe('sommaChiusure, POS ripetuti', () => {
+  it('stessi POS letti con un circuito scritto diverso: contati una volta', () => {
+    const a = { closure_number: 1, amount: 100, pos_closures: [{ terminal_id: '9', acquirer: 'Nexi', amount: 50, status: 'chiusura' }], pos_refunds: 5 }
+    const b = { closure_number: 2, amount: 10, pos_closures: [{ terminal_id: '9', acquirer: 'NEXI', amount: 50, status: 'chiusura' }], pos_refunds: 5 }
+    const s = sommaChiusure([a, b])
+    expect(s?.pos_closures).toHaveLength(1)
+    expect(s?.pos_refunds).toBe(5)
+  })
+})
+
+describe('forzaturaPossibile', () => {
+  it('solo se manca una parte piccola del corrispettivo', () => {
+    expect(forzaturaPossibile(92.96, 11001.03)).toBe(true)
+    expect(forzaturaPossibile(11001.03, 92.96)).toBe(false)
+    expect(forzaturaPossibile(5, null)).toBe(false)
   })
 })
