@@ -281,3 +281,18 @@ alla riga sbagliata.
 - Riscontro cassa/banca: `supabase/migrations/20260907_195_*`, `NZ_ONLY_20260907_198_*`,
   corretti da `20260915_224_*` e `NZ_ONLY_20260915_225_*`
 - Archiviazione file: `src/lib/archivioFile.ts`, tabella `import_documents`
+
+---
+
+## commissioni nei costi del negozio dal conto corrente (22/12/2026, migration 605)
+
+`v_costi_outlet_da_fatture` conta l'addebito delle commissioni sul negozio del contratto (`acquirer_contracts`) e,
+se il contratto non c'è, sul negozio del conto (`bank_accounts.outlet_id`, un conto = un negozio). Nata per Zago, che
+non ha contratti caricati. Regole: solo «COMM NEXI» (il canone POS da 25,62 e quelli BCC POS/Numia hanno la fattura),
+estratto Amex, carte BCC («Commiss. eserc. carte») e PagoBancomat («Commis. esercenti pagoban»); mese dell'addebito.
+
+**I contratti di Zago non si caricano per aggiustare i costi**: `acquirer_contracts` lo legge anche la Prima Nota.
+Prima di scrivere `bank_accounts.outlet_id` su New Zago, misurare: farebbe entrare le commissioni BCC nei costi.
+
+Aperto su New Zago, da verificare: circa 7.400 € di commissioni BCC 2026 fuori dai costi; 26 addebiti Nexi senza
+«COMM NEXI» (760,96 €, canoni POS) contati dal contratto e forse anche dalla fattura.
