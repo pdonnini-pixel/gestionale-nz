@@ -13,6 +13,7 @@
 
 import { confrontoMese, contoNegozio, fino, mesePieno, paritaInsieme, parita, somma, stimaChiusura, type Cruscotto, type Negozio } from './cruscotto'
 import type { AnnoProiettato } from './annoProiettato'
+import type { CorrezioneMerce } from './costoMerce'
 
 /** Chi vede la relazione: Super Advisor, CEO (il profilo dell'amministratore) e contabile (dal 17/12/2026). Lo stesso elenco è nella funzione SQL (533, 580). */
 export const RUOLI_RELAZIONE_SOCI = ['super_advisor', 'ceo', 'contabile']
@@ -116,6 +117,8 @@ export interface ContoAdOggi {
 }
 
 export interface Relazione {
+  avvisoMerce?: string | null // sconti non letti: va scritto anche nel PDF
+  correzioneMerce?: CorrezioneMerce | null // sconti del fornitore tolti dal costo MODA (costoMerce.ts)
   anno: number; oggi: string; riferimento: string
   meseUltimo: number; giornoUltimo: number; meseModa: number; meseParziale: boolean
   ricavi: Coppia; ricaviAnno0: number; stimaAnno: number
@@ -684,6 +687,7 @@ export function costruisciRelazione(tutto: Cruscotto, raw: DatiRelazioneRaw, pro
 
   const cn = contoNegozi(c, negozi)
   const rel: Relazione = {
+    correzioneMerce: tutto.correzioneMerce ?? null,
     anno, oggi: raw.oggi || c.oggi, riferimento: raw.riferimento,
     meseUltimo: c.meseUltimo, giornoUltimo: c.giornoUltimo, meseModa, meseParziale: c.meseParziale,
     ricavi, ricaviAnno0: somma(negozi.map(n => n.ricaviAnno0)), stimaAnno,

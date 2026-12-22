@@ -10,6 +10,8 @@
 // - la merce venduta viene da MODA (vendite meno costo d'acquisto), non dal bilancio: è un avviso fisso;
 // - lo scaduto fornitori arriva già calcolato con la regola dello Scadenzario.
 
+import { noteCostoMerce, type CorrezioneMerce } from './costoMerce'
+
 export type Mesi = number[] // 12 valori, gennaio = indice 0
 
 export interface NegozioRaw { id: string; code: string; name: string; cc: string | null; tipo: string | null; attivo: boolean | null; apertura: string | null; chiusura: string | null }
@@ -43,6 +45,7 @@ export interface Negozio {
   affitto: Mesi; spese: Mesi; allestimenti: Mesi
 }
 export interface Cruscotto {
+  correzioneMerce?: CorrezioneMerce | null // sconti del fornitore tolti dal costo MODA (costoMerce.ts)
   anno: number; oggi: string
   meseUltimo: number // ultimo mese con ricavi (1-12), 0 se nessuno
   giornoUltimo: number; giorniMese: number; meseParziale: boolean
@@ -294,7 +297,8 @@ export function avvisi(c: Cruscotto): Avviso[] {
     const gg = Math.round((oggi.getTime() - ultimo.getTime()) / 86400000)
     if (gg > 10 && c.anno === oggi.getFullYear()) out.push({ livello: 'attenzione', titolo: `I ricavi arrivano fino al ${c.giornoUltimo}/${c.meseUltimo}.`, dettaglio: 'Il cruscotto si ferma lì finché non arrivano i dati dei giorni dopo (chiusure di cassa o registro corrispettivi).' })
   }
-  out.push({ livello: 'info', titolo: 'La merce venduta viene da MODA, non dal bilancio.', dettaglio: 'Il costo della merce di MODA è più alto di quello del bilancio: finché non si chiarisce, la colonna «Lascia all\'azienda» è prudente.' })
+  if (c.correzioneMerce) out.push({ livello: 'info', titolo: 'Il costo della merce tiene conto degli sconti del fornitore.', dettaglio: noteCostoMerce(c.correzioneMerce).join(' ') })
+  else out.push({ livello: 'info', titolo: 'La merce venduta viene da MODA, non dal bilancio.', dettaglio: 'Il costo della merce di MODA è più alto di quello del bilancio: finché non si chiarisce, la colonna «Lascia all\'azienda» è prudente.' })
   const ordine = { critico: 0, serio: 1, attenzione: 2, buono: 3, info: 4 }
   return out.sort((a, b) => ordine[a.livello] - ordine[b.livello])
 }

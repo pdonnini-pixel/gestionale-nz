@@ -9,6 +9,8 @@ import { Loader2 } from 'lucide-react'
 import PageHeader from '../components/PageHeader'
 import { supabase } from '../lib/supabase'
 import { usePeriod } from '../hooks/usePeriod'
+import { correzioneMerce, cruscottoCorretto, noteCostoMerce } from '../lib/costoMerce'
+import { leggiScontiMerce } from '../lib/costoMerceDb'
 import {
   costruisciCruscotto, avvisi as calcolaAvvisi, parita, paritaInsieme, margineParita, confrontoMese, stimaChiusura, contoNegozio, mesePieno, somma, fino,
   type Cruscotto, type DatiCruscottoRaw, type Negozio, type Avviso,
@@ -39,16 +41,21 @@ export default function Dashboard() {
   const [dati, setDati] = useState<Cruscotto | null>(null)
   const [errore, setErrore] = useState<string | null>(null)
   const [caricamento, setCaricamento] = useState(true)
+  const [avvisoMerce, setAvvisoMerce] = useState<string | null>(null)
   const [scelto, setScelto] = useState<string>('TUTTI')
   const [meseScelto, setMeseScelto] = useState<number>(0) // 0 = mese in corso
 
   useEffect(() => {
     let vivo = true
     setCaricamento(true); setErrore(null)
-    supabase.rpc('cruscotto_direzione', { p_anno: year }).then(({ data, error }) => {
+    Promise.all([supabase.rpc('cruscotto_direzione', { p_anno: year }), leggiScontiMerce(year)]).then(([{ data, error }, sc]) => {
       if (!vivo) return
       if (error) { setErrore(error.message); setDati(null) }
-      else if (data) setDati(costruisciCruscotto(data as unknown as DatiCruscottoRaw))
+      else if (data) {
+        const raw = data as unknown as DatiCruscottoRaw, corr = correzioneMerce(sc.dati, raw)
+        setDati({ ...costruisciCruscotto(cruscottoCorretto(raw, corr)), correzioneMerce: corr })
+      }
+      setAvvisoMerce(sc.avviso)
       setCaricamento(false)
     })
     return () => { vivo = false }
@@ -300,7 +307,7 @@ export default function Dashboard() {
 
       {/* Costi: conto a scalare */}
       <div className="pt-2"><h2 className="text-lg font-semibold text-slate-900">Costi</h2><p className="text-sm text-slate-500">Dai ricavi a quanto resta, negozio per negozio.</p></div>
-      <ContoScalare c={c} lista={lista} scelto={scelto} setScelto={setScelto} />
+      <ContoScalare avvisoMerce={avvisoMerce} c={c} lista={lista} scelto={scelto} setScelto={setScelto} />
 
       <div className="grid gap-4 xl:grid-cols-[7fr_5fr]">
         <Scheda titolo="Costo del personale per negozio e sede" sotto={`Gennaio-${MESI_LUNGHI[M - 1] || '—'}, dal Prospetto paghe. A destra il totale e quanto pesa sui ricavi del negozio.`}
@@ -325,7 +332,7 @@ export default function Dashboard() {
   )
 }
 
-function ContoScalare({ c, lista, scelto, setScelto }: { c: Cruscotto; lista: Negozio[]; scelto: string; setScelto: (v: string) => void }) {
+function ContoScalare({ avvisoMerce, c, lista, scelto, setScelto }: { avvisoMerce: string | null; c: Cruscotto; lista: Negozio[]; scelto: string; setScelto: (v: string) => void }) {
   const M = c.meseConto
   const neg = (v: number | null) => (v == null ? 'n.d.' : Math.abs(v) < 0.5 ? '—' : '−' + euro(v))
   const T = { ricavi: 0, merce: 0, personale: 0, affitto: 0, spese: 0, allestimenti: 0 }
@@ -355,7 +362,7 @@ function ContoScalare({ c, lista, scelto, setScelto }: { c: Cruscotto; lista: Ne
           </tbody>
         </table>
       </div>
-      <p className="mt-2 text-xs leading-relaxed text-slate-400">Merce venduta: ricavi × costo della merce sul venduto di MODA. * Dipendenti dal Prospetto paghe più la quota dell'amministratore divisa sui ricavi. ** Di competenza: chi paga a trimestre anticipato ha l'affitto spalmato sui tre mesi (la fattura di ottobre copre ottobre-dicembre). Spese del negozio: utenze, servizi, commissioni, oneri e interessi dalle fatture fornitori, senza IVA; le piccole spese pagate in contanti dalla cassa sono con l'IVA dentro, perché lo scontrino non la separa. *** Allestimenti e lavori una tantum, fuori dal margine. Prima di ammortamenti e tasse. Il costo della merce di MODA è più alto di quello del bilancio: il risultato è prudente.</p>
+      <p className="mt-2 text-xs leading-relaxed text-slate-400">Merce venduta: ricavi × costo della merce sul venduto di MODA{c.correzioneMerce ? ', meno gli sconti del fornitore' : ''}. * Dipendenti dal Prospetto paghe più la quota dell'amministratore divisa sui ricavi. ** Di competenza: chi paga a trimestre anticipato ha l'affitto spalmato sui tre mesi (la fattura di ottobre copre ottobre-dicembre). Spese del negozio: utenze, servizi, commissioni, oneri e interessi dalle fatture fornitori, senza IVA; le piccole spese pagate in contanti dalla cassa sono con l'IVA dentro, perché lo scontrino non la separa. *** Allestimenti e lavori una tantum, fuori dal margine. Prima di ammortamenti e tasse. {c.correzioneMerce ? noteCostoMerce(c.correzioneMerce).join(' ') : 'Il costo della merce di MODA è più alto di quello del bilancio: il risultato è prudente.'}{avvisoMerce ? ` ${avvisoMerce}` : ''}</p>
     </Scheda>
   )
 }

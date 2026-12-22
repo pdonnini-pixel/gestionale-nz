@@ -46,7 +46,7 @@ export const PAGE_GUIDES: PageGuide[] = [
       },
       {
         "heading": "I quattro numeri",
-        "body": "Liquidità: il saldo di oggi dei conti attivi e quanta parte copre di scaduto e uscite dei prossimi 30 giorni. Fornitori scaduti: le fatture fornitori aperte con la scadenza passata, contate con la stessa regola dello Scadenzario (fuori le pagate, le parziali, le note di credito, le sospese, le rimandate e gli addebiti automatici), con l'IVA compresa perché è quello che esce dal conto. Personale sui ricavi: costo aziendale dei dipendenti (stipendi, contributi, TFR) dal Prospetto paghe, sede compresa, più il compenso degli amministratori, diviso i ricavi degli stessi mesi. Margine sulla merce: vendite meno costo della merce secondo il report MODA, con conversione e scontrino medio."
+        "body": "Liquidità: il saldo di oggi dei conti attivi e quanta parte copre di scaduto e uscite dei prossimi 30 giorni. Fornitori scaduti: le fatture fornitori aperte con la scadenza passata, contate con la stessa regola dello Scadenzario (fuori le pagate, le parziali, le note di credito, le sospese, le rimandate e gli addebiti automatici), con l'IVA compresa perché è quello che esce dal conto. Personale sui ricavi: costo aziendale dei dipendenti (stipendi, contributi, TFR) dal Prospetto paghe, sede compresa, più il compenso degli amministratori, diviso i ricavi degli stessi mesi. Margine sulla merce: vendite meno costo della merce secondo il report MODA, con conversione e scontrino medio. Dove l'azienda ha acceso gli sconti in fattura, dal costo MODA si toglie la percentuale di sconto letta dalle fatture del fornitore; per un anno senza fatture nel gestionale vale la merce del bilancio."
       },
       {
         "heading": "Ricavi mese per mese",
@@ -54,7 +54,7 @@ export const PAGE_GUIDES: PageGuide[] = [
       },
       {
         "heading": "Da guardare",
-        "body": "Avvisi scritti dal sistema sui numeri del giorno, dal più grave: la liquidità che non copre le uscite, i ricavi a parità in calo, un negozio sotto di almeno il 10% nel mese in corso rispetto agli stessi giorni dell'anno prima, un negozio nuovo sopra budget, lo scarto contro budget, un negozio senza fatture d'affitto, allestimenti importanti, dati fermi da più di dieci giorni. Resta sempre l'avviso che il costo della merce viene da MODA e non dal bilancio."
+        "body": "Avvisi scritti dal sistema sui numeri del giorno, dal più grave: la liquidità che non copre le uscite, i ricavi a parità in calo, un negozio sotto di almeno il 10% nel mese in corso rispetto agli stessi giorni dell'anno prima, un negozio nuovo sopra budget, lo scarto contro budget, un negozio senza fatture d'affitto, allestimenti importanti, dati fermi da più di dieci giorni. Resta sempre l'avviso su come è calcolato il costo della merce: quello di MODA, oppure quello di MODA meno gli sconti del fornitore."
       },
       {
         "heading": "Ogni negozio e vendite: un mese contro lo stesso mese dell'anno prima",
@@ -154,7 +154,11 @@ export const PAGE_GUIDES: PageGuide[] = [
       },
       {
         "q": "Da dove viene il risultato dell'anno?",
-        "a": "Dall'«Anno proiettato» di Budget & Controllo, vista con tutti i negozi e la Sede: è lo stesso numero, letto al momento. Finché l'anno non è chiuso è una proiezione: nei mesi senza consuntivo valgono i costi e i ricavi del preventivo. L'anno prima usa il costo della merce dei report MODA, senza la valutazione del magazzino che il bilancio fa a fine anno."
+        "a": "Dall'«Anno proiettato» di Budget & Controllo, vista con tutti i negozi e la Sede: è lo stesso numero, letto al momento. Finché l'anno non è chiuso è una proiezione: nei mesi senza consuntivo valgono i costi e i ricavi del preventivo. L'anno prima usa il costo della merce dei report MODA, senza la valutazione del magazzino che il bilancio fa a fine anno. Dove è acceso il calcolo degli sconti del fornitore e le fatture di quell'anno non ci sono, l'anno prima è invece il bilancio così com'è."
+      },
+      {
+        "q": "Gli sconti del fornitore rischiano di essere contati due volte?",
+        "a": "No. Il gestionale legge ogni fattura e ogni nota di credito una volta sola. Lo sconto in fondo alla fattura si toglie dal listino; se la merce torna indietro si tolgono sia la merce sia il suo sconto; una nota di credito di solo sconto entra solo fra gli sconti. Listino meno sconti è quello che si paga davvero, e i documenti che non tornano restano fuori. Le note di credito che arrivano dopo entrano da sole alla prossima apertura della pagina. Il calcolo è acceso solo per le aziende che lo hanno scelto."
       },
       {
         "q": "Dove sono i negozi chiusi l'anno prima?",
@@ -305,7 +309,7 @@ export const PAGE_GUIDES: PageGuide[] = [
       },
       {
         "heading": "Vista «Anno proiettato»: i negozi fino al risultato che comanda",
-        "body": "È la vista che si apre. Comanda il risultato dell'anno di Budget & Controllo (l'«Anno proiettato» con tutti i negozi e la Sede): sommati, i risultati dei negozi danno esattamente quel numero. Ogni scheda parte dai conti veri del negozio da gennaio all'ultimo mese con le paghe: ricavi, merce al costo dei report MODA, costo del personale, affitti e spese del negozio, quota della Sede divisa sui ricavi, margine dopo la sede. Poi vengono gli allestimenti del negozio, la sua quota delle imposte dell'anno (quelle scritte in Budget & Controllo, divise sui ricavi) e la sua quota dei costi generali e fine anno: è la differenza fra il risultato di Budget & Controllo e i conti veri dei negozi (i mesi che mancano alla fine dell'anno, i costi che il preventivo prevede e le fatture non ancora registrate, ammortamenti, interessi, allestimenti della sede), divisa fra i negozi in proporzione ai ricavi. Sotto le schede una tabella mostra il passaggio: negozi dopo la sede, allestimenti, imposte, costi generali e fine anno, risultato dell'anno. Sono gli stessi numeri delle schede della Relazione ai soci, e sono uguali per chiunque apra la pagina: si conta tutto il preventivo, anche quello ancora in bozza. Se in Budget & Controllo non c'è un preventivo dell'anno, la pagina lo dice e le schede si fermano al margine dopo la sede. Questa vista vale per l'anno intero: non cambia con il periodo scelto."
+        "body": "È la vista che si apre. Comanda il risultato dell'anno di Budget & Controllo (l'«Anno proiettato» con tutti i negozi e la Sede): sommati, i risultati dei negozi danno esattamente quel numero. Ogni scheda parte dai conti veri del negozio da gennaio all'ultimo mese con le paghe: ricavi, merce al costo dei report MODA (meno gli sconti del fornitore, dove è acceso il calcolo), costo del personale, affitti e spese del negozio, quota della Sede divisa sui ricavi, margine dopo la sede. Poi vengono gli allestimenti del negozio, la sua quota delle imposte dell'anno (quelle scritte in Budget & Controllo, divise sui ricavi) e la sua quota dei costi generali e fine anno: è la differenza fra il risultato di Budget & Controllo e i conti veri dei negozi (i mesi che mancano alla fine dell'anno, i costi che il preventivo prevede e le fatture non ancora registrate, ammortamenti, interessi, allestimenti della sede), divisa fra i negozi in proporzione ai ricavi. Sotto le schede una tabella mostra il passaggio: negozi dopo la sede, allestimenti, imposte, costi generali e fine anno, risultato dell'anno. Sono gli stessi numeri delle schede della Relazione ai soci, e sono uguali per chiunque apra la pagina: si conta tutto il preventivo, anche quello ancora in bozza. Se in Budget & Controllo non c'è un preventivo dell'anno, la pagina lo dice e le schede si fermano al margine dopo la sede. Questa vista vale per l'anno intero: non cambia con il periodo scelto."
       },
       {
         "heading": "KPI di sintesi",
