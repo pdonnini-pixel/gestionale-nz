@@ -437,7 +437,10 @@ export default function ChiusuraCassa() {
       .map((a) => ({ status: a.extraction_status ?? null, extracted: a.extracted as unknown }))
     const valide = chiusureCheValgono(lette)
     if (valide.length === 0) return null
-    return { extracted: sommaChiusure(valide.map((v) => v.extracted)), sicura: valide.every((v) => v.status === 'letta'), quante: valide.length }
+    return {
+      extracted: sommaChiusure(valide.map((v) => v.extracted)), sicura: valide.every((v) => v.status === 'letta'), quante: valide.length,
+      singole: valide.map((v) => corrispettivoDaFoto(v.extracted)).filter((x): x is number => x != null),
+    }
   }, [totalPhotos])
   /** Corrispettivo letto dalla foto dello scontrino di chiusura, al netto di annulli e resi. */
   const photoTotal = useMemo(() => (fotoChiusura ? corrispettivoDaFoto(fotoChiusura.extracted) : null), [fotoChiusura])
@@ -568,7 +571,7 @@ export default function ChiusuraCassa() {
     isClosedDay: form.isClosedDay, photoTotal, fotoCerta: fotoChiusura?.sicura === true,
     channelsTotal: quad.channelsTotal, invoicesTotal: quad.invoicesTotal, cashDifference: quad.cashDifference,
     altroAvvisoSpiega: carryHint?.fromPreviousDay === true || cancelHint != null,
-    cashCollected: Math.round((quad.cashLine + (quad.cashDifference ?? 0)) * 100) / 100,
+    cashCollected: Math.round((quad.cashLine + Math.min(quad.cashDifference ?? 0, 0)) * 100) / 100,
     rtCash: fotoChiusura ? extractedNumber(fotoChiusura.extracted, 'cash') : null,
   }), [form.isClosedDay, photoTotal, fotoChiusura, quad.channelsTotal, quad.invoicesTotal, quad.cashDifference, quad.cashLine, carryHint, cancelHint])
   const forzataScelta = senzaScontrino != null && chiusuraForzataScelta({ notes: form.notes, importo: senzaScontrino, totalTyped: parseAmount(form.total), photoTotal })
@@ -580,7 +583,10 @@ export default function ChiusuraCassa() {
     if (!editable || !fotoChiusura || fotoChiusura.quante < 2 || photoTotal == null) return
     if (sommaScritta.current === photoTotal) return
     sommaScritta.current = photoTotal
-    if (Math.abs((parseAmount(form.total) ?? 0) - photoTotal) < 0.005) return
+    const scritto = parseAmount(form.total)
+    if (scritto != null && Math.abs(scritto - photoTotal) < 0.005) return
+    // Solo se il totale è vuoto o è quello di una chiusura sola: un totale scritto a mano diverso non si tocca.
+    if (scritto != null && scritto !== 0 && !fotoChiusura.singole.some((v) => Math.abs(v - scritto) < 0.005)) return
     setForm((f) => ({ ...f, total: formatAmount(photoTotal) }))
     setDirty(true)
     toast({ type: 'success', message: `Due chiusure del registratore: il totale è la loro somma, ${formatEuro(photoTotal)}.` })
@@ -854,7 +860,7 @@ export default function ChiusuraCassa() {
     if (forzataScelta && c.status === 'bozza') {
       // Ultima possibilità: l'amministrazione lo sa subito, prima della conferma (la funzione accetta solo bozze).
       const { data: avviso, error: avvErr } = await supabase.functions.invoke<{ data?: { mail?: string } }>('cash-closing-help-request', {
-        body: { closing_id: c.id, tipo: 'chiusura_forzata', message: form.notes.split('\n').find((r) => r.includes('SOTTO LA RESPONSABILITÀ')) ?? '' },
+        body: { closing_id: c.id, tipo: 'chiusura_forzata', message: form.notes.split('\n').find((r) => r.includes(CHIUSURA_FORZATA_PREFISSO)) ?? '' },
       })
       if (avvErr || avviso?.data?.mail !== 'sent') toast({ type: 'warning', message: 'L\'avviso all\'amministrazione non è partito: chiamala tu. La chiusura si conferma lo stesso, con la nota.' })
     }
@@ -1689,7 +1695,7 @@ export default function ChiusuraCassa() {
             {readOnly && photosFor('altro').length > 0 && <PhotoStrip t={{ target: 'altro' }} hint={false} />}
           </section>
 
-          {/* Chiusa sotto la responsabilità di chi l'ha confermata: resta in rosso con il nome */}
+          {/* Chiusa con i conti che non tornano: resta in rosso con il nome */}
           {!form.isClosedDay && form.notes.includes(CHIUSURA_FORZATA_PREFISSO) && (
             <div className="rounded-xl border-2 border-red-700 bg-red-50 px-4 py-3 mb-4 text-sm text-red-900">
               <strong>Chiusura con soldi incassati senza scontrino fiscale.</strong>{' '}
@@ -1708,7 +1714,7 @@ export default function ChiusuraCassa() {
                 <tbody>
                   <tr className="border-b border-slate-200"><td className="py-1.5">Corrispettivo dello scontrino di chiusura (dalla foto{fotoChiusura && fotoChiusura.quante > 1 ? `, somma di ${fotoChiusura.quante} chiusure` : ''})</td><td className="py-1.5 text-right font-semibold tabular-nums whitespace-nowrap">{formatEuro(photoTotal)}</td></tr>
                   <tr className="border-b border-slate-200"><td className="py-1.5">POS e altri pagamenti scritti</td><td className="py-1.5 text-right font-semibold tabular-nums whitespace-nowrap">{formatEuro(Math.round((quad.channelsTotal - quad.cashLine) * 100) / 100)}</td></tr>
-                  <tr className="border-b border-slate-200"><td className="py-1.5">Contanti incassati{quad.cashDifference ? ' (come dice il cassetto)' : ''}</td><td className="py-1.5 text-right font-semibold tabular-nums whitespace-nowrap">{formatEuro(Math.round((quad.cashLine + (quad.cashDifference ?? 0)) * 100) / 100)}</td></tr>
+                  <tr className="border-b border-slate-200"><td className="py-1.5">Contanti incassati{(quad.cashDifference ?? 0) < 0 ? ' (come dice il cassetto)' : ''}</td><td className="py-1.5 text-right font-semibold tabular-nums whitespace-nowrap">{formatEuro(Math.round((quad.cashLine + Math.min(quad.cashDifference ?? 0, 0)) * 100) / 100)}</td></tr>
                   {quad.invoicesTotal > 0 && <tr className="border-b border-slate-200"><td className="py-1.5">Meno le fatture (non sono scontrini)</td><td className="py-1.5 text-right font-semibold tabular-nums whitespace-nowrap">−{formatEuro(quad.invoicesTotal)}</td></tr>}
                   <tr className="bg-red-50 text-red-800 font-bold"><td className="py-1.5 px-1">Incassato senza scontrino</td><td className="py-1.5 px-1 text-right tabular-nums whitespace-nowrap">{formatEuro(senzaScontrino)}</td></tr>
                 </tbody>
@@ -1730,7 +1736,7 @@ export default function ChiusuraCassa() {
               </div>
               {!forzaOk && (
                 <p className="text-sm text-red-900 bg-red-50 border border-red-200 rounded-lg px-3 py-2">
-                  Manca quasi tutto il corrispettivo: la foto non è la chiusura completa del registratore. Rifai la foto della prima chiusura (e della seconda, se l'hai fatta).
+                  L'incassato senza scontrino supera il corrispettivo letto dalla foto: la foto non è la chiusura completa del registratore. Rifai la foto della prima chiusura (e della seconda, se l'hai fatta).
                 </p>
               )}
               {forzaOk && <div className="border-t border-dashed border-slate-300 pt-3">
@@ -1744,7 +1750,7 @@ export default function ChiusuraCassa() {
                   </ul>
                   <label className="flex items-start gap-2 text-sm text-slate-800 cursor-pointer">
                     <input type="checkbox" checked={forzaSpunta} onChange={(e) => setForzaSpunta(e.target.checked)} className="mt-0.5 w-4 h-4 accent-red-800" />
-                    <span>Ho provato tutti i passi e mi assumo la responsabilità di chiudere con i conti che non tornano.</span>
+                    <span>Ho provato tutti i passi e i conti non tornano.</span>
                   </label>
                   <textarea value={forzaMotivo} onChange={(e) => setForzaMotivo(e.target.value)} rows={2} maxLength={300}
                     placeholder="Scrivi perché non è stato possibile battere lo scontrino (obbligatorio)" className={textCls} />

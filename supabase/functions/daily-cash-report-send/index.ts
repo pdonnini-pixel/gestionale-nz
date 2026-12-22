@@ -115,6 +115,26 @@ const corrispettivoFoto = (e: Record<string, unknown> | null): number | null => 
   return Math.round((vendite - annulli - resi) * 100) / 100;
 };
 
+/**
+ * Prima e seconda chiusura del registratore nella stessa giornata (22/12/2026):
+ * una foto per numero di chiusura (l'ultima), numeri consecutivi, corrispettivi
+ * sommati. Stessa regola di chiusureCheValgono nella pagina. null se non è il caso.
+ */
+function sommaDueChiusure(lette: { extracted: unknown }[]): number | null {
+  const perNumero = new Map<number, number>();
+  for (const a of lette) {
+    const e = (a.extracted && typeof a.extracted === "object" ? a.extracted : null) as Record<string, unknown> | null;
+    const n = e && typeof e.closure_number === "number" ? e.closure_number : null;
+    const v = corrispettivoFoto(e);
+    if (n == null || v == null) continue;
+    perNumero.set(n, v);
+  }
+  if (perNumero.size < 2) return null;
+  const numeri = [...perNumero.keys()].sort((x, y) => x - y);
+  for (let k = 1; k < numeri.length; k++) if (numeri[k] - numeri[k - 1] !== 1) return null;
+  return Math.round(numeri.reduce((s, n) => s + (perNumero.get(n) ?? 0), 0) * 100) / 100;
+}
+
 interface Budget {
   // Obiettivo dal budget ricavi mensile dell'Inserimento rapido (netto IVA → lordo con l'aliquota impostata)
   monthNet: number; monthGross: number; dayTarget: number; toDateTarget: number;
@@ -260,8 +280,9 @@ async function buildReport(admin: SupabaseClient, companyId: string, date: strin
       // di closing-checks-run.
       const totFoto = myAtts.filter((a) => a.target === "totale" && ["letta", "da_rivedere"].includes(a.extraction_status))
         .map((a) => corrispettivoFoto(a.extracted)).filter((v): v is number => v != null);
-      // Seconda chiusura del registratore (22/12/2026): vale anche la somma delle foto.
-      if (totFoto.length > 1) totFoto.push(Math.round(totFoto.reduce((s, v) => s + v, 0) * 100) / 100);
+      // Seconda chiusura del registratore (22/12/2026): vale anche la somma delle chiusure.
+      const dueChiusure = sommaDueChiusure(myAtts.filter((a) => a.target === "totale" && ["letta", "da_rivedere"].includes(a.extraction_status)));
+      if (dueChiusure != null) totFoto.push(dueChiusure);
       const totScritto = num(c.total_receipts);
       if (totFoto.length > 0 && !totFoto.some((v) => Math.round(Math.abs(totScritto - v) * 100) / 100 <= tol)) {
         anomalies.push(`${o.name}: totale corrispettivi scritto ${eur(totScritto)} ma dalla foto il corrispettivo è ${totFoto.map((v) => eur(v)).join(" oppure ")}`);

@@ -115,7 +115,7 @@ describe('scontrinoDiGiorniPrima', () => {
   })
   it('note leggibili', () => {
     expect(scontrinoDiGiorniPrimaNota(92.96, '2026-12-20')).toContain('incassato il 20/12/2026')
-    expect(chiusuraForzataNota(92.96, 'Giulia', 'carta finita')).toBe('CHIUSA SOTTO LA RESPONSABILITÀ DI GIULIA: 92,96 € incassati senza scontrino fiscale. Motivo: carta finita')
+    expect(chiusuraForzataNota(92.96, 'Giulia', 'carta finita')).toBe('CHIUSA CON I CONTI CHE NON TORNANO DA GIULIA: 92,96 € incassati senza scontrino fiscale. Motivo: carta finita')
   })
 })
 
@@ -139,8 +139,9 @@ describe('sommaChiusure, POS ripetuti', () => {
 })
 
 describe('forzaturaPossibile', () => {
-  it('solo se manca una parte piccola del corrispettivo', () => {
+  it('solo se manca meno del corrispettivo letto', () => {
     expect(forzaturaPossibile(92.96, 11001.03)).toBe(true)
+    expect(forzaturaPossibile(50, 200)).toBe(true)
     expect(forzaturaPossibile(11001.03, 92.96)).toBe(false)
     expect(forzaturaPossibile(5, null)).toBe(false)
   })

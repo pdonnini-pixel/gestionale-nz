@@ -8,7 +8,7 @@
  *   - trova lo scontrino e fotografa la chiusura giusta, oppure
  *   - riapre il registratore, batte lo scontrino che manca e fa una seconda
  *     chiusura, fotografando tutte e due (il gestionale le somma), oppure
- *   - come ultima possibilità (anche quando lo scontrino si batte domani), chiude sotto la sua responsabilità, con motivo e
+ *   - come ultima possibilità (anche quando lo scontrino si batte domani), chiude ugualmente, con motivo e
  *     avviso immediato all'amministrazione.
  *
  * Regola del corrispettivo (PR 1023, Roma Soratte): il totale è sempre quello
@@ -151,7 +151,7 @@ export function incassatoSenzaScontrino(i: {
   return sopra
 }
 
-export const CHIUSURA_FORZATA_PREFISSO = 'CHIUSA SOTTO LA RESPONSABILITÀ DI'
+export const CHIUSURA_FORZATA_PREFISSO = 'CHIUSA CON I CONTI CHE NON TORNANO DA'
 
 /** Nota della chiusura confermata come ultima possibilità. */
 export function chiusuraForzataNota(importo: number, nome: string, motivo: string): string {
@@ -211,12 +211,12 @@ export function chiusuraForzataScelta(i: { notes: string; importo: number; total
 }
 
 /**
- * «Chiudi ugualmente» si offre solo se la cifra è una parte piccola del
- * corrispettivo: se manca quasi tutto, la foto è sbagliata (per esempio è stata
+ * «Chiudi ugualmente» si offre solo se la cifra non supera il corrispettivo
+ * letto: se manca più di quanto è stampato, la foto è sbagliata (per esempio è stata
  * letta solo la seconda chiusura) e chiudere scriverebbe un totale falso.
  */
 export function forzaturaPossibile(importo: number, photoTotal: number | null): boolean {
-  return photoTotal != null && photoTotal > 0 && importo <= photoTotal * 0.2
+  return photoTotal != null && photoTotal > 0 && importo <= photoTotal
 }
 
 /** Il motivo scritto basta? Almeno qualche parola vera, non un punto o una lettera. */

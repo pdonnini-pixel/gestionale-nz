@@ -72,7 +72,7 @@ Deno.serve(async (req: Request) => {
     const body = await req.json().catch(() => ({}));
     const closingId = String(body.closing_id ?? "");
     const message = String(body.message ?? "").slice(0, 500).trim();
-    // «Chiudi ugualmente sotto la mia responsabilità» (22/12/2026): la cassiera conferma
+    // «Chiudi ugualmente» (22/12/2026): la cassiera conferma
     // con soldi incassati senza scontrino fiscale; l'amministrazione lo sa subito.
     const forzata = body.tipo === "chiusura_forzata";
     if (!/^[0-9a-f-]{36}$/i.test(closingId)) return jsonError(400, "closing_id mancante", "BAD_REQUEST");
@@ -152,10 +152,10 @@ Deno.serve(async (req: Request) => {
 
     const chi = (closing.closed_by_name as string | null) || user.email || "la cassiera";
     const subject = forzata
-      ? `CHIUSURA SOTTO RESPONSABILITÀ ${outletName} del ${dateLabel}: incassato senza scontrino`
+      ? `CHIUSURA CON I CONTI CHE NON TORNANO ${outletName} del ${dateLabel}: incassato senza scontrino`
       : `Aiuto chiusura ${outletName} del ${dateLabel}`;
     const apertura = forzata
-      ? `${chi} (${outletName}) sta confermando la chiusura del ${dateLabel} SOTTO LA SUA RESPONSABILITÀ: l'incassato supera lo scontrino fiscale e lo scontrino non è stato battuto.`
+      ? `${chi} (${outletName}) sta confermando la chiusura del ${dateLabel} con «Chiudi ugualmente»: l'incassato supera lo scontrino fiscale e lo scontrino non è stato battuto.`
       : `${chi} (${outletName}) non riesce a far tornare la chiusura del ${dateLabel} e chiede aiuto. La chiusura è salvata in bozza.`;
     const text = [
       apertura,

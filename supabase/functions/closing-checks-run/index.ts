@@ -199,6 +199,26 @@ function corrispettivoFoto(e: Record<string, unknown> | null): number | null {
   return r2(vendite - annulli - resi);
 }
 
+/**
+ * Prima e seconda chiusura del registratore nella stessa giornata (22/12/2026):
+ * una foto per numero di chiusura (l'ultima), numeri consecutivi, corrispettivi
+ * sommati. Stessa regola di chiusureCheValgono nella pagina. null se non è il caso.
+ */
+function sommaDueChiusure(lette: { extracted: unknown }[]): number | null {
+  const perNumero = new Map<number, number>();
+  for (const a of lette) {
+    const e = (a.extracted && typeof a.extracted === "object" ? a.extracted : null) as Record<string, unknown> | null;
+    const n = e && typeof e.closure_number === "number" ? e.closure_number : null;
+    const v = corrispettivoFoto(e);
+    if (n == null || v == null) continue;
+    perNumero.set(n, v);
+  }
+  if (perNumero.size < 2) return null;
+  const numeri = [...perNumero.keys()].sort((x, y) => x - y);
+  for (let k = 1; k < numeri.length; k++) if (numeri[k] - numeri[k - 1] !== 1) return null;
+  return Math.round(numeri.reduce((s, n) => s + (perNumero.get(n) ?? 0), 0) * 100) / 100;
+}
+
 // ─── Testi per il negozio ───
 // Patrizio, 20/11/2026: una sola mail per negozio, un saluto e una firma, e per
 // ogni problema cosa non va e cosa fare, con parole da cassiera. Niente parole
@@ -848,12 +868,11 @@ async function istruisci(
     //     La cassiera aveva scritto 1.922,75, il numero giusto, e il controllo
     //     le diceva di scrivere 2.034,65. Più foto (registratore e POS): basta
     //     che una combaci.
-    const totFotoSingole = letteDi("totale").map((a) => corrispettivoFoto(a.extracted)).filter((v): v is number => v != null);
+    const totFoto = letteDi("totale").map((a) => corrispettivoFoto(a.extracted)).filter((v): v is number => v != null);
     // Seconda chiusura del registratore dopo uno scontrino battuto in ritardo
     // (22/12/2026): il corrispettivo è la somma delle chiusure, vale anche quella.
-    const totFoto = totFotoSingole.length > 1
-      ? [...totFotoSingole, r2(totFotoSingole.reduce((s, v) => s + v, 0))]
-      : totFotoSingole;
+    const dueChiusure = sommaDueChiusure(letteDi("totale"));
+    if (dueChiusure != null) totFoto.push(dueChiusure);
     // Vendita pagata ma senza scontrino fiscale, segnata dalla cassiera
     // (Valdichiana, 20/12/2026): se spiega la differenza col corrispettivo, non è
     // un errore del negozio ma una cosa da regolarizzare con lo studio. Niente
