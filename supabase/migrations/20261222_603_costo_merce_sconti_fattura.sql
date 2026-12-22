@@ -43,7 +43,7 @@ BEGIN
              -- stessa fattura scritta in due modi (IT davanti, spazi, minuscole): la chiave è la stessa
              coalesce(nullif(regexp_replace(upper(coalesce(e.supplier_vat, '')), '^IT|[^A-Z0-9]', '', 'g'), ''), upper(btrim(e.supplier_name))) piva,
              regexp_replace(upper(coalesce(e.invoice_number, '')), '\s', '', 'g') numero,
-             ltrim(e.xml_content, E' \n\r\t\uFEFF') xc
+             e.xml_content IS NOT NULL con_testo
       FROM public.electronic_invoices e
       WHERE e.company_id = v_cid
         AND e.invoice_date >= make_date(p_anno - 1, 1, 1) AND e.invoice_date < make_date(p_anno + 1, 1, 1)
@@ -51,17 +51,25 @@ BEGIN
     ),
     -- fornitore di merce dallo scadenzario oppure dalla P.IVA: una nota di credito appena arrivata, non
     -- ancora in scadenzario, conta lo stesso (e una volta sola)
-    doc AS MATERIALIZED (
+    scelte AS MATERIALIZED (
       SELECT DISTINCT ON (f.piva, f.numero, f.invoice_date, f.tipo_documento)
              f.id, extract(year FROM f.invoice_date)::int y, extract(month FROM f.invoice_date)::int m,
-             f.tipo_documento IN ('TD04', 'TD08') nc, f.netto, f.xc,
-             CASE WHEN f.xc LIKE '{%' AND pg_input_is_valid(f.xc, 'jsonb') THEN 'j'
-                  WHEN f.xc LIKE '<%' AND xml_is_well_formed_document(f.xc) THEN 'x' END formato
+             f.tipo_documento IN ('TD04', 'TD08') nc, f.netto
       FROM fatture f
       WHERE f.piva IN (SELECT piva FROM fornitori WHERE piva <> '')
          OR EXISTS (SELECT 1 FROM public.payables p WHERE p.electronic_invoice_id = f.id AND p.company_id = v_cid
                       AND p.supplier_id IN (SELECT id FROM fornitori))
-      ORDER BY f.piva, f.numero, f.invoice_date, f.tipo_documento, (f.xc IS NOT NULL) DESC, f.id
+      ORDER BY f.piva, f.numero, f.invoice_date, f.tipo_documento, f.con_testo DESC, f.id
+    ),
+    -- il testo della fattura si apre solo adesso, per i soli documenti di merce (prima costava 5 secondi)
+    puliti AS MATERIALIZED (
+      SELECT c.*, ltrim(e.xml_content, E' \n\r\t\uFEFF') xc
+      FROM scelte c JOIN public.electronic_invoices e ON e.id = c.id
+    ),
+    doc AS MATERIALIZED (
+      SELECT p.*, CASE WHEN p.xc LIKE '{%' AND pg_input_is_valid(p.xc, 'jsonb') THEN 'j'
+                       WHEN p.xc LIKE '<%' AND xml_is_well_formed_document(p.xc) THEN 'x' END formato
+      FROM puliti p
     ),
     testo AS MATERIALIZED (
       SELECT j.id, g->>'descrizione' d, g->>'quantita' q, g->>'prezzo_totale' t
