@@ -116,7 +116,7 @@ export const PAGE_GUIDES: PageGuide[] = [
       },
       {
         "heading": "Frasi per l'assemblea",
-        "body": "Il sistema scrive delle frasi pronte partendo dai numeri della pagina, per esempio quanti capi in più abbiamo venduto o in quante regioni siamo. Racconta solo i confronti in cui l'azienda migliora e i fatti senza confronto (dove siamo, quale negozio vende più capi); i numeri che peggiorano restano visibili nelle tabelle. Il pulsante «Copia le frasi» le copia per incollarle in una presentazione o in una mail."
+        "body": "Il sistema scrive delle frasi pronte partendo dai numeri della pagina, per esempio quanti capi in più abbiamo venduto o in quante regioni siamo. Racconta solo i confronti in cui l'azienda migliora e i fatti senza confronto (dove siamo, quale negozio vende più capi); i numeri che peggiorano restano visibili nelle tabelle. Fa eccezione il risultato dell'anno: quando c'è anche quello dell'anno prima la frase compare sempre, e se è peggiore dice di quanto. Il pulsante «Copia le frasi» le copia per incollarle in una presentazione o in una mail."
       },
       {
         "heading": "Come cresciamo",
