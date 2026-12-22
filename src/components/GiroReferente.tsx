@@ -28,6 +28,11 @@ export default function GiroReferente(props: {
   pianoScelto: boolean
   /** chi e' nell'elenco HR, puo' scrivere i turni e il mese e' aperto */
   puoAgire: boolean
+  /** Mese chiuso dai cedolini: niente si decide, la pagina dice perché (Patrizio, 22/12/2026). */
+  meseChiuso?: boolean
+  /** Ritirare un giro resta possibile anche a mese chiuso: non cambia nessun turno. */
+  puoRitirare?: boolean
+  nomeMese?: string
   occupato: boolean
   /** i turni del piano (non annullati): prima di mandarlo si controllano le ore della settimana */
   turniPiano: TurnoGiro[]
@@ -139,12 +144,18 @@ export default function GiroReferente(props: {
   return (
     <div className="px-4 py-3 border-b border-slate-100 text-sm bg-slate-50/60 space-y-2">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h4 className="font-semibold text-slate-800">Giro con la referente{aperto && giro?.prova ? ' (prova)' : ''}</h4>
-        {aperto && props.puoAgire && (
-          <button type="button" onClick={() => void ritira()} disabled={fermo}
+        <h4 className="font-semibold text-slate-800">Giro con la referente{props.nomeMese ? <> di <span className="capitalize">{props.nomeMese}</span></> : ''}{aperto && giro?.prova ? ' (prova)' : ''}</h4>
+        {aperto && (props.puoAgire || props.puoRitirare) && (
+          <button type="button" onClick={() => void ritira()} disabled={lavoro || props.occupato}
             className="inline-flex items-center gap-1.5 text-xs px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-slate-700 disabled:opacity-50"><Undo2 size={13} /> Ritira il giro</button>
         )}
       </div>
+
+      {props.meseChiuso && (
+        <p className="rounded-lg border border-slate-300 bg-slate-100 px-3 py-2 text-slate-800">
+          <strong>Mese chiuso.</strong> Le buste paga di questo mese sono già arrivate: i turni non si cambiano più, quindi qui non si approva, non si rifiuta e non si manda niente. Se cercavi un altro mese, cambialo con le frecce in alto.
+        </p>
+      )}
 
       {aperto && giro?.prova && (
         <p className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-amber-900">
