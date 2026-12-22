@@ -108,11 +108,19 @@ export const PAGE_GUIDES: PageGuide[] = [
     "path": "/relazione-soci",
     "icon": "BarChart3",
     "title": "Relazione ai soci",
-    "description": "I numeri della crescita da portare in assemblea dei soci: l'anno scelto contro l'anno prima, da inizio anno, con la presenza nelle regioni, le persone (chi lavora con noi, chi entra nei negozi, chi compra), i capi venduti, le classifiche dei negozi e il risultato dell'anno. La vedono il Super Advisor, l'amministratore (profilo CEO) e la contabilità (profilo Contabile). L'anno è quello del selettore generale. La pagina legge soltanto: non cambia nessun dato.",
+    "description": "I numeri della crescita da portare in assemblea dei soci: l'anno scelto contro l'anno prima, da inizio anno, con la presenza nelle regioni, le persone (chi lavora con noi, chi entra nei negozi, chi compra), i capi venduti, le classifiche dei negozi e il risultato dell'anno. La vedono il Super Advisor, l'amministratore (profilo CEO) e la contabilità (profilo Contabile). L'anno è quello del selettore generale. La pagina legge i dati del gestionale senza cambiarli; si scrivono a mano solo il risultato previsto dalla contabilità e i costi straordinari dell'anno.",
     "sections": [
       {
         "heading": "I sei numeri in alto",
         "body": "Ricavi netti (senza IVA) dal 1 gennaio all'ultimo giorno caricato, contro lo stesso periodo dell'anno prima (per il mese in corso gli stessi giorni). Negozi con ricavi nel periodo. Regioni in cui siamo presenti. Capi venduti, persone entrate e clienti che hanno comprato secondo il report MODA, sui mesi chiusi in tutti e due gli anni. Persone che lavorano con noi: i dipendenti in forza oggi (o il 31 dicembre, se l'anno è finito) contro la fine dell'anno prima, dall'anagrafica dipendenti, amministratori esclusi."
+      },
+      {
+        "heading": "Perché il risultato è questo",
+        "body": "Spiega la perdita (o l'utile) ai soci un passo alla volta. Si parte dal risultato previsto dalla contabilità, si tolgono i costi straordinari e resta il risultato della gestione. Se le vendite sono calate, si aggiunge il guadagno mancato: il calo dei ricavi moltiplicato per quello che resta dopo aver pagato la merce. L'ultima riga dice come sarebbe andata con le vendite dell'anno prima. Il risultato della contabilità e i costi straordinari il gestionale non li può leggere dalle fatture: li scrivono il Super Advisor e la contabilità con «Scrivi il risultato» (poi «Modifica»), insieme, se vuoi, ai ricavi della stessa previsione. L'amministratore li vede ma non li cambia. Di un lavoro ammortizzato in più anni si scrive solo la quota dell'anno. Quando il bilancio dell'anno è caricato in Conto Economico, il punto di partenza diventa il bilancio e i costi straordinari scritti restano. Per far sparire la sezione basta svuotare il risultato e salvare."
+      },
+      {
+        "heading": "I negozi contro l'anno prima",
+        "body": "Per ogni negozio aperto in tutti e due gli anni: ricavi degli stessi giorni, differenza in euro e in percentuale, a partire da chi perde di più. Sotto, una scheda per negozio dice quante persone sono entrate, quante comprano su 100, lo scontrino medio (senza IVA), il mese peggiore e il migliore, con un grafico dei ricavi in più o in meno mese per mese. Un negozio chiuso prima dell'anno resta fuori ed è nominato sotto la tabella. Se a un negozio mancano incassi o report MODA di qualche mese, persone e scontrini non si scrivono, perché il confronto sarebbe sbagliato."
       },
       {
         "heading": "Frasi per l'assemblea",
@@ -144,10 +152,14 @@ export const PAGE_GUIDES: PageGuide[] = [
       },
       {
         "heading": "PDF per l'assemblea",
-        "body": "Il pulsante «PDF per l'assemblea», in alto a destra, scarica la relazione in un file A4 da stampare o da mandare ai soci, con il logo dell'azienda. Contiene gli stessi numeri della pagina: in copertina i sei numeri e le frasi, poi come cresciamo, le regioni, il risultato di Budget & Controllo con l'anno prima, le schede dei negozi anno su anno, la tabella dei negozi e il mese per mese. Se mancano i ricavi di qualche mese, il PDF lo scrive in una nota. Il file si crea sul momento con i dati di quel giorno: per una versione aggiornata basta scaricarlo di nuovo."
+        "body": "Il pulsante «PDF per l'assemblea», in alto a destra, scarica la relazione in un file A4 da stampare o da mandare ai soci, con il logo dell'azienda. Contiene gli stessi numeri della pagina: in copertina i sei numeri e le frasi, poi perché il risultato è questo (se è scritto), i negozi contro l'anno prima, come cresciamo, le regioni, il risultato di Budget & Controllo con l'anno prima, le schede dei negozi anno su anno, la tabella dei negozi e il mese per mese. Se mancano i ricavi di qualche mese, il PDF lo scrive in una nota. Il file si crea sul momento con i dati di quel giorno: per una versione aggiornata basta scaricarlo di nuovo."
       }
     ],
     "faq": [
+      {
+        "q": "Perché il risultato della contabilità è diverso dalla stima della pagina?",
+        "a": "Seguono due metri. La stima della pagina conta la merce venduta e i costi registrati nel gestionale. La contabilità conta anche il magazzino che cala o cresce e le scritture di fine anno. Per questo i costi straordinari si tolgono solo dal risultato della contabilità."
+      },
       {
         "q": "Perché non vedo la pagina nel menu?",
         "a": "È riservata al Super Advisor, all'amministratore (profilo CEO) e alla contabilità (profilo Contabile). Il profilo lo assegna il Super Advisor in Impostazioni."

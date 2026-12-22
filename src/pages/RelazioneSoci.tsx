@@ -17,6 +17,9 @@ import {
   costruisciRelazione, frasiAssemblea, risultatoAnno, variazione, risultatoStessaResa, puntoPareggio, periodoRicavi, periodoModa,
   RUOLI_RELAZIONE_SOCI, type Coppia, type DatiRelazioneRaw, type Relazione, type NegozioRelazione,
 } from '../lib/relazioneSoci'
+import { contoSpiegato, type RisultatoInserito } from '../lib/risultatoSpiegato'
+import { leggiRisultatoInserito, salvaRisultatoInserito, RUOLI_RISULTATO_SOCI } from '../lib/risultatoSpiegatoDb'
+import { ContoASoci, ModificaRisultato, NegoziControAnnoPrima } from '../components/RisultatoSpiegato'
 import { ColonneMensili, Scheda, Legenda, COLORI } from '../components/cruscotto/Grafici'
 
 const nf0 = new Intl.NumberFormat('de-DE', { maximumFractionDigits: 0 }) // punto delle migliaia anche su 4 cifre
@@ -300,7 +303,10 @@ export default function RelazioneSoci() {
   const [avvisoBudget, setAvvisoBudget] = useState<string | null>(null)
   const [avvisoMerce, setAvvisoMerce] = useState<string | null>(null)
   const ammesso = !!profile?.role && RUOLI_RELAZIONE_SOCI.includes(profile.role)
-  const [rel, setRel] = useState<Relazione | null>(null)
+  const [relBase, setRel] = useState<Relazione | null>(null)
+  const [inserito, setInserito] = useState<{ anno: number; dati: RisultatoInserito | null; disponibile: boolean; avviso: string | null }>({ anno: 0, dati: null, disponibile: false, avviso: null })
+  const [modifica, setModifica] = useState(false)
+  const rel = useMemo(() => (relBase ? { ...relBase, contoSpiegato: contoSpiegato(relBase, inserito.anno === relBase.anno ? inserito.dati : null) } : null), [relBase, inserito])
   const [errore, setErrore] = useState<string | null>(null)
   const [caricamento, setCaricamento] = useState(true)
   const [copiato, setCopiato] = useState(false)
@@ -310,7 +316,7 @@ export default function RelazioneSoci() {
     if (!ammesso) { setCaricamento(false); return }
     if (!companyId) { setErrore('Profilo senza azienda: non riesco a leggere i dati.'); setCaricamento(false); return }
     let vivo = true
-    setCaricamento(true); setErrore(null); setAvvisoBudget(null)
+    setCaricamento(true); setErrore(null); setAvvisoBudget(null); setModifica(false)
     // Tutto si legge a ogni apertura (Patrizio, 09/12/2026: «se la chiedo domani mi dà i numeri aggiornati»).
     // Il risultato dell'anno viene da Budget & Controllo; se non si legge, la pagina lo dice e usa la stima.
     const budget = caricaAnnoProiettato(companyId, year, soloApprovati)
@@ -321,8 +327,10 @@ export default function RelazioneSoci() {
       supabase.rpc('relazione_soci', { p_anno: year }),
       budget,
       leggiScontiMerce(year),
-    ]).then(([a, b, bu, sc]) => {
+      leggiRisultatoInserito(companyId, year),
+    ]).then(([a, b, bu, sc, ins]) => {
       if (!vivo) return
+      setInserito({ anno: year, ...ins })
       const err = a.error || b.error
       if (err) { setErrore(err.message); setRel(null) }
       else if (a.data && b.data) {
@@ -431,6 +439,12 @@ export default function RelazioneSoci() {
         <p className="text-xs text-slate-500">Negozi chiusi prima del {r.anno}, fuori da tutti i confronti: {r.negoziChiusiPrima.map(x => `${x.nome} (${euro(x.ricaviAnno0)} di ricavi nel ${r.anno - 1})`).join(', ')}. Il bilancio {r.anno - 1} e il risultato dell'azienda di quell'anno li comprendono.</p>
       )}
 
+      {/* Perché il risultato è questo, e i negozi contro l'anno prima */}
+      {inserito.avviso && <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800">{inserito.avviso}</div>}
+      <ContoASoci conto={r.contoSpiegato ?? null} anno={r.anno} conBilancio={!!r.bilancioOra} onModifica={inserito.disponibile && inserito.anno === year && !caricamento && r.anno === year && RUOLI_RISULTATO_SOCI.includes(profile?.role ?? '') ? () => setModifica(true) : null} />
+      <NegoziControAnnoPrima righe={r.confrontoNegozi} anno={r.anno} periodo={pR} periodoModa={pM} chiusi={r.negoziChiusiPrima} />
+      {modifica && companyId && r.anno === year && inserito.anno === year && !caricamento && <ModificaRisultato key={year} anno={year} conBilancio={!!r.bilancioOra} valore={inserito.dati} onClose={() => setModifica(false)}
+        onSalva={async d => { const dati = await salvaRisultatoInserito(companyId, year, d); setInserito(p => (p.anno === year ? { anno: year, dati, disponibile: true, avviso: null } : p)); setModifica(false) }} />}
       {/* Frasi */}
       <Scheda titolo="Frasi per l'assemblea" sotto="Scritte dai numeri di questa pagina. Raccontano i confronti in cui l'azienda migliora e, sempre, il risultato dell'anno: gli altri numeri restano nelle tabelle."
         destra={frasi.length > 0 && <button onClick={copia} className="flex items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50">{copiato ? <><Check size={14} /> Copiate</> : <><Copy size={14} /> Copia le frasi</>}</button>}>
