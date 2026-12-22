@@ -390,8 +390,11 @@ export default function Layout() {
     const leggi = () => { void giriDaFare().then((g) => { if (vivo) setGiri(g) }) }
     leggi()
     window.addEventListener(EVENTO_GIRO, leggi)
-    const t = setInterval(leggi, 60_000)
-    return () => { vivo = false; window.removeEventListener(EVENTO_GIRO, leggi); clearInterval(t) }
+    // con la scheda nascosta non si legge; al ritorno si rilegge subito
+    const t = setInterval(() => { if (!document.hidden) leggi() }, 60_000)
+    const alRitorno = () => { if (!document.hidden) leggi() }
+    document.addEventListener('visibilitychange', alRitorno)
+    return () => { vivo = false; window.removeEventListener(EVENTO_GIRO, leggi); document.removeEventListener('visibilitychange', alRitorno); clearInterval(t) }
   }, [location.pathname])
   const badgeGiri = { 'giro-azienda': giri.azienda.length, 'giro-referente': giri.referente.length }
 

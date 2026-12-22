@@ -1711,7 +1711,7 @@ export const PAGE_GUIDES: PageGuide[] = [
     "path": "/turni-negozio",
     "icon": "CalendarClock",
     "title": "Turni del negozio",
-    "description": "La pagina del piano dei turni del mese mandato dall'azienda. La referente o la vice la apre con il suo profilo del gestionale, senza PIN, oppure dal computer del negozio con il suo PIN personale: può cambiare i turni, rinviarli all'azienda e pubblicarli. Chi è in cassa senza PIN vede e non tocca. Quando c'è un piano da guardare o da pubblicare, a chi entra con il suo profilo compare in cima a ogni pagina una riga blu con «Apri il piano», e la voce «Turni del negozio» della barra laterale ha un pallino rosso con il numero di piani da guardare (sul computer del negozio il pallino è sulla voce «Turni» in basso).",
+    "description": "La pagina del piano dei turni del mese mandato dall'azienda. La referente o la vice la apre con il suo profilo del gestionale, senza PIN, oppure dal computer del negozio con il suo PIN personale: può cambiare i turni, rinviarli all'azienda e pubblicarli. Chi è in cassa senza PIN vede e non tocca. Quando c'è un piano da guardare o da pubblicare, a chi entra con il suo profilo compare in cima a ogni pagina una riga blu con «Apri il piano», e la voce «Turni del negozio» della barra laterale ha un pallino rosso con il numero di piani da guardare (anche sul computer del negozio; sul telefono del negozio il pallino è sulla voce «Turni» in basso).",
     "sections": [
       {
         "heading": "Guardare il piano",

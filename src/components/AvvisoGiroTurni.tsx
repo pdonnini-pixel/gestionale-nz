@@ -1,6 +1,6 @@
 // L'avviso in cima a ogni pagina per il giro del piano turni.
-// - Referente o vice con il suo profilo del gestionale, o account di cassa del negozio (Patrizio,
-//   18/12/2026, migration 581): un piano da guardare o da pubblicare, con il pulsante per aprirlo.
+// - Referente o vice con il suo profilo del gestionale (Patrizio, 18/12/2026, migration 581; l'account
+//   di cassa non vede la riga, ha il pallino sulla voce dei turni): un piano da guardare o da pubblicare, con il pulsante per aprirlo.
 // - Chi e' nell'elenco HR (Patrizio, 22/12/2026, migration 601): un piano che la referente ha
 //   rinviato e aspetta la decisione, con il pulsante che apre il piano del mese di quel negozio.
 // I dati li legge Layout (giriDaFare), che con gli stessi numeri accende i pallini della barra.
@@ -13,12 +13,12 @@ const MESI = ['gennaio', 'febbraio', 'marzo', 'aprile', 'maggio', 'giugno', 'lug
 const meseInParole = (mese: string) => `${MESI[Number(mese.slice(5, 7)) - 1]} ${mese.slice(0, 4)}`
 
 export default function AvvisoGiroTurni({ giri }: { giri: GiriDaFare }) {
-  const { pathname, search } = useLocation()
+  const { pathname } = useLocation()
   const referente = pathname.startsWith('/turni-negozio') ? [] : giri.referente
-  // sulla pagina del piano di quel negozio e mese l'avviso non serve: il riquadro del giro e' li'
-  const qui = new URLSearchParams(search)
-  const azienda = giri.azienda.filter((g) => !(pathname.startsWith('/dipendenti/turni/mese')
-    && qui.get('negozio') === g.outlet_id && qui.get('mese') === g.mese.slice(0, 7)))
+  // La riga dell'HR resta anche dentro i Turni: la pagina legge negozio e mese dall'indirizzo solo
+  // quando si apre, quindi il pulsante la ricarica da zero (come il link della mail) e la riga non
+  // si nasconde mai in base all'indirizzo, che puo' non corrispondere al negozio a video.
+  const azienda = giri.azienda
   if (!referente.length && !azienda.length) return null
   return (
     <>
@@ -28,7 +28,7 @@ export default function AvvisoGiroTurni({ giri }: { giri: GiriDaFare }) {
             <CalendarDays size={16} />
             {g.prova ? 'Prova, da decidere' : 'Da decidere'}: {g.rinviato_da ?? 'la referente'} ha rinviato i turni di {meseInParole(g.mese)} di {g.outlet}
           </span>
-          <Link to={`/dipendenti/turni/mese?negozio=${encodeURIComponent(g.outlet_id)}&mese=${g.mese.slice(0, 7)}`}
+          <Link reloadDocument to={`/dipendenti/turni/mese?negozio=${encodeURIComponent(g.outlet_id)}&mese=${g.mese.slice(0, 7)}`}
             className="rounded-lg bg-amber-600 px-3 py-1 text-white font-medium hover:bg-amber-700">Apri il piano</Link>
         </div>
       ))}

@@ -241,13 +241,13 @@ export const pubblicaDalNegozio = (giro: string, employee: string, pin: string, 
     p_giro: giro, p_employee: employee, p_pin: pin, p_dal: dal, p_al: al,
   }, 'Non riesco a pubblicare i turni.');
 
-/** La mail che accompagna ogni passaggio del giro (Edge Function turni-giro-mail). Non blocca mai il giro. */
 /** Dopo ogni passaggio del giro banner e pallini si rileggono subito (Layout ascolta l'evento). */
 export const EVENTO_GIRO = 'giro-turni-aggiornato';
 function avvisaCambioGiro() {
   if (typeof window !== 'undefined') window.dispatchEvent(new Event(EVENTO_GIRO));
 }
 
+/** La mail che accompagna ogni passaggio del giro (Edge Function turni-giro-mail). Non blocca mai il giro. */
 export async function avvisaPerMail(giroId: string, evento: 'inviato' | 'rinviato' | 'deciso' | 'pubblicato'): Promise<'inviata' | 'saltata' | 'errore'> {
   // si chiama dopo ogni passaggio (invio, rinvio, decisione, pubblicazione)
   avvisaCambioGiro();
