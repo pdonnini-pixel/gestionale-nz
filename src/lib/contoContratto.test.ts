@@ -9,8 +9,8 @@ const R = { ...REGOLE_DEFAULT, pausaMinuti: 30, pausaLungaMinuti: 30 };
 const SEDE = { ...R, ufficio: true, giorniLavoroMax: 5 };
 const giorno = (data: string, chiuso = false): GiornoPiano => ({ data, giorno: giornoIso(data), chiuso, apre: 600, chiude: 1200, fabbisogno: new Array(20).fill(1), nota: null, speciale: false });
 const DIC = Array.from({ length: 31 }, (_, i) => `2026-12-${String(i + 1).padStart(2, '0')}`);
-const conto = (ore: number, sett: string[], chiusi: string[], opz: { ferie?: Record<string, number>; fuori?: number; regole?: typeof R; servizio?: (d: string) => boolean } = {}) =>
-  contoContratto('a', ore, sett, new Set(chiusi), Object.entries(opz.ferie ?? {}).map(([data, o]) => ({ employee_id: 'a', data, ore: o, tipo: 'giornata' })), [], opz.fuori ?? 0, opz.regole ?? R, opz.servizio);
+const conto = (ore: number, sett: string[], chiusi: string[], opz: { ferie?: Record<string, number>; fuori?: number; giornoFuori?: string; regole?: typeof R; servizio?: (d: string) => boolean } = {}) =>
+  contoContratto('a', ore, sett, new Set(chiusi), Object.entries(opz.ferie ?? {}).map(([data, o]) => ({ employee_id: 'a', data, ore: o, tipo: 'giornata' })), [], opz.fuori ? [{ data: opz.giornoFuori ?? sett[0], ore: opz.fuori }] : [], opz.regole ?? R, opz.servizio);
 
 describe('contoContratto', () => {
   const capodanno = giorniDellaSettimana('2026-12-28');
@@ -52,5 +52,31 @@ describe('assunta a meta\' settimana (De Vittori, 30 ore, dal 16/12/2026)', () =
       expect(oreDisponibiliSettimana(ctx.persone[0], lun, DIC, ctx)).toBe(ore);
       expect(conto(30, sett, [], { servizio: servizioNellaSettimana(sett.filter((d) => d.startsWith('2026-12')), servizio) })).toMatchObject({ resto: ore, fuoriServizio: 30 - ore });
     }
+  });
+});
+
+describe('cambia negozio a meta\' settimana: i giorni nell\'altro negozio non si tolgono due volte', () => {
+  const sett = giorniDellaSettimana('2026-12-07');
+  const servizio = (d: string) => d >= '2026-12-10';
+  it('una ferie presa quando era nell\'altro negozio non toglie ore qui', () => {
+    expect(conto(40, sett, [], { servizio, ferie: { '2026-12-07': 6.67 } })).toMatchObject({ resto: 27, assenze: 0 });
+    expect(conto(40, sett, [], { servizio, ferie: { '2026-12-11': 6.67 } }).resto).toBe(20);
+  });
+  it('un turno dell\'altro mese nell\'altro negozio nemmeno, e non diventa straordinario', () => {
+    const cav = giorniDellaSettimana('2026-11-30');
+    const qui = servizioNellaSettimana(cav.slice(1), (d) => d >= '2026-12-03');
+    expect(conto(40, cav, [], { servizio: qui, fuori: 8, giornoFuori: '2026-11-30' })).toMatchObject({ resto: 27, dovute: 35 });
+  });
+  it('motore e giro danno le stesse ore', () => {
+    const base = ['2026-11-30', '2026-12-07', '2026-12-14', '2026-12-21', '2026-12-28'].flatMap(giorniDellaSettimana).map((d) => giorno(d));
+    const ferieOre = new Map([['2026-12-07', 6.67]]);
+    const p = { id: 'a', oreSettimana: 40, nonDisponibile: new Set(DIC.filter((d) => !servizio(d))), oreFerie: ferieOre, inServizio: new Set(DIC.filter(servizio)) };
+    const esito = pianificaMese({ mese: '2026-12', giorni: base, atteso: new Map(), regole: R, regola: 'nessuno', storicoWeekend: new Map(),
+      persone: [p, { ...p, id: 'b', nonDisponibile: new Set(), oreFerie: new Map(), inServizio: undefined }] } as unknown as Parameters<typeof pianificaMese>[0]);
+    expect(esito.persone.a.ferie).toBeLessThan(0.01);
+    const ctx = costruisciContesto({ mese: '2026-12', dateMese: DIC, giorniBase: base, atteso: new Map(), extra: new Map(), regole: R,
+      persone: [{ id: 'a', nome: 'A', oreSett: 40, nonDisponibile: new Set(), ferieOre, trasfOre: new Map(), fuoriServizio: DIC.filter((d) => !servizio(d)) }],
+      oreFuoriMese: new Map(), guida: { responsabile: null, vice: null }, giornoLibero: new Map(), lunediPrima: [], fonte: 'fasce' });
+    expect(oreDisponibiliSettimana(ctx.persone[0], '2026-12-07', DIC, ctx)).toBe(27);
   });
 });

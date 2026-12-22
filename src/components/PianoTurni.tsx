@@ -355,9 +355,9 @@ export default function PianoTurni({ companyId, outletId, nomeNegozio, dati, puo
   // ad allora questa pagina non toglieva i festivi chiusi, e a Capodanno contava 35 ore invece di 29 e mezza).
   // `resto` = ore ancora da mettere nei giorni di questo mese; `dovute` = ore di turno di tutta la settimana.
   const conti = useMemo(() => new Map(persone.filter((p) => p.ore != null && p.ore > 0).map((p) => [p.scheda.id,
-    contoContratto(p.scheda.id, p.ore as number, settimana, chiusi, ferie.filter(ferieApprovata), [...trasferte, ...trasferteFuori], oreFuori.get(p.scheda.id) ?? 0, regole,
+    contoContratto(p.scheda.id, p.ore as number, settimana, chiusi, ferie.filter(ferieApprovata), [...trasferte, ...trasferteFuori], turniAltroMese.filter((x) => x.employee_id === p.scheda.id).map((x) => ({ data: x.data, ore: oreLavorate({ inizio: x.inizio, fine: x.fine, pausaMinuti: x.pausa_minuti }) })), regole,
       servizioNellaSettimana(date, (d) => { const pg = p.perGiorno[date.indexOf(d)]; return pg?.outletId === outletId && pg.stato === 'in_servizio'; }))])),
-  [persone, date, outletId, settimana, chiusi, ferie, trasferte, trasferteFuori, oreFuori, regole]);
+  [persone, date, outletId, settimana, chiusi, ferie, trasferte, trasferteFuori, turniAltroMese, regole]);
   const dovuteDi = (p: { scheda: { id: string }; ore: number | null }) => conti.get(p.scheda.id)?.dovute ?? p.ore ?? 0;
 
   // Chi entra nella proposta, con le ore che puo' lavorare in settimana.
@@ -550,7 +550,7 @@ export default function PianoTurni({ companyId, outletId, nomeNegozio, dati, puo
         dati.negozi.find((n) => n.id === outletId)?.opening_date ?? null, opzioniGiorni(regole))
         .map((g) => applicaServizi(g, servM));
       // le stesse ore da contratto della pagina, settimana per settimana: festivi chiusi, ferie e trasferte tolti
-      const chiusiMese = new Set(giorniDelMese.filter((g) => g.chiuso).map((g) => g.data));
+      const chiusiMese = new Set(giorniDelMese.filter((g) => g.chiuso && !!oh.data?.length).map((g) => g.data));
       const [ferieStampa, trasferteStampa] = await Promise.all([caricaGiorniFerie(companyId, dalS, alS), caricaTrasferte(companyId, dalS, alS).catch(() => [] as Trasferta[])]);
       const giornoDi = (d: string) => giorniDelMese.find((x) => x.data === d);
       const visibili = persone.filter((p) => delMese.some((t) => t.employee_id === p.scheda.id) || p.perGiorno.some((pg) => pg.outletId === outletId && pg.stato === 'in_servizio'));
@@ -585,7 +585,7 @@ export default function PianoTurni({ companyId, outletId, nomeNegozio, dati, puo
             oreSettimana: p.ore,
             oreDovute: p.ore != null ? contoContratto(p.scheda.id, p.ore, sett, chiusiMese, ferieStampa.filter(ferieApprovata), trasferteStampa,
               // le ore gia' fatte nell'altro mese, come nella pagina
-              altroMese.filter((x) => x.employee_id === p.scheda.id && sett.includes(x.data)).reduce((a, x) => a + oreLavorate({ inizio: x.inizio, fine: x.fine, pausaMinuti: x.pausa_minuti }), 0),
+              altroMese.filter((x) => x.employee_id === p.scheda.id && sett.includes(x.data)).map((x) => ({ data: x.data, ore: oreLavorate({ inizio: x.inizio, fine: x.fine, pausaMinuti: x.pausa_minuti }) })),
               regole, servizioNellaSettimana(sett.filter((d) => d.startsWith(mese)), (d) => { const pg = personaAllaData(p.scheda, dati.eventi, d); return pg.outletId === outletId && pg.stato === 'in_servizio'; })).dovute : null,
             turni: {
               ...turniStampaAltroMese(altroMese, p.scheda.id, sett.filter((d) => !dentro.includes(d))),

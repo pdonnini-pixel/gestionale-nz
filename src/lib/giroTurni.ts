@@ -192,6 +192,8 @@ function giorniChiusi(p: PersonaGiro, ctx?: ContestoOre): Set<string> {
   return new Set([...(ctx?.giorni.filter((g) => g.chiuso).map((g) => g.data) ?? []), ...(ctx?.chiusiFuori ?? []), ...Object.keys(p.festeOre ?? {})]);
 }
 
+const servizioDelGiro = (p: PersonaGiro, dateMese: string[]) => servizioNellaSettimana([...dateMese].sort(), (d) => !p.fuoriServizio?.includes(d));
+
 /** Ferie e permessi della settimana, senza quelli che cadono in un giorno chiuso (lo toglie gia' il contratto). */
 function oreFerieSettimana(p: PersonaGiro, settimana: string[], ctx?: ContestoOre): number {
   const chiusi = giorniChiusi(p, ctx);
@@ -208,9 +210,10 @@ function contoDellaPersona(p: PersonaGiro, lunedi: string, dateMese: string[], c
   const qui = settimana.filter((d) => dateMese.includes(d));
   const fuori = settimana.filter((d) => !dateMese.includes(d));
   const regole = { ...REGOLE_DEFAULT, ...(ctx?.regole ?? {}) };
-  const { contratto, chiuse } = contrattoDellaSettimana(p.oreSett ?? 0, settimana, giorniChiusi(p, ctx), regole,
-    servizioNellaSettimana([...dateMese].sort(), (d) => !p.fuoriServizio?.includes(d)));
-  const tolte = oreFerieSettimana(p, settimana, ctx) + somma(p.trasfOre ?? {}, qui) + somma(p.oreFuori ?? {}, fuori);
+  const inServizio = servizioDelGiro(p, dateMese);
+  const { contratto, chiuse } = contrattoDellaSettimana(p.oreSett ?? 0, settimana, giorniChiusi(p, ctx), regole, inServizio);
+  // solo i giorni in servizio: gli altri non sono nel contratto
+  const tolte = oreFerieSettimana(p, settimana.filter(inServizio), ctx) + somma(p.trasfOre ?? {}, qui.filter(inServizio)) + somma(p.oreFuori ?? {}, fuori.filter(inServizio));
   return { ...contoSettimana(contratto, chiuse, tolte, regole), fuoriServizio: (p.oreSett ?? 0) - contratto };
 }
 
@@ -439,7 +442,8 @@ export function oreSettimanaIntera(ctx: ContestoGiro, turni: TurnoGiro[], lunedi
   if (!p || p.oreSett == null) return { fatte: nelMese, fuori: 0, assenze: 0, dovute: 0, chiuse: 0, arrotondamento: 0, fuoriServizio: 0, contratto: null };
   const fuori = somma(p.oreFuori ?? {}, fuoriDate);
   // ferie, permessi e trasferte stanno dentro il totale, come nel piano del mese dell'HR
-  const assenze = oreFerieSettimana(p, settimana, ctx) + somma(p.trasfOre ?? {}, qui);
+  const inServizio = servizioDelGiro(p, dateMese);
+  const assenze = oreFerieSettimana(p, settimana.filter(inServizio), ctx) + somma(p.trasfOre ?? {}, qui.filter(inServizio));
   const conto = contoDellaPersona(p, lunedi, dateMese, ctx);
   return { fatte: nelMese + fuori + assenze, fuori, assenze, dovute: conto.resto + fuori + assenze, chiuse: conto.chiuse, arrotondamento: conto.arrotondamento, fuoriServizio: conto.fuoriServizio, contratto: p.oreSett };
 }

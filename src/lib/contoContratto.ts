@@ -13,19 +13,26 @@ export interface ContoContratto extends ContoSettimana {
   fuoriServizio: number;
 }
 
-/** `ferie` = solo i giorni approvati; `fuori` = ore gia' nei turni dei giorni dell'altro mese. */
+/**
+ * `ferie` = solo i giorni approvati; `fuori` = le ore gia' nei turni dei giorni dell'altro mese.
+ * Contano solo i giorni in servizio: quelli in un altro negozio o in assenza non sono nel contratto.
+ */
 export function contoContratto(
   id: string, oreSett: number, settimana: string[], chiusi: Set<string>,
-  ferie: { employee_id: string; data: string; ore: number; tipo: string }[], trasferte: Trasferta[], fuori: number, regole: RegoleTurni,
-  inServizio?: (d: string) => boolean,
+  ferie: { employee_id: string; data: string; ore: number; tipo: string }[], trasferte: Trasferta[], fuori: { data: string; ore: number }[], regole: RegoleTurni,
+  inServizio: (d: string) => boolean = () => true,
 ): ContoContratto {
+  const conta = (d: string) => settimana.includes(d) && inServizio(d);
   // una ferie in un giorno chiuso non si toglie due volte
-  const assenze = ferie.filter((x) => x.employee_id === id && settimana.includes(x.data) && !chiusi.has(x.data))
+  const assenze = ferie.filter((x) => x.employee_id === id && conta(x.data) && !chiusi.has(x.data))
     .reduce((a, x) => a + oreFerieGiorno(x.tipo, x.ore, oreSett, regole), 0)
-    + trasferte.filter((x) => x.employeeId === id && settimana.includes(x.data)).reduce((a, x) => a + oreTrasferta(x), 0);
+    + trasferte.filter((x) => x.employeeId === id && conta(x.data)).reduce((a, x) => a + oreTrasferta(x), 0);
   const { contratto, chiuse } = contrattoDellaSettimana(oreSett, settimana, chiusi, regole, inServizio);
-  const conto = contoSettimana(contratto, chiuse, assenze + fuori, regole);
-  // se l'altro mese ha gia' superato il contratto, l'eccedenza resta visibile come straordinario
-  const dovute = conto.resto > 0 ? conto.resto + fuori : contoSettimana(contratto, chiuse, assenze, regole).resto;
+  const tutte = fuori.reduce((a, x) => a + x.ore, 0);
+  const mie = fuori.filter((x) => conta(x.data)).reduce((a, x) => a + x.ore, 0);
+  const conto = contoSettimana(contratto, chiuse, assenze + mie, regole);
+  // se l'altro mese ha gia' superato il contratto, l'eccedenza resta visibile come straordinario; le ore fatte
+  // fuori servizio stanno sia nel totale della pagina sia nelle dovute, quindi non diventano straordinario
+  const dovute = (conto.resto > 0 ? conto.resto + mie : contoSettimana(contratto, chiuse, assenze, regole).resto) + (tutte - mie);
   return { ...conto, assenze, dovute, fuoriServizio: oreSett - contratto };
 }

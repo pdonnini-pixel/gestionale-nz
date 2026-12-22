@@ -208,7 +208,7 @@ describe('il piano del mese', () => {
     const chiusi = new Set(conChiuso.filter((g) => g.chiuso).map((g) => g.data));
     const interi = [...new Set(dateMese.map(lunediDi))].filter((l) => giorniDellaSettimana(l).every((d) => dateMese.includes(d)));
     casi.forEach(([ore, ferie, dovute], i) => {
-      const suo = (l: string) => contoContratto(`p${i}`, ore, giorniDellaSettimana(l), chiusi, ferie.map(([data, h]) => ({ employee_id: `p${i}`, data, ore: h, tipo: 'giornata' })), [], 0, REGOLE_DEFAULT).dovute;
+      const suo = (l: string) => contoContratto(`p${i}`, ore, giorniDellaSettimana(l), chiusi, ferie.map(([data, h]) => ({ employee_id: `p${i}`, data, ore: h, tipo: 'giornata' })), [], [], REGOLE_DEFAULT).dovute;
       const giro = (l: string) => oreDisponibiliSettimana({ id: `p${i}`, nome: '', oreSett: ore, nonDisponibile: [], ferieOre: Object.fromEntries(ferie), trasfOre: {}, oreFuori: {} }, l, dateMese, { giorni: conChiuso.filter((g) => dateMese.includes(g.data)), regole: REGOLE_DEFAULT });
       expect(suo('2026-11-09')).toBe(dovute);
       expect(giro('2026-11-09')).toBe(dovute);

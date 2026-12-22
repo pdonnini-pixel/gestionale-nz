@@ -1436,9 +1436,11 @@ function pianificaMeseConRegola(args: {
   // In Sede (ufficio) il riposo è il fine settimana chiuso: i giorni aperti contano tutti, su 5;
   // un festivo chiuso toglie la sua quota, come un giorno di ferie (Patrizio, 18/12/2026)
   const giorniChiusi = new Set(args.giorni.filter((g) => g.chiuso).map((g) => g.data));
+  // ferie, trasferte e turni dei giorni in cui la persona non e' in servizio qui (altro negozio, assenza) non si
+  // tolgono: quei giorni non sono nel contratto (revisore, 22/12/2026)
+  const servizioDi = (p: PersonaPiano) => servizioNellaSettimana(dateDelMese, (d) => !p.inServizio || p.inServizio.has(d));
   const contrattoIntero = (p: PersonaPiano, lun: string) => {
-    const c = contrattoDellaSettimana(p.oreSettimana ?? 0, giorniDellaSettimana(lun), giorniChiusi, regole,
-      servizioNellaSettimana(dateDelMese, (d) => !p.inServizio || p.inServizio.has(d)));
+    const c = contrattoDellaSettimana(p.oreSettimana ?? 0, giorniDellaSettimana(lun), giorniChiusi, regole, servizioDi(p));
     return c.contratto - c.chiuse;
   };
   // La parte di questo mese. Se l'altro mese ha gia' i suoi turni: le ore della
@@ -1467,11 +1469,12 @@ function pianificaMeseConRegola(args: {
     const date = giorniDellaSettimana(lun);
     const fuori = date.filter((d) => !nelMese(d));
     if (!fuori.length) return contrattoIntero(p, lun);
+    const inForza = servizioDi(p);
     // un giorno chiuso l'ha gia' tolto contrattoIntero: la ferie registrata li' non si toglie due volte
     const chiuso = (d: string) => !!args.giorni.find((g) => g.data === d)?.chiuso;
-    const ferieFuori = fuori.reduce((a, d) => a + (chiuso(d) ? 0 : p.oreFerie.get(d) ?? 0), 0);
+    const ferieFuori = fuori.reduce((a, d) => a + (chiuso(d) || !inForza(d) ? 0 : p.oreFerie.get(d) ?? 0), 0);
     if (altroMesePianificato(lun)) {
-      const lavorate = fuori.reduce((a, d) => a + (args.oreFuoriMese?.get(p.id)?.get(d) ?? 0), 0);
+      const lavorate = fuori.reduce((a, d) => a + (inForza(d) ? args.oreFuoriMese?.get(p.id)?.get(d) ?? 0 : 0), 0);
       return Math.max(0, contrattoIntero(p, lun) - lavorate - ferieFuori);
     }
     const tot = date.reduce((a, d) => a + pesoGiorno(d), 0);
@@ -1491,10 +1494,10 @@ function pianificaMeseConRegola(args: {
     return qui > 0 ? Math.min(intere, capienza, Math.max(regole.turnoMinOre, intere * qui / tot)) : 0;
   };
   const ferieSett = (p: PersonaPiano, lun: string) => args.giorni
-    .filter((g) => giorniDellaSettimana(lun).includes(g.data) && nelMese(g.data) && !g.chiuso)
+    .filter((g) => giorniDellaSettimana(lun).includes(g.data) && nelMese(g.data) && !g.chiuso && servizioDi(p)(g.data))
     .reduce((a, g) => a + (p.oreFerie.get(g.data) ?? 0), 0);
   // Le trasferte sono lavoro fuori dal negozio: tolgono ore come le ferie.
-  const trasfSett = (p: PersonaPiano, lun: string) => giorniDellaSettimana(lun).filter(nelMese)
+  const trasfSett = (p: PersonaPiano, lun: string) => giorniDellaSettimana(lun).filter((d) => nelMese(d) && servizioDi(p)(d))
     .reduce((a, d) => a + (p.oreTrasferta?.get(d) ?? 0), 0);
   // Le ferie si tolgono dal mese intero (Patrizio, 21/10/2026): se in una
   // settimana superano il contratto di quei giorni (es. ferie il 30/11, unico
@@ -1783,7 +1786,7 @@ function pianificaMeseConRegola(args: {
     const pianificate = turni.filter((t) => t.employeeId === p.id).reduce((a, t) => a + oreLavorate(t), 0);
     const contratto = p.oreSettimana == null ? 0 : settimane.reduce((a, lun) => a + orePersona(p, lun), 0);
     const contrattoMese = p.oreSettimana == null ? 0 : settimane.reduce((a, lun) => a + contrattoSett(p, lun), 0);
-    const ferie = args.giorni.filter((g) => nelMese(g.data) && !g.chiuso).reduce((a, g) => a + (p.oreFerie.get(g.data) ?? 0), 0);
+    const ferie = args.giorni.filter((g) => nelMese(g.data) && !g.chiuso && servizioDi(p)(g.data)).reduce((a, g) => a + (p.oreFerie.get(g.data) ?? 0), 0);
     const settimanePiene = settimane.filter((lun) => {
       const date = giorniDellaSettimana(lun).filter(nelMese);
       return new Set(turni.filter((t) => t.employeeId === p.id && date.includes(t.data)).map((t) => t.data)).size >= Math.min(regole.giorniLavoroMax, date.length);
@@ -1808,7 +1811,7 @@ function pianificaMeseConRegola(args: {
       straordinario,
       weekendLiberi: [...weekendLiberi.values()].filter((ids) => ids.includes(p.id)).length,
       riserva: p.oreSettimana == null,
-      trasferte: [...(p.oreTrasferta ?? new Map<string, number>())].filter(([d]) => nelMese(d)).reduce((a, [, h]) => a + h, 0),
+      trasferte: [...(p.oreTrasferta ?? new Map<string, number>())].filter(([d]) => nelMese(d) && servizioDi(p)(d)).reduce((a, [, h]) => a + h, 0),
       settimane: p.oreSettimana == null ? undefined : Object.fromEntries(settimane.map((l) => [l, contrattoSett(p, l)])),
     };
   }

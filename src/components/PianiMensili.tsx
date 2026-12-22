@@ -34,7 +34,7 @@ import { eseguiMossaSuShifts } from '../lib/spostaTurniDb';
 import SpostaTurnoModal from './SpostaTurnoModal';
 import { caricaTrasferte, copertureVerso, doveTrasferta, orePerData, oreTrasferta, type Trasferta } from '../lib/trasferte';
 import {
-  NOMI_GIORNO_BREVI, costruisciGiorni, opzioniGiorni, regoleDaRiga, regoleDellaSede, giorniDellaSettimana, giornoIso, lunediDi, oreLavorate, contoSettimana, oreDaLavorare, oreEMinuti, eventiDelNegozio, eventiDelGiorno, personeInPiu,
+  NOMI_GIORNO_BREVI, costruisciGiorni, opzioniGiorni, regoleDaRiga, regoleDellaSede, giorniDellaSettimana, giornoIso, lunediDi, oreLavorate, contoSettimana, oreDaLavorare, oreSottoModa, oreEMinuti, eventiDelNegozio, eventiDelGiorno, personeInPiu,
   REGOLE_DEFAULT, minuti, copertura, mancanza, type EventoNegozio, type GiornoPiano, type RegoleTurni, type Turno,
 } from '../lib/turni';
 import { turniCheValgono, quotaSettimanaDelMese, type PianoDelMese } from '../lib/turniFuoriMese';
@@ -1176,8 +1176,10 @@ export default function PianiMensili({ companyId, outletId, nomeNegozio, dati, p
   // Una ferie registrata in un giorno chiuso non si toglie una seconda volta (come nel motore e nel giro).
   // Queste sono le ore esatte: si arrotonda una volta sola, alla fine (`contoSettimana`).
   // Chi e' assunto o cessa a meta' mese ha il contratto solo nei giorni in cui e' in servizio, come nel motore.
+  // Ferie, trasferte e turni dei giorni non in servizio non si tolgono: quei giorni non sono nel contratto.
+  const servizioDi = (id: string) => servizioNellaSettimana(dateMese, (d) => inServizioIl(id, d));
   const contrattoSettimana = (id: string, lun: string, oreSett: number) =>
-    contrattoDellaSettimana(oreSett, giorniDellaSettimana(lun), chiusiSettimane, regolePiano, servizioNellaSettimana(dateMese, (d) => inServizioIl(id, d)));
+    contrattoDellaSettimana(oreSett, giorniDellaSettimana(lun), chiusiSettimane, regolePiano, servizioDi(id));
   const oreDaFare = (id: string, lun: string, oreSett: number): number => {
     const c = contrattoSettimana(id, lun, oreSett);
     return c.contratto - c.chiuse;
@@ -1201,8 +1203,9 @@ export default function PianiMensili({ companyId, outletId, nomeNegozio, dati, p
     const salvata = giorni.length >= 7 && !pianoAperto?.simulazione ? null : r?.settimane?.[lun];
     // le trasferte dei giorni dell'altro mese contano come lavoro gia' fatto, come nel motore (conTrasferteFuori)
     const altroMeseHaTurni = altroMeseLetto && (turniAltroMese.some((x) => fuori.includes(x.data)) || trasferte.some((x) => fuori.includes(x.data)));
-    const trasfFuori = trasferte.filter((x) => x.employeeId === employeeId && fuori.includes(x.data)).reduce((a, x) => a + oreTrasferta(x), 0);
-    const ferieFuori = ferieAltroMese.filter((x) => x.employee_id === employeeId && fuori.includes(x.data) && !chiusiSettimane.has(x.data))
+    const fuoriQui = fuori.filter(servizioDi(employeeId));
+    const trasfFuori = trasferte.filter((x) => x.employeeId === employeeId && fuoriQui.includes(x.data)).reduce((a, x) => a + oreTrasferta(x), 0);
+    const ferieFuori = ferieAltroMese.filter((x) => x.employee_id === employeeId && fuoriQui.includes(x.data) && !chiusiSettimane.has(x.data))
       .reduce((a, x) => a + oreFerieGiorno(x.tipo, x.ore, oreSett, regolePiano), 0);
     // una simulazione prova ore di contratto diverse da quelle vere: li' vale la quota che ha salvato
     const dalVivo = altroMeseHaTurni && !(pianoAperto?.simulazione && salvata != null);
@@ -1212,7 +1215,7 @@ export default function PianiMensili({ companyId, outletId, nomeNegozio, dati, p
     const lorde = quotaSettimanaDelMese({
       oreSett: contratto - chiuse, salvata, giorniNelMese: giorni.length,
       altroMeseHaTurni: dalVivo,
-      oreTurniFuori: turniAltroMese.filter((x) => x.employee_id === employeeId && fuori.includes(x.data))
+      oreTurniFuori: turniAltroMese.filter((x) => x.employee_id === employeeId && fuoriQui.includes(x.data))
         .reduce((a, x) => a + oreLavorate({ inizio: x.inizio, fine: x.fine, pausaMinuti: x.pausa_minuti }), 0)
         + trasfFuori,
       oreFerieFuori: ferieFuori,
@@ -1232,7 +1235,7 @@ export default function PianiMensili({ companyId, outletId, nomeNegozio, dati, p
   // dall'orario settimanale sempre, scalare le ore o i giorni di ferie, ma sempre 30 sono»): si mostrano dentro il
   // totale, contro il contratto pieno, e non tolte dal contratto. Lo scarto non cambia.
   const assenzeSettimanaOra = (employeeId: string, lun: string): number => {
-    const giorni = giorniDellaSettimana(lun).filter((d) => d.startsWith(mese));
+    const giorni = giorniDellaSettimana(lun).filter((d) => d.startsWith(mese) && inServizioIl(employeeId, d));
     return ferieMese.filter((x) => x.employee_id === employeeId && giorni.includes(x.data) && !chiusiSettimane.has(x.data)).reduce((a, x) => a + x.ore, 0)
       + trasferte.filter((x) => x.employeeId === employeeId && giorni.includes(x.data)).reduce((a, x) => a + oreTrasferta(x), 0);
   };
@@ -2167,7 +2170,13 @@ export default function PianiMensili({ companyId, outletId, nomeNegozio, dati, p
             ferie += via;
           }
           const pianificate = turniPiano.filter((t) => date.includes(t.data)).reduce((a, t) => a + oreLavorate({ inizio: t.inizio, fine: t.fine, pausaMinuti: t.pausa_minuti }), 0);
-          return { ...x, contratto, ferie, pianificate };
+          // le ore sotto MODA con i turni di adesso, come la riga «In negozio» del calendario
+          const bisogni = date.filter((d) => !giorniApertura.get(d)?.chiuso).map((d) => ({ d, b: pianoOre.riepilogo.bisogno?.[d] }));
+          const scoperte = bisogni.some((y) => !y.b) ? x.scoperte : oreSottoModa(
+            bisogni.map(({ d, b }): GiornoPiano => ({ data: d, giorno: 0, chiuso: false, apre: b!.apre, chiude: b!.chiude, fabbisogno: b!.esigenza, esatto: b!.esatto, minimo: b!.minimo, nota: null, speciale: false })),
+            turniPiano.map((t) => ({ employeeId: t.employee_id, data: t.data, inizio: t.inizio, fine: t.fine, pausaMinuti: t.pausa_minuti ?? 0 }))
+              .concat(copertureVerso(trasferte, outletId)));
+          return { ...x, contratto, ferie, pianificate, scoperte };
         });
         const dopo = prova?.dopo[pianoOre.regola_weekend];
         const etichetta = (x: SettimanaPiano) => x.dal === x.al ? `${Number(x.dal.slice(8))}/${Number(x.dal.slice(5, 7))}` : `${Number(x.dal.slice(8))}-${Number(x.al.slice(8))}/${Number(x.al.slice(5, 7))}`;
