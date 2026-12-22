@@ -1,7 +1,7 @@
 // Dipendenti → Presenze → «Per lo studio»: il file mensile delle presenze per lo studio
 // paghe, con la struttura del modello dello Studio Signorini (mail del 18/11/2026).
 // I conti sono in src/lib/presenzeStudio.ts; qui si caricano i dati e si scarica il file.
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { AlertTriangle, CheckCircle2, Download, RefreshCw } from 'lucide-react'
 import { supabase } from '../lib/supabase'
 import { fetchAllPaged } from '../lib/fetchAllPaged'
@@ -24,6 +24,9 @@ interface Caricati {
   /** persone in forza senza matricola: lo studio non le riconoscerebbe */
   senzaMatricola: string[]
   patronoDisponibile: boolean
+  /** mese e ultimo giorno con cui è stato calcolato: nome del file e titolo vengono da qui */
+  mese: string
+  finoAl?: string
 }
 
 function oggiRoma(): string {
@@ -157,7 +160,7 @@ async function carica(companyId: string, mese: string, finoAl?: string): Promise
   const esito = presenzeDelMese({ mese, persone, turni, assenze, assenzeLunghe, eventi, patroni, finoAl })
   esito.avvisi.unshift(...avvisiMatricole)
   const testata = (imp.data?.[0] ?? null) as { azienda_codice: string | null; azienda_nome: string | null } | null
-  return { esito, codice: testata?.azienda_codice ?? '', ragione: testata?.azienda_nome ?? '', negozi, senzaMatricola, patronoDisponibile }
+  return { esito, codice: testata?.azienda_codice ?? '', ragione: testata?.azienda_nome ?? '', negozi, senzaMatricola, patronoDisponibile, mese, finoAl }
 }
 
 export default function PresenzeStudio({ companyId }: { companyId?: string }) {
@@ -174,16 +177,21 @@ export default function PresenzeStudio({ companyId }: { companyId?: string }) {
   const [codice, setCodice] = useState('')
   const [ragione, setRagione] = useState('')
 
+  // solo l'ultima richiesta conta: cambiando mese o giorno mentre carica, le risposte vecchie si scartano
+  const richiesta = useRef(0)
   const ricarica = useCallback(async () => {
     if (!companyId || !/^\d{4}-\d{2}$/.test(mese)) return
-    setCaricando(true); setErrore(null)
+    const mia = ++richiesta.current
+    setCaricando(true); setErrore(null); setDati(null)
     try {
       const d = await carica(companyId, mese, finoValido)
+      if (mia !== richiesta.current) return
       setDati(d); setCodice(d.codice); setRagione(d.ragione)
     } catch (e) {
+      if (mia !== richiesta.current) return
       setErrore(e instanceof Error ? e.message : String(e))
     } finally {
-      setCaricando(false)
+      if (mia === richiesta.current) setCaricando(false)
     }
   }, [companyId, mese, finoValido])
 
@@ -204,7 +212,7 @@ export default function PresenzeStudio({ companyId }: { companyId?: string }) {
   const scarica = async () => {
     if (!dati) return
     const XLSX = await import('xlsx')
-    const aoa = foglioStudio(dati.esito, mese, { codice, ragioneSociale: ragione })
+    const aoa = foglioStudio(dati.esito, dati.mese, { codice, ragioneSociale: ragione })
     const ws = XLSX.utils.aoa_to_sheet(aoa)
     // ore con due decimali come nel modello (7,30 = 7 ore e mezza)
     for (const k of Object.keys(ws)) {
@@ -215,7 +223,7 @@ export default function PresenzeStudio({ companyId }: { companyId?: string }) {
     }
     const wb = XLSX.utils.book_new()
     XLSX.utils.book_append_sheet(wb, ws, 'Foglio1')
-    XLSX.writeFile(wb, nomeFileStudio(codice, mese, finoValido), { bookType: 'biff8' })
+    XLSX.writeFile(wb, nomeFileStudio(codice, dati.mese, dati.finoAl), { bookType: 'biff8' })
   }
 
   const conteggi = useMemo(() => {
@@ -274,7 +282,7 @@ export default function PresenzeStudio({ companyId }: { companyId?: string }) {
           <section className={`rounded-xl border p-4 text-sm ${avvisi.length ? 'border-amber-200 bg-amber-50' : 'border-emerald-200 bg-emerald-50'}`}>
             <div className="flex items-center gap-2 font-semibold mb-1">
               {avvisi.length ? <AlertTriangle size={16} className="text-amber-600" /> : <CheckCircle2 size={16} className="text-emerald-600" />}
-              {titoloMese(mese)}{finoValido ? ` (prova dall'1 al ${Number(finoValido.slice(8, 10))})` : ''}: {conteggi.persone} persone, {conteggi.lavorate.toFixed(1).replace('.', ',')} ore lavorate,
+              {titoloMese(dati.mese)}{dati.finoAl ? ` (prova dall'1 al ${Number(dati.finoAl.slice(8, 10))})` : ''}: {conteggi.persone} persone, {conteggi.lavorate.toFixed(1).replace('.', ',')} ore lavorate,
               {' '}{conteggi.giorniFerie} giorni di ferie, {conteggi.straord.toFixed(1).replace('.', ',')} ore di straordinario
             </div>
             {avvisi.length

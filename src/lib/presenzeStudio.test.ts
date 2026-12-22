@@ -215,6 +215,15 @@ describe('fino al giorno', () => {
     for (const c of ['ORD', 'FE', 'AH', 'LDM'] as const) expect(p.righe.get(c)!.slice(15).every((v) => v === null)).toBe(true)
   })
 
+  it('riposo dentro ferie a cavallo del giorno scelto: lo 0 resta come nel mese intero', () => {
+    const assenze = ['2026-11-13', '2026-11-16'].map((data) => ({ employee_id: 'p1', data, voce: 'F01', tipo: 'giornata', ore: 8 }))
+    const d = dati({ assenze, finoAl: '2026-11-15' })
+    const fe = riga(d, 'FE')
+    expect(fe[g(14)]).toBe(0)
+    expect(fe[g(15)]).toBe(0)
+    expect(fe[g(16)]).toBeNull()
+  })
+
   it('fino al giorno fuori dal mese: vale il mese intero', () => {
     const d = dati({ turni: [turno('2026-11-30', '10:00', '18:00')], finoAl: '2026-12-15' })
     expect(riga(d, 'ORD')[g(30)]).toBe(8)

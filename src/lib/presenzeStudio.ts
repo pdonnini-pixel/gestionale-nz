@@ -280,7 +280,7 @@ export function presenzeDelMese(dati: DatiStudio): EsitoStudio {
 
     // settimana per settimana: le 40 ore valgono da lunedì a domenica
     let lavorateSettimana = 0
-    for (let d = dalCarico; d <= ultimo; d = piuGiorni(d, 1)) {
+    for (let d = dalCarico; d <= fineMese; d = piuGiorni(d, 1)) {
       if (giornoSettimana(d) === 1) lavorateSettimana = 0
       const nelMese = d >= primo
       const i = nelMese ? giorni.indexOf(d) : -1
@@ -349,15 +349,19 @@ export function presenzeDelMese(dati: DatiStudio): EsitoStudio {
     }
 
     // riposi dentro un periodo di assenza a giornata: 0 nella riga della causale
-    for (let i = 0; i < nGiorni; i++) {
+    for (let i = 0; i < giorni.length; i++) {
       const d = giorni[i]
       if (giornataDi.has(d) || !inForza(d) || righe.get('ORD')![i] !== null || lungaDel(d)) continue
       let prima: CodiceRiga | undefined
       for (let k = i - 1; k >= 0; k--) { if (giornataDi.has(giorni[k])) { prima = giornataDi.get(giorni[k]); break } if (righe.get('ORD')![k] !== null) break }
       let dopo: CodiceRiga | undefined
-      for (let k = i + 1; k < nGiorni; k++) { if (giornataDi.has(giorni[k])) { dopo = giornataDi.get(giorni[k]); break } if (righe.get('ORD')![k] !== null) break }
+      for (let k = i + 1; k < giorni.length; k++) { if (giornataDi.has(giorni[k])) { dopo = giornataDi.get(giorni[k]); break } if (righe.get('ORD')![k] !== null) break }
       if (prima && prima === dopo && righe.get(prima)![i] === null) metti(prima, i, 0)
     }
+
+    // prova su una parte del mese: si calcola tutto il mese (così i riposi dentro le ferie a
+    // cavallo del giorno restano giusti) e poi si svuota dopo l'ultimo giorno scelto
+    if (nGiorni < giorni.length) for (const r of righe.values()) r.fill(null, nGiorni)
 
     const avvisiPersona: string[] = []
     const giorniUsati = giorni.slice(0, nGiorni)
