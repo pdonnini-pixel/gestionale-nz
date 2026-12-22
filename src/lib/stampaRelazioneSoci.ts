@@ -5,6 +5,7 @@
 // Solo caratteri che i font standard del PDF sanno scrivere: niente frecce né segno meno tipografico.
 import type { jsPDF } from 'jspdf'
 import { disegnaLogo } from './stampaOrario'
+import { nomeCosto, noteCostoMerce } from './costoMerce'
 import {
   variazione, risultatoStessaResa, puntoPareggio, periodoRicavi, periodoModa,
   type Coppia, type Relazione,
@@ -179,7 +180,7 @@ export async function creaPdfRelazione(r: Relazione, frasi: string[], o: Opzioni
   const s = r.stima, bp = r.bilancioPrima, bo = r.bilancioOra, pr = r.proiezione
   doc.addPage(); testata()
   y = titolo(bo ? `Il risultato: bilancio ${anno} e ${anno0}` : pr ? `Il risultato: ${anno0} dai numeri e ${anno} da Budget & Controllo` : `Il risultato dai numeri: ${anno0} e stima ${anno}`,
-    bo ? 'Tutti e due gli anni dal bilancio.' : pr ? `Il ${anno0} con la merce al costo dei report MODA, senza la sistemazione di magazzino del bilancio. Il ${anno} è l'anno proiettato di Budget & Controllo alla data della stampa.` : `Tutti e due gli anni con lo stesso metro: la merce al costo dei report MODA, senza la sistemazione di magazzino del bilancio. Il ${anno} è una stima, spiegata in fondo alla pagina.`, 30)
+    bo ? 'Tutti e due gli anni dal bilancio.' : r.correzioneMerce ? `Il costo della merce tiene conto degli sconti del fornitore. Il ${anno} è ${pr ? "l'anno proiettato di Budget & Controllo alla data della stampa" : 'una stima, spiegata in fondo alla pagina'}.` : pr ? `Il ${anno0} con la merce al costo dei report MODA, senza la sistemazione di magazzino del bilancio. Il ${anno} è l'anno proiettato di Budget & Controllo alla data della stampa.` : `Tutti e due gli anni con lo stesso metro: la merce al costo dei report MODA, senza la sistemazione di magazzino del bilancio. Il ${anno} è una stima, spiegata in fondo alla pagina.`, 30)
   if (bo) {
     at(doc, {
       ...stileTabella, startY: y, head: [bp ? ['', String(anno), String(anno0)] : ['', String(anno)]],
@@ -198,7 +199,7 @@ export async function creaPdfRelazione(r: Relazione, frasi: string[], o: Opzioni
       styles: { ...stileTabella.styles, fontSize: 8, cellPadding: { top: 1, bottom: 1, left: 1.5, right: 1.5 } },
       body: [
         ['Ricavi dei negozi con i dati MODA', euroPdf(o2.ricavi)],
-        ['Merce venduta al costo MODA', euroPdf(-o2.merce)],
+        [`Merce venduta al ${nomeCosto(r.correzioneMerce)}`, euroPdf(-o2.merce)],
         ['Personale (dipendenti e amministratori)', euroPdf(-o2.personale)],
         ['Affitti, di competenza', euroPdf(-o2.affitto)],
         ['Spese', euroPdf(-o2.spese)],
@@ -250,7 +251,8 @@ export async function creaPdfRelazione(r: Relazione, frasi: string[], o: Opzioni
     })
     const metodo = [
       `Sono i numeri della casella «Anno proiettato» del Confronto di Budget & Controllo, con tutti i negozi e la Sede, alla data della stampa.`,
-      ...(pn ? [`Il ${anno0} dai numeri è il bilancio con la merce al costo MODA (${nf1.format(pn.mercePct * 100)}% dei ricavi, ${euroPdf(pn.merce)}) al posto di acquisti e variazione delle rimanenze (${euroPdf(pn.merceBilancio)}); il bilancio depositato chiude con ${euroPdf(pn.bilancio)}, la differenza è la valutazione del magazzino di fine anno.`] : []),
+      ...noteCostoMerce(r.correzioneMerce),
+      ...(pn && !r.correzioneMerce?.prima ? [`Il ${anno0} dai numeri è il bilancio con la merce al costo MODA (${nf1.format(pn.mercePct * 100)}% dei ricavi, ${euroPdf(pn.merce)}) al posto di acquisti e variazione delle rimanenze (${euroPdf(pn.merceBilancio)}); il bilancio depositato chiude con ${euroPdf(pn.bilancio)}, la differenza è la valutazione del magazzino di fine anno.`] : []),
     ]
     y = fineY() + 6
     for (const p of metodo) { font(7.8); const t = doc.splitTextToSize(pulito(p), L - 2 * M); y = spazio(y, t.length * 3.5); font(7.8); colore(GRIGIO); doc.text(t, M, y); y += t.length * 3.5 + 1.5 }
@@ -271,7 +273,7 @@ export async function creaPdfRelazione(r: Relazione, frasi: string[], o: Opzioni
       head: [['Voce', `Registrato gen-${meseC.slice(0, 3)}`, 'Mesi che mancano', `Stima ${anno}`]],
       body: [
         ['Ricavi (chiusura stimata)', '', '', euroPdf(s.ricavi)],
-        [pulito(`Merce venduta al costo MODA (${nf1.format(s.mercePct * 100)}% dei ricavi)`), '', '', euroPdf(-s.merce)],
+        [pulito(`Merce venduta al ${nomeCosto(r.correzioneMerce)} (${nf1.format(s.mercePct * 100)}% dei ricavi)`), '', '', euroPdf(-s.merce)],
         ...s.voci.map(v => [v.nome, euroPdf(v.certo), euroPdf(v.resto), euroPdf(-v.totale)]),
         ['Ammortamenti', '', '', euroPdf(-s.ammortamenti)],
         ['Imposte', '', '', euroPdf(-s.imposte)],
@@ -282,9 +284,10 @@ export async function creaPdfRelazione(r: Relazione, frasi: string[], o: Opzioni
       didParseCell: celle([1, 2, 3]),
     })
     const metodo = [
-      `Come si costruisce la stima. Ricavi: incassato, più il resto del mese in corso come l'anno prima nei giorni che restano, più i mesi che mancano a budget (senza budget, l'anno prima con la crescita a parità). Merce: ricavi stimati per il costo della merce sul venduto dei report MODA (${nf1.format(s.mercePct * 100)}%), senza correzioni prese dal bilancio.`,
+      `Come si costruisce la stima. Ricavi: incassato, più il resto del mese in corso come l'anno prima nei giorni che restano, più i mesi che mancano a budget (senza budget, l'anno prima con la crescita a parità). Merce: ricavi stimati per il costo della merce sul venduto dei report MODA${r.correzioneMerce?.ora ? ' meno gli sconti del fornitore' : ''} (${nf1.format(s.mercePct * 100)}%), senza correzioni prese dal bilancio.`,
       `Costi: quelli registrati fino a ${meseC}, l'ultimo mese con le paghe; i mesi che mancano valgono la media degli ultimi tre mesi registrati. Gli interessi sono fra le spese bancarie e finanziarie delle fatture. Gli allestimenti e i lavori dei negozi contano tutti nell'anno (${euroPdf(s.allestimenti)}, quelli registrati); ammortamenti dei beni già in uso e imposte come il ${anno0}.`,
-      ...(pn ? [`Il ${anno0} dai numeri è il bilancio con la merce al costo MODA (${nf1.format(pn.mercePct * 100)}% dei ricavi, ${euroPdf(pn.merce)}) al posto di acquisti e variazione delle rimanenze (${euroPdf(pn.merceBilancio)}); il bilancio depositato chiude con ${euroPdf(pn.bilancio)}, la differenza è la valutazione del magazzino di fine anno.`] : []),
+      ...noteCostoMerce(r.correzioneMerce),
+      ...(pn && !r.correzioneMerce?.prima ? [`Il ${anno0} dai numeri è il bilancio con la merce al costo MODA (${nf1.format(pn.mercePct * 100)}% dei ricavi, ${euroPdf(pn.merce)}) al posto di acquisti e variazione delle rimanenze (${euroPdf(pn.merceBilancio)}); il bilancio depositato chiude con ${euroPdf(pn.bilancio)}, la differenza è la valutazione del magazzino di fine anno.`] : []),
     ]
     y = fineY() + 6
     font(7.8); colore(GRIGIO)
@@ -346,7 +349,7 @@ export async function creaPdfRelazione(r: Relazione, frasi: string[], o: Opzioni
       doc.text(`${anno0}${sn.conPrima && aperto ? ' (stima)' : ''}`, cP, y0 + 24, { align: 'right' }); doc.text(String(anno), cO, y0 + 24, { align: 'right' })
       const righe: [string, number | null, number | null, boolean][] = [
         ['Ricavi', aperto ? s.ricavi.prima : null, s.ricavi.ora, false],
-        ['Merce (costo MODA)', s.merce.prima, s.merce.ora, true],
+        ['Costo della merce', s.merce.prima, s.merce.ora, true],
         ['Personale, affitto e spese', aperto && sn.conPrima ? s.costi.prima : null, s.costi.ora, true],
         ['Quota sede', aperto && sn.conPrima ? s.sede.prima : null, s.sede.ora, true],
       ]
@@ -412,11 +415,11 @@ export async function creaPdfRelazione(r: Relazione, frasi: string[], o: Opzioni
     }
     const note: string[] = []
     if (sn.ricaviDopo > 0 || sn.ricaviSenzaModa > 0) note.push(`Le schede contano i ricavi da gennaio a ${mC}, l'ultimo mese con le paghe: ${euroPdf(t.ricavi.ora)}. Il totale dei ricavi della prima pagina (${euroPdf(r.ricavi.ora)}, ${pR}) comprende anche gli incassi dopo ${mC}, ${euroPdf(sn.ricaviDopo)}${sn.ricaviSenzaModa > 0 ? `, e i ricavi dei negozi senza report MODA, ${euroPdf(sn.ricaviSenzaModa)}` : ''}. Restano fuori dalle schede perché i loro costi non ci sono ancora${chiude ? ', ma entrano nel risultato dell\'anno con i costi generali e fine anno' : ''}.`)
-    note.push(`Il ${anno} viene dai costi veri: paghe, fatture e affitti di ogni negozio. La merce è al costo dei report MODA, la sede è divisa sui ricavi.`)
+    note.push(`Il ${anno} viene dai costi veri: paghe, fatture e affitti di ogni negozio. La merce è al ${nomeCosto(r.correzioneMerce)}, la sede è divisa sui ricavi.`)
     note.push(sn.conPrima
       ? `Il ${anno0} è una stima: ricavi e merce sono veri, ma di quell'anno non ci sono paghe e fatture divise per negozio, solo il bilancio dell'azienda. I suoi costi (personale, servizi, affitti e oneri diversi, ${euroPdf(sn.costiPrima)} per gennaio-${mC}) sono divisi in proporzione a quanto costa ogni negozio al mese nel ${anno}, per i mesi in cui era aperto nel ${anno0}. ${sn.chiusi.length ? `Negozi chiusi prima del ${anno}, fuori dalle schede e da questi totali: ${sn.chiusi.join(', ')}. La loro parte del ${anno0} non passa agli altri negozi, quindi il totale ${anno0} qui è diverso dal risultato dell'azienda.` : "Sommate, le schede tornano al conto dell'azienda."}`
       : `Manca il bilancio del ${anno0}: il risultato di quell'anno non si può stimare, restano ricavi e merce.`)
-    if (ch.ora) note.push(`Il risultato dell'anno ${anno} è ${ch.ora.fonte === 'budget' ? "l'anno proiettato di Budget & Controllo" : "la stima dell'anno"}${ch.prima ? `, quello del ${anno0} è il bilancio rifatto dai numeri (merce al costo MODA)` : ''}. Gli allestimenti vanno al negozio che li ha avuti. Il resto della differenza (allestimenti della sede, ammortamenti, interessi, imposte e i mesi dopo ${mC}) è diviso fra i negozi in proporzione ai ricavi: così la somma delle schede è il risultato dell'anno.`)
+    if (ch.ora) note.push(`Il risultato dell'anno ${anno} è ${ch.ora.fonte === 'budget' ? "l'anno proiettato di Budget & Controllo" : "la stima dell'anno"}${ch.prima ? `, quello del ${anno0} è il bilancio${r.correzioneMerce?.prima ? '' : ' rifatto dai numeri (merce al costo MODA)'}` : ''}. Gli allestimenti vanno al negozio che li ha avuti. Il resto della differenza (allestimenti della sede, ammortamenti, interessi, imposte e i mesi dopo ${mC}) è diviso fra i negozi in proporzione ai ricavi: così la somma delle schede è il risultato dell'anno.`)
     if (sn.senzaModa.length) note.push(`Senza report MODA con gli importi: ${sn.senzaModa.join(', ')}. Per loro il risultato non si calcola: i loro ricavi restano fuori dal totale, i loro costi no, come nel conto della Dashboard.`)
     for (const p of note) { font(7.8); const tt = doc.splitTextToSize(pulito(p), L - 2 * M); y = spazio(y, tt.length * 3.5); font(7.8); colore(GRIGIO); doc.text(tt, M, y); y += tt.length * 3.5 + 1.5 }
   }
@@ -451,7 +454,7 @@ export async function creaPdfRelazione(r: Relazione, frasi: string[], o: Opzioni
         if (d.column.index === 4 && t === 'non registrato') d.cell.styles.textColor = [180, 83, 9]
       },
     })
-    const note = ['Lascia = ricavi meno merce al costo MODA, personale, affitto e altre spese. Gli allestimenti sono a parte, perché si pagano una volta sola. Il personale comprende la quota dell\'amministratore, divisa in proporzione ai ricavi.']
+    const note = [`Lascia = ricavi meno merce al ${nomeCosto(r.correzioneMerce)}, personale, affitto e altre spese. Gli allestimenti sono a parte, perché si pagano una volta sola. Il personale comprende la quota dell'amministratore, divisa in proporzione ai ricavi.`]
     const nuovi = cn.righe.filter(x => x.nuovo && x.mesiConto > 0 && x.mesiConto < cn.meseConto).map(x => `${x.nome} (${x.mesiConto} ${x.mesiConto === 1 ? 'mese' : 'mesi'})`)
     if (nuovi.length) note.push(`Aperti durante l'anno: ${nuovi.join(', ')}. Per loro il numero comprende i costi prima dell'apertura e dice ancora poco su come rende il negozio.`)
     const senzaAffitto = cn.righe.filter(x => x.ricavi > 0 && !x.affitto).map(x => x.nome)
@@ -463,7 +466,7 @@ export async function creaPdfRelazione(r: Relazione, frasi: string[], o: Opzioni
 
     const confronto = cn.confronto
     y = spazio(y + 8, 50)
-    y = titolo(`Ricavi e margine sulla merce, ${anno} contro ${anno0}`, `Gennaio-${mM}. Margine = ricavi meno merce al costo MODA di quell'anno. «Al mese» divide per i mesi in cui il negozio ha incassato.`, y)
+    y = titolo(`Ricavi e margine sulla merce, ${anno} contro ${anno0}`, `Gennaio-${mM}. Margine = ricavi meno merce al ${nomeCosto(r.correzioneMerce)} di quell'anno. «Al mese» divide per i mesi in cui il negozio ha incassato.`, y)
     const alMese = (v: number, m: number) => (v > 0 && m > 0 ? euroPdf(v / m) : '-')
     const pc = (v: number | null) => (v == null ? '-' : pulito(nf1.format(v * 100)))
     at(doc, {

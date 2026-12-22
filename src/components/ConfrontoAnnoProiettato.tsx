@@ -11,6 +11,8 @@ import { costruisciCruscotto, type DatiCruscottoRaw } from '../lib/cruscotto'
 import { contoNegozi, schedeNegozi, type ContoNegozi, type SchedeNegozi } from '../lib/relazioneSoci'
 import { caricaAnnoProiettato } from '../lib/annoProiettatoDb'
 import type { AnnoProiettato } from '../lib/annoProiettato'
+import { correzioneMerce, cruscottoCorretto, nomeCosto, noteCostoMerce, type CorrezioneMerce } from '../lib/costoMerce'
+import { leggiScontiMerce } from '../lib/costoMerceDb'
 
 const MESI = ['gennaio', 'febbraio', 'marzo', 'aprile', 'maggio', 'giugno', 'luglio', 'agosto', 'settembre', 'ottobre', 'novembre', 'dicembre']
 const nf0 = new Intl.NumberFormat('it-IT', { maximumFractionDigits: 0 })
@@ -19,7 +21,7 @@ const euro = (v: number | null | undefined) => (v == null ? '—' : `${v < 0 ? '
 const pct = (v: number, ric: number) => (ric > 0 ? `${nf1.format(v / ric * 100)}% ricavi` : '')
 const colore = (v: number | null | undefined) => (v == null ? 'text-slate-400' : v < 0 ? 'text-red-600' : 'text-emerald-700')
 
-interface Dati { sn: SchedeNegozi | null; cn: ContoNegozi | null; proiezione: AnnoProiettato | null; avviso: string | null }
+interface Dati { sn: SchedeNegozi | null; cn: ContoNegozi | null; proiezione: AnnoProiettato | null; avviso: string | null; merce: CorrezioneMerce | null }
 
 export default function ConfrontoAnnoProiettato({ companyId, year }: { companyId: string; year: number }) {
   // stesso numero per chiunque guardi, anche con il preventivo in bozza (Patrizio, 17/12/2026)
@@ -34,17 +36,18 @@ export default function ConfrontoAnnoProiettato({ companyId, year }: { companyId
     const budget = caricaAnnoProiettato(companyId, year, soloApprovati)
       .then(p => ({ p, errore: null as string | null }))
       .catch((e: unknown) => ({ p: null, errore: e instanceof Error ? e.message : String(e) }))
-    Promise.all([supabase.rpc('cruscotto_direzione', { p_anno: year }), budget]).then(([a, bu]) => {
+    Promise.all([supabase.rpc('cruscotto_direzione', { p_anno: year }), budget, leggiScontiMerce(year)]).then(([a, bu, sc]) => {
       if (!vivo) return
       if (a.error || !a.data) { setErrore(a.error?.message || 'Dati dei negozi non disponibili.'); setDati(null); setCaricamento(false); return }
-      const c = costruisciCruscotto(a.data as unknown as DatiCruscottoRaw)
+      const raw = a.data as unknown as DatiCruscottoRaw, corr = correzioneMerce(sc.dati, raw)
+      const c = costruisciCruscotto(cruscottoCorretto(raw, corr))
       const cn = contoNegozi(c, [])
       const p = bu.p && bu.p.ricavi > 0 ? bu.p : null
       const sn = schedeNegozi(c, cn, null, { ora: p ? { risultato: p.risultato, fonte: 'budget', imposte: p.imposte } : null, prima: null })
       const avviso = bu.errore
         ? `Non riesco a leggere Budget & Controllo (${bu.errore}): le schede si fermano al margine dopo la sede.`
         : !p ? `In Budget & Controllo non c'è un preventivo del ${year} da proiettare: le schede si fermano al margine dopo la sede.` : null
-      setDati({ sn, cn, proiezione: p, avviso })
+      setDati({ sn, cn, proiezione: p, avviso: [avviso, sc.avviso].filter(Boolean).join(' ') || null, merce: corr })
       setCaricamento(false)
     })
     return () => { vivo = false }
@@ -76,7 +79,7 @@ export default function ConfrontoAnnoProiettato({ companyId, year }: { companyId
       <div>
         <h2 className="text-lg font-semibold text-slate-900">Schede dei negozi, anno proiettato {year}</h2>
         <p className="text-sm text-slate-500">
-          Costi veri da gennaio a {mC} (l'ultimo mese con le paghe): merce al costo dei report MODA, personale, affitti e spese del negozio, quota della sede divisa sui ricavi.
+          Costi veri da gennaio a {mC} (l'ultimo mese con le paghe): merce al {nomeCosto(dati?.merce)}, personale, affitti e spese del negozio, quota della sede divisa sui ricavi. {noteCostoMerce(dati?.merce && { ora: dati.merce.ora, prima: null }).join(' ')}
           {ch ? ' Poi gli allestimenti del negozio, la sua quota delle imposte dell\'anno e dei costi generali e fine anno: sommati, i negozi danno il risultato dell\'anno di Budget & Controllo.' : ''} Importi senza IVA.
         </p>
       </div>
@@ -100,7 +103,7 @@ export default function ConfrontoAnnoProiettato({ companyId, year }: { companyId
               <div className="text-[11px] text-slate-500">Mesi aperti {s.mesi.ora}{s.mediaMese.ora != null ? ` · al mese ${euro(s.mediaMese.ora)}` : ''}</div>
               <div className="mt-3 grid grid-cols-2 gap-2">
                 {[
-                  { t: 'Merce (costo MODA)', v: s.merce.ora, c: 'border-blue-100 bg-blue-50 text-blue-700' },
+                  { t: 'Costo della merce', v: s.merce.ora, c: 'border-blue-100 bg-blue-50 text-blue-700' },
                   { t: 'Costo personale', v: r?.personale ?? null, c: 'border-amber-100 bg-amber-50 text-amber-700' },
                   { t: 'Costo locazioni', v: r?.affitto ?? null, c: 'border-purple-100 bg-purple-50 text-purple-700' },
                   { t: 'Spese e servizi', v: r?.spese ?? null, c: 'border-emerald-100 bg-emerald-50 text-emerald-700' },

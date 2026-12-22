@@ -11,6 +11,8 @@ import { useAuth } from '../hooks/useAuth'
 import { usePeriod } from '../hooks/usePeriod'
 import { caricaAnnoProiettato } from '../lib/annoProiettatoDb'
 import { costruisciCruscotto, somma, type DatiCruscottoRaw } from '../lib/cruscotto'
+import { correzioneMerce, cruscottoCorretto, nomeCosto, noteCostoMerce, relazioneCorretta } from '../lib/costoMerce'
+import { leggiScontiMerce } from '../lib/costoMerceDb'
 import {
   costruisciRelazione, frasiAssemblea, risultatoAnno, variazione, risultatoStessaResa, puntoPareggio, periodoRicavi, periodoModa,
   RUOLI_RELAZIONE_SOCI, type Coppia, type DatiRelazioneRaw, type Relazione, type NegozioRelazione,
@@ -75,7 +77,7 @@ function SchedaNegozioCard({ s, anno, conPrima, chiude }: { s: NonNullable<Relaz
   const rigaPct = (v: number | null, ric: number) => (v != null && ric > 0 ? <span className="ml-1 text-[11px] text-slate-400">{nf1.format(v / ric * 100)}%</span> : null)
   const righe: { voce: string; prima: number | null; ora: number | null; meno?: boolean }[] = [
     { voce: 'Ricavi', prima: apertoPrima ? s.ricavi.prima : null, ora: s.ricavi.ora },
-    { voce: 'Merce (costo MODA)', prima: s.merce.prima, ora: s.merce.ora, meno: true },
+    { voce: 'Costo della merce', prima: s.merce.prima, ora: s.merce.ora, meno: true },
     { voce: 'Personale, affitto e spese', prima: apertoPrima && conPrima ? s.costi.prima : null, ora: s.costi.ora, meno: true },
     { voce: 'Quota sede', prima: apertoPrima && conPrima ? s.sede.prima : null, ora: s.sede.ora, meno: true },
   ]
@@ -197,11 +199,12 @@ function SchedeNegoziSezione({ r, sn }: { r: Relazione; sn: NonNullable<Relazion
       )}
       <div className="mt-2 space-y-1 text-xs text-slate-500">
         {(sn.ricaviDopo > 0 || sn.ricaviSenzaModa > 0) && <p>Le schede contano i ricavi da gennaio a {mC}, l'ultimo mese con le paghe: {euro(t.ricavi.ora)}. Il totale in alto ({euro(r.ricavi.ora)}, {periodoRicavi(r)}) comprende anche gli incassi dopo {mC}, {euro(sn.ricaviDopo)}{sn.ricaviSenzaModa > 0 ? <>, e i ricavi dei negozi senza report MODA, {euro(sn.ricaviSenzaModa)}</> : null}. Restano fuori dalle schede perché i loro costi non ci sono ancora{chiude ? ", ma entrano nel risultato dell'anno con i costi generali e fine anno" : ''}.</p>}
-        <p>Il {r.anno} viene dai costi veri: paghe, fatture e affitti di ogni negozio. La merce è al costo dei report MODA, la sede è divisa sui ricavi.</p>
+        <p>Il {r.anno} viene dai costi veri: paghe, fatture e affitti di ogni negozio. La merce è al {nomeCosto(r.correzioneMerce)}, la sede è divisa sui ricavi.</p>
+        {noteCostoMerce(r.correzioneMerce).map(t => <p key={t}>{t}</p>)}
         {sn.conPrima
           ? <p>Il {r.anno - 1} è una stima: ricavi e merce sono veri, ma di quell'anno non ci sono paghe e fatture divise per negozio, solo il bilancio dell'azienda. I suoi costi (personale, servizi, affitti e oneri diversi, {euro(sn.costiPrima)} per gennaio-{mC}) sono divisi in proporzione a quanto costa ogni negozio al mese nel {r.anno}, per i mesi in cui era aperto nel {r.anno - 1}. {sn.chiusi.length > 0 ? `Negozi chiusi prima del ${r.anno}, fuori dalle schede e da questi totali: ${sn.chiusi.join(', ')}. La loro parte del ${r.anno - 1} non passa agli altri negozi, quindi il totale ${r.anno - 1} qui è diverso dal risultato dell'azienda.` : "Sommate, le schede tornano al conto dell'azienda."}</p>
           : <p>Manca il bilancio del {r.anno - 1}: il risultato di quell'anno non si può stimare, restano ricavi e merce.</p>}
-        {chiude && <p>Il risultato dell'anno {r.anno} è {fonteOra}{ch.prima ? `, quello del ${r.anno - 1} è il bilancio rifatto dai numeri (merce al costo MODA)` : ''}. Gli allestimenti vanno al negozio che li ha avuti. Il resto della differenza (allestimenti della sede, ammortamenti, interessi, imposte e i mesi dopo {mC}) è diviso fra i negozi in proporzione ai ricavi: così la somma delle schede è il risultato dell'anno.</p>}
+        {chiude && <p>Il risultato dell'anno {r.anno} è {fonteOra}{ch.prima ? `, quello del ${r.anno - 1} è il bilancio${r.correzioneMerce?.prima ? '' : ' rifatto dai numeri (merce al costo MODA)'}` : ''}. Gli allestimenti vanno al negozio che li ha avuti. Il resto della differenza (allestimenti della sede, ammortamenti, interessi, imposte e i mesi dopo {mC}) è diviso fra i negozi in proporzione ai ricavi: così la somma delle schede è il risultato dell'anno.</p>}
         {sn.senzaModa.length > 0 && <p>Senza report MODA con gli importi: {sn.senzaModa.join(', ')}. Per loro il risultato non si calcola: i loro ricavi restano fuori dal totale, i loro costi no, come nel conto della Dashboard.</p>}
       </div>
     </Scheda>
@@ -255,7 +258,7 @@ function ContoNegoziScheda({ r, cn }: { r: Relazione; cn: NonNullable<Relazione[
         </table>
       </div>
       <div className="mt-2 space-y-1 text-xs text-slate-500">
-        <p>Lascia = ricavi meno merce al costo MODA, personale, affitto e altre spese. Gli allestimenti sono a parte, perché si pagano una volta sola. Il personale comprende la quota dell'amministratore, divisa in proporzione ai ricavi.</p>
+        <p>Lascia = ricavi meno merce al {nomeCosto(r.correzioneMerce)}, personale, affitto e altre spese. Gli allestimenti sono a parte, perché si pagano una volta sola. Il personale comprende la quota dell'amministratore, divisa in proporzione ai ricavi.</p>
         {cn.righe.some(x => x.merce == null && x.ricavi > 0) && <p>Senza report MODA con gli importi: {cn.righe.filter(x => x.merce == null && x.ricavi > 0).map(x => x.nome).join(', ')}. Per loro «Lascia» non si calcola e i loro ricavi restano fuori dal totale, come nel conto della Dashboard.</p>}
         {nuovi.length > 0 && <p>Aperti durante l'anno: {nuovi.join(', ')}. Per loro il numero comprende i costi prima dell'apertura e dice ancora poco su come rende il negozio.</p>}
         {senzaAffitto.length > 0 && <p className="text-amber-700">Senza fatture d'affitto registrate: {senzaAffitto.join(', ')}. Se un affitto si paga, il numero di quel negozio è troppo alto.</p>}
@@ -282,7 +285,7 @@ function ContoNegoziScheda({ r, cn }: { r: Relazione; cn: NonNullable<Relazione[
           </tbody>
         </table>
       </div>
-      <p className="mt-2 text-xs text-slate-500">Margine = ricavi meno merce al costo dei report MODA di quell'anno. «Al mese» divide per i mesi in cui il negozio ha incassato, così un negozio aperto a metà {r.anno - 1} si confronta in modo giusto. Il conto del {r.anno - 1} negozio per negozio è nelle schede qui sopra, stimato in proporzione dal bilancio dell'azienda.</p>
+      <p className="mt-2 text-xs text-slate-500">Margine = ricavi meno merce al {nomeCosto(r.correzioneMerce)} di quell'anno. «Al mese» divide per i mesi in cui il negozio ha incassato, così un negozio aperto a metà {r.anno - 1} si confronta in modo giusto. Il conto del {r.anno - 1} negozio per negozio è nelle schede qui sopra, stimato in proporzione dal bilancio dell'azienda.</p>
     </Scheda>
   )
 }
@@ -295,6 +298,7 @@ export default function RelazioneSoci() {
   // permesso di approvare i budget, con il preventivo in bozza vedeva la stima invece dell'anno proiettato).
   const soloApprovati = false
   const [avvisoBudget, setAvvisoBudget] = useState<string | null>(null)
+  const [avvisoMerce, setAvvisoMerce] = useState<string | null>(null)
   const ammesso = !!profile?.role && RUOLI_RELAZIONE_SOCI.includes(profile.role)
   const [rel, setRel] = useState<Relazione | null>(null)
   const [errore, setErrore] = useState<string | null>(null)
@@ -316,11 +320,16 @@ export default function RelazioneSoci() {
       supabase.rpc('cruscotto_direzione', { p_anno: year }),
       supabase.rpc('relazione_soci', { p_anno: year }),
       budget,
-    ]).then(([a, b, bu]) => {
+      leggiScontiMerce(year),
+    ]).then(([a, b, bu, sc]) => {
       if (!vivo) return
       const err = a.error || b.error
       if (err) { setErrore(err.message); setRel(null) }
-      else if (a.data && b.data) setRel(costruisciRelazione(costruisciCruscotto(a.data as unknown as DatiCruscottoRaw), b.data as unknown as DatiRelazioneRaw, bu.p))
+      else if (a.data && b.data) {
+        const raw = a.data as unknown as DatiCruscottoRaw, corr = correzioneMerce(sc.dati, raw)
+        setRel(costruisciRelazione({ ...costruisciCruscotto(cruscottoCorretto(raw, corr)), correzioneMerce: corr }, relazioneCorretta(b.data as unknown as DatiRelazioneRaw, corr), bu.p))
+      }
+      setAvvisoMerce(sc.avviso)
       if (bu.errore) setAvvisoBudget(`Non riesco a leggere Budget & Controllo (${bu.errore}): il risultato dell'anno è la stima dai costi delle fatture.`)
       else if (!bu.p) setAvvisoBudget(`In Budget & Controllo non c'è un preventivo del ${year} da proiettare: il risultato dell'anno è la stima dai costi delle fatture.`)
       setCaricamento(false)
@@ -377,7 +386,7 @@ export default function RelazioneSoci() {
                 <thead><tr className="border-b border-slate-200 text-left text-xs text-slate-500"><th className="py-2">Voce</th><th className="text-right">Registrato gen-{MESI_LUNGHI[s.meseConto - 1].slice(0, 3)}</th><th className="text-right">Mesi che mancano</th><th className="text-right">Stima {r.anno}</th></tr></thead>
                 <tbody className="divide-y divide-slate-100">
                   <tr><td className="py-2">Ricavi (chiusura stimata come in Dashboard)</td><td /><td /><td className="text-right font-medium">{euro(s.ricavi)}</td></tr>
-                  <tr><td className="py-2">Merce venduta al costo MODA ({nf1.format(s.mercePct * 100)}% dei ricavi)</td><td /><td /><td className="text-right">{euroSegno(-s.merce)}</td></tr>
+                  <tr><td className="py-2">Merce venduta al {nomeCosto(r.correzioneMerce)} ({nf1.format(s.mercePct * 100)}% dei ricavi)</td><td /><td /><td className="text-right">{euroSegno(-s.merce)}</td></tr>
                   {s.voci.map(v => <tr key={v.nome}><td className="py-2">{v.nome}</td><td className="text-right text-slate-600">{euro(v.certo)}</td><td className="text-right text-slate-600">{euro(v.resto)}</td><td className="text-right">{euroSegno(-v.totale)}</td></tr>)}
                   <tr><td className="py-2">Ammortamenti</td><td /><td /><td className="text-right">{euroSegno(-s.ammortamenti)}</td></tr>
                   <tr><td className="py-2">Imposte</td><td /><td /><td className="text-right">{euroSegno(-s.imposte)}</td></tr>
@@ -387,9 +396,9 @@ export default function RelazioneSoci() {
               </table>
             </div>
             <div className="mt-3 space-y-1 text-xs text-slate-500">
-              <p>Come si costruisce la stima. Ricavi: incassato, più il resto del mese in corso come l'anno prima nei giorni che restano, più i mesi che mancano a budget (senza budget, l'anno prima con la crescita a parità). Merce: ricavi stimati per il costo della merce sul venduto dei report MODA ({nf1.format(s.mercePct * 100)}%), senza correzioni prese dal bilancio.</p>
+              <p>Come si costruisce la stima. Ricavi: incassato, più il resto del mese in corso come l'anno prima nei giorni che restano, più i mesi che mancano a budget (senza budget, l'anno prima con la crescita a parità). Merce: ricavi stimati per il costo della merce sul venduto dei report MODA{r.correzioneMerce?.ora ? ' meno gli sconti del fornitore' : ''} ({nf1.format(s.mercePct * 100)}%), senza correzioni prese dal bilancio.</p>
               <p>Costi: quelli registrati fino a {MESI_LUNGHI[s.meseConto - 1]} (l'ultimo mese con le paghe); i mesi che mancano valgono la media degli ultimi tre mesi registrati. Gli interessi sono fra le spese bancarie e finanziarie delle fatture. Gli allestimenti e i lavori dei negozi contano tutti nell'anno ({euro(s.allestimenti)}, quelli registrati); ammortamenti dei beni già in uso e imposte come il {r.anno - 1}.</p>
-              {pn && !pr && <p>Il {r.anno - 1} dai numeri è il bilancio con la merce al costo MODA ({nf1.format(pn.mercePct * 100)}% dei ricavi, {euro(pn.merce)}) al posto di acquisti e variazione delle rimanenze ({euro(pn.merceBilancio)}). Il bilancio depositato chiude con {euroSegno(pn.bilancio)}: la differenza è la valutazione del magazzino di fine anno.</p>}
+              {pn && !pr && !r.correzioneMerce?.prima && <p>Il {r.anno - 1} dai numeri è il bilancio con la merce al costo MODA ({nf1.format(pn.mercePct * 100)}% dei ricavi, {euro(pn.merce)}) al posto di acquisti e variazione delle rimanenze ({euro(pn.merceBilancio)}). Il bilancio depositato chiude con {euroSegno(pn.bilancio)}: la differenza è la valutazione del magazzino di fine anno.</p>}
             </div>
     </>
   ) : null
@@ -479,7 +488,8 @@ export default function RelazioneSoci() {
 
       {/* Risultato */}
       <Scheda titolo={bo ? `Il risultato: bilancio ${r.anno} e ${r.anno - 1}` : pr ? `Il risultato: ${r.anno - 1} dai numeri e ${r.anno} da Budget & Controllo` : `Il risultato dai numeri: ${r.anno - 1} e stima ${r.anno}`}
-        sotto={bo ? 'Tutti e due gli anni dal bilancio caricato in Conto Economico.' : pr ? `Il ${r.anno - 1} con la merce al costo dei report MODA, senza la sistemazione di magazzino del bilancio. Il ${r.anno} è l'anno proiettato di Budget & Controllo, letto ogni volta che apri la pagina.` : `Tutti e due gli anni con lo stesso metro: la merce al costo dei report MODA, senza la sistemazione di magazzino del bilancio. Il ${r.anno} è una STIMA, spiegata sotto la tabella.`}>
+        sotto={bo ? 'Tutti e due gli anni dal bilancio caricato in Conto Economico.' : r.correzioneMerce ? `Il costo della merce tiene conto degli sconti del fornitore. Il ${r.anno} è ${pr ? "l'anno proiettato di Budget & Controllo, letto ogni volta che apri la pagina" : 'una STIMA, spiegata sotto la tabella'}.` : pr ? `Il ${r.anno - 1} con la merce al costo dei report MODA, senza la sistemazione di magazzino del bilancio. Il ${r.anno} è l'anno proiettato di Budget & Controllo, letto ogni volta che apri la pagina.` : `Tutti e due gli anni con lo stesso metro: la merce al costo dei report MODA, senza la sistemazione di magazzino del bilancio. Il ${r.anno} è una STIMA, spiegata sotto la tabella.`}>
+        {!bo && avvisoMerce && <div className="mb-4 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800">{avvisoMerce}</div>}
         {!bo && avvisoBudget && <div className="mb-4 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800">{avvisoBudget}</div>}
         {bo && bp && (
           <table className="w-full text-sm"><tbody className="divide-y divide-slate-100">
@@ -493,7 +503,7 @@ export default function RelazioneSoci() {
             <div className="mb-2 text-xs font-medium uppercase text-slate-500">Ad oggi: gennaio-{MESI_LUNGHI[r.adOggi.mese - 1]} {r.anno}, come in Dashboard</div>
             <table className="w-full"><tbody className="divide-y divide-slate-100">
               <tr><td className="py-1">Ricavi dei negozi con i dati MODA</td><td className="text-right">{euro(r.adOggi.ricavi)}</td></tr>
-              <tr><td className="py-1">Merce venduta al costo MODA</td><td className="text-right">{euroSegno(-r.adOggi.merce)}</td></tr>
+              <tr><td className="py-1">Merce venduta al {nomeCosto(r.correzioneMerce)}</td><td className="text-right">{euroSegno(-r.adOggi.merce)}</td></tr>
               <tr><td className="py-1">Personale (dipendenti e amministratori)</td><td className="text-right">{euroSegno(-r.adOggi.personale)}</td></tr>
               <tr><td className="py-1">Affitti, di competenza</td><td className="text-right">{euroSegno(-r.adOggi.affitto)}</td></tr>
               <tr><td className="py-1">Spese</td><td className="text-right">{euroSegno(-r.adOggi.spese)}</td></tr>
@@ -522,7 +532,8 @@ export default function RelazioneSoci() {
             </tbody></table>
             <div className="mt-3 space-y-1 text-xs text-slate-500">
               <p>Sono i numeri della casella «Anno proiettato» del Confronto di Budget & Controllo, vista con tutti i negozi e la Sede: quando lì cambiano incassi, preventivi, rettifiche o imposte, cambia anche questa pagina.</p>
-              {pn && <p>Il {r.anno - 1} dai numeri è il bilancio con la merce al costo MODA ({nf1.format(pn.mercePct * 100)}% dei ricavi, {euro(pn.merce)}) al posto di acquisti e variazione delle rimanenze ({euro(pn.merceBilancio)}). Il bilancio depositato chiude con {euroSegno(pn.bilancio)}: la differenza è la valutazione del magazzino di fine anno.</p>}
+              {noteCostoMerce(r.correzioneMerce).map(t => <p key={t}>{t}</p>)}
+              {pn && !r.correzioneMerce?.prima && <p>Il {r.anno - 1} dai numeri è il bilancio con la merce al costo MODA ({nf1.format(pn.mercePct * 100)}% dei ricavi, {euro(pn.merce)}) al posto di acquisti e variazione delle rimanenze ({euro(pn.merceBilancio)}). Il bilancio depositato chiude con {euroSegno(pn.bilancio)}: la differenza è la valutazione del magazzino di fine anno.</p>}
             </div>
           </>
         )}
