@@ -1840,3 +1840,16 @@ squilibrio 25 → 11, ore sotto MODA 8,61 → 8,02, fasce, straordinario, ore vu
 La coppia si ripete quasi ogni lunedì a Valmontone, Palmanova e Torino, dove solo due persone non chiedono il
 lunedì. A Torino il venerdì di Da Fonseca e Langella scende (marzo da 3 e 4 a 2 e 2 su 4) mentre salgono
 lunedì e martedì: il totale del negozio cresce comunque (82 → 89 su 103).
+
+### Settimana con un giorno chiuso: ore dovute alla mezz'ora superiore (Patrizio, 22/12/2026)
+
+Il giorno a negozio chiuso toglie un sesto del contratto e quel sesto non cade sulle mezz'ore dei turni: 35 ore
+diventavano 29 h 10', e restavano 10 o 20 minuti «in più» che nessun turno poteva chiudere (Barberino, 28/12-3/1).
+Ora le ore dovute della settimana vanno alla mezz'ora superiore: 35 h = 29,5; 40 h = 33,5; 20 h = 17.
+
+- Una funzione sola, `oreDovuteConChiusura` in `turni.ts`, usata da `contrattoIntero` (motore), `oreChiuseSettimana`
+  in `PianiMensili.tsx` (pagina dell'HR) e `oreChiuseSettimana` in `giroTurni.ts` (giro). Chi tocca l'una tocca le altre.
+- Lo straordinario dei turni a mezz'ore non cambia: era già contato per difetto.
+- Le quote salvate nei piani creati prima (29,17) si riconoscono e si leggono come 29,5, senza ricalcolare il mese.
+- Solo nelle settimane con un giorno chiuso. La Sede resta al conto esatto (diviso 5, mai oltre il contratto).
+- Una giornata di ferie vale ancora ore settimanali / 6 senza arrotondare: lì i minuti possono restare.

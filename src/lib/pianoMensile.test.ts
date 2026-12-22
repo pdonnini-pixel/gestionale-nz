@@ -191,6 +191,13 @@ describe('il piano del mese', () => {
     expect(con.oreScoperte).toBeLessThan(senza.oreScoperte);
     for (const p of poche) expect(con.persone[p.id].straordinario).toBe(0);
   });
+  it('un giorno a negozio chiuso: le ore dovute vanno alla mezz\'ora superiore (Patrizio, 22/12/2026)', () => {
+    const conChiuso = costruisciGiorni(tutte, orari, [], [{ data: '2026-11-11', chiuso: true, apre: null, chiude: null, persone_extra: 0, nota: 'chiuso' }]);
+    const una = [{ id: 'p0', oreSettimana: 35, nonDisponibile: new Set<string>(), oreFerie: new Map<string, number>() }];
+    const e = pianificaMese({ mese, giorni: conChiuso, persone: una, regola: 'nessuno', storicoWeekend: new Map(), atteso });
+    expect(e.persone.p0.settimane?.['2026-11-09']).toBe(29.5); // 35 x 5/6 = 29,17
+    expect(e.persone.p0.settimane?.['2026-11-16']).toBe(35); // settimana tutta aperta: come prima
+  }, 30_000);
   it('settimana intera anche a cavallo dei mesi: le ore di ottobre si tolgono dalle 40', () => {
     const una = [{ id: 'p0', oreSettimana: 40, nonDisponibile: new Set<string>(), oreFerie: new Map<string, number>() }];
     const libero = pianificaMese({ mese, giorni, persone: una, regola: 'nessuno', storicoWeekend: new Map(), atteso });

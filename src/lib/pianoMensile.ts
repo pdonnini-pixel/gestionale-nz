@@ -25,7 +25,7 @@ import { festivitaItaliane } from './ferieRichiesta';
 import {
   SLOT_MINUTI, REGOLE_DEFAULT, LUNEDI_MAX_PERSONE, RIPOSO_LEGALE, eFestivo, giornoIso, giornoPieno, lunediDi, giorniDellaSettimana, pausaPer, pausaMinimaPerPresenza, proponiSettimana,
   ritoccaScoperture, oreLavorate, lavoroMassimoGiorno, limitiPersona, rispettaFasce, oreScoperte, oreSottoModa, scopertureDelGiorno, coperturaLorda, copertura, minuti, hhmm,
-  azzeraChiusura, finestraLavoro, pausaDelTurno, applicaChiusure,
+  azzeraChiusura, finestraLavoro, pausaDelTurno, applicaChiusure, oreDovuteConChiusura,
   type GiornoPiano, type PersonaTurni, type RegoleTurni, type Turno, type Scopertura, type Fascia,
 } from './turni';
 import { weekendOFestivo, ottimizzaSettimana, riequilibraRiposi, nienteRiposoInFerie, senzaRiposoDiLegge, coppieFeriali, coppiaDelGiorno, sceltePerLaSettimana, ripartisciStraordinari, type RegoleNuove, type ContoChiavi } from './ottimizzaTurni';
@@ -1419,7 +1419,9 @@ function pianificaMeseConRegola(args: {
     // un festivo chiuso toglie la sua quota, come un giorno di ferie (Patrizio, 18/12/2026)
     const intera = !regole.ufficio && date.every(conContratto);
     const giorni = giorniLavorativiSettimana(date, (d) => aperto(d) && conContratto(d), intera);
-    return (p.oreSettimana ?? 0) * Math.min(1, giorni / regole.giorniLavoroMax);
+    const ore = (p.oreSettimana ?? 0) * Math.min(1, giorni / regole.giorniLavoroMax);
+    // con un giorno a negozio chiuso le ore dovute vanno alla mezz'ora superiore (Patrizio, 22/12/2026)
+    return date.every(aperto) ? ore : oreDovuteConChiusura(ore, regole);
   };
   // La parte di questo mese. Se l'altro mese ha gia' i suoi turni: le ore della
   // settimana meno quelle gia' lavorate o in ferie nei suoi giorni. Se non ne ha

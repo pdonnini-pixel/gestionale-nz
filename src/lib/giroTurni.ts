@@ -12,7 +12,7 @@
 // altro. Tutto qui dentro deve stare in JSON: niente Map e niente Set nel contesto.
 
 import {
-  copertura, coperturaLorda, giornoIso, giorniDellaSettimana, lunediDi, mancanza, oreLavorate, oreEMinuti, pausaMinimaPerPresenza, minuti, hhmm,
+  copertura, coperturaLorda, giornoIso, giorniDellaSettimana, lunediDi, mancanza, oreLavorate, oreDovuteConChiusura, oreEMinuti, pausaMinimaPerPresenza, minuti, hhmm,
   REGOLE_DEFAULT, type GiornoPiano, type PersonaTurni, type RegoleTurni, type Turno,
 } from './turni';
 import { applicaServizi } from './serviziNegozio';
@@ -206,13 +206,24 @@ export function oreChiuse(p: PersonaGiro, ctx?: Pick<ContestoGiro, 'giorni' | 'r
   return Object.fromEntries(chiusi.filter((d) => !Number(p.ferieOre?.[d] ?? 0)).map((d) => [d, p.oreSett! / giorniLavoro]));
 }
 
+/**
+ * Le ore che i giorni chiusi tolgono in tutto alla settimana: quello che resta da fare va alla
+ * mezz'ora superiore (Patrizio, 22/12/2026), come `contrattoIntero` nel motore.
+ */
+export function oreChiuseSettimana(p: PersonaGiro, settimana: string[], ctx?: Pick<ContestoGiro, 'giorni' | 'regole' | 'chiusiFuori'>): number {
+  const chiuse = somma(oreChiuse(p, ctx), settimana);
+  if (!(chiuse > 0) || p.oreSett == null) return chiuse;
+  // `festeOre` c'e' solo in Sede, dove il conto resta esatto
+  return p.oreSett - oreDovuteConChiusura(Math.max(0, p.oreSett - chiuse), { ufficio: !!p.festeOre || !!ctx?.regole?.ufficio });
+}
+
 /** Ore di contratto della settimana per una persona: contratto meno ferie, trasferte, giorni chiusi e ore gia' fatte nell'altro mese. */
 export function oreDisponibiliSettimana(p: PersonaGiro, lunedi: string, dateMese: string[], ctx?: Pick<ContestoGiro, 'giorni' | 'regole' | 'chiusiFuori'>): number {
   if (p.oreSett == null) return 0;
   const settimana = giorniDellaSettimana(lunedi);
   const qui = settimana.filter((d) => dateMese.includes(d));
   const fuori = settimana.filter((d) => !dateMese.includes(d));
-  return Math.max(0, p.oreSett - somma(p.ferieOre ?? {}, settimana) - somma(p.trasfOre ?? {}, qui) - somma(oreChiuse(p, ctx), settimana) - somma(p.oreFuori ?? {}, fuori));
+  return Math.max(0, p.oreSett - somma(p.ferieOre ?? {}, settimana) - somma(p.trasfOre ?? {}, qui) - oreChiuseSettimana(p, settimana, ctx) - somma(p.oreFuori ?? {}, fuori));
 }
 
 /** La pausa per un turno scritto a mano: la piu' corta che rispetta le regole del negozio. */
@@ -435,7 +446,7 @@ export function oreSettimanaIntera(ctx: ContestoGiro, turni: TurnoGiro[], lunedi
   const fuori = somma(p.oreFuori ?? {}, fuoriDate);
   // ferie, permessi e trasferte stanno dentro il totale, come nel piano del mese dell'HR
   const assenze = somma(p.ferieOre ?? {}, settimana) + somma(p.trasfOre ?? {}, qui);
-  const chiuse = somma(oreChiuse(p, ctx), settimana);
+  const chiuse = oreChiuseSettimana(p, settimana, ctx);
   return { fatte: nelMese + fuori + assenze, fuori, assenze, dovute: oreDisponibiliSettimana(p, lunedi, dateMese, ctx) + fuori + assenze, chiuse, contratto: p.oreSett };
 }
 

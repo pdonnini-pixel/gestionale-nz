@@ -34,7 +34,7 @@ import { eseguiMossaSuShifts } from '../lib/spostaTurniDb';
 import SpostaTurnoModal from './SpostaTurnoModal';
 import { caricaTrasferte, copertureVerso, doveTrasferta, orePerData, oreTrasferta, type Trasferta } from '../lib/trasferte';
 import {
-  NOMI_GIORNO_BREVI, costruisciGiorni, opzioniGiorni, regoleDaRiga, regoleDellaSede, giorniDellaSettimana, giornoIso, lunediDi, oreLavorate, oreEMinuti, eventiDelNegozio, eventiDelGiorno, personeInPiu,
+  NOMI_GIORNO_BREVI, costruisciGiorni, opzioniGiorni, regoleDaRiga, regoleDellaSede, giorniDellaSettimana, giornoIso, lunediDi, oreLavorate, oreDovuteConChiusura, oreEMinuti, eventiDelNegozio, eventiDelGiorno, personeInPiu,
   REGOLE_DEFAULT, minuti, copertura, mancanza, type EventoNegozio, type GiornoPiano, type RegoleTurni, type Turno,
 } from '../lib/turni';
 import { turniCheValgono, quotaSettimanaDelMese, type PianoDelMese } from '../lib/turniFuoriMese';
@@ -1163,13 +1163,16 @@ export default function PianiMensili({ companyId, outletId, nomeNegozio, dati, p
   // la referente e l'HR vedevano numeri diversi per la settimana di Capodanno).
   // Un giorno chiuso in cui la persona ha gia' una ferie registrata non si toglie due volte: lo toglie
   // la ferie (come oreChiuse nel giro; revisore, 22/12/2026).
-  const oreChiuseSettimana = (lun: string, oreSett: number, employeeId: string): number => {
+  // Le ore che restano dovute vanno alla mezz'ora superiore (Patrizio, 22/12/2026); `esatte` e' il
+  // conto senza arrotondare, che serve a riconoscere le quote salvate nei piani creati prima.
+  const oreChiuseSettimana = (lun: string, oreSett: number, employeeId: string, esatte = false): number => {
     const settimana = giorniDellaSettimana(lun);
     const conFerie = new Set([...ferieMese, ...ferieAltroMese].filter((x) => x.employee_id === employeeId).map((x) => x.data));
     const chiusi = new Set(settimana.filter((d) => chiusiSettimane.has(d) && !conFerie.has(d)));
     if (!chiusi.size) return 0;
     const giorni = giorniLavorativiSettimana(settimana, (d) => !chiusi.has(d), !regolePiano.ufficio);
-    return oreSett - oreSett * Math.min(1, giorni / (regolePiano.giorniLavoroMax || 6));
+    const dovute = oreSett * Math.min(1, giorni / (regolePiano.giorniLavoroMax || 6));
+    return oreSett - (esatte ? dovute : oreDovuteConChiusura(dovute, regolePiano));
   };
   const contrattoSettimanaOra = (employeeId: string, lun: string, oreSett: number | null): number | null =>
     contrattoEChiuse(employeeId, lun, oreSett)?.quota ?? null;
@@ -1185,7 +1188,10 @@ export default function PianiMensili({ companyId, outletId, nomeNegozio, dati, p
     // dell'altro mese (30/11/2026): quella salvata nel piano può essere vecchia.
     const fuori = settimana.filter((d) => !d.startsWith(mese));
     const chiuse = oreChiuseSettimana(lun, oreSett, employeeId);
-    const salvata = r?.settimane?.[lun];
+    // la quota salvata prima dell'arrotondamento (29,17) vale come quella nuova (29,5)
+    const quotaSalvata = r?.settimane?.[lun];
+    const salvata = chiuse > 0 && giorni.length >= 7 && quotaSalvata != null
+      && Math.abs(quotaSalvata - (oreSett - oreChiuseSettimana(lun, oreSett, employeeId, true))) < 0.05 ? oreSett - chiuse : quotaSalvata;
     // le trasferte dei giorni dell'altro mese contano come lavoro gia' fatto, come nel motore (conTrasferteFuori)
     const altroMeseHaTurni = altroMeseLetto && (turniAltroMese.some((x) => fuori.includes(x.data)) || trasferte.some((x) => fuori.includes(x.data)));
     const trasfFuori = trasferte.filter((x) => x.employeeId === employeeId && fuori.includes(x.data)).reduce((a, x) => a + oreTrasferta(x), 0);
