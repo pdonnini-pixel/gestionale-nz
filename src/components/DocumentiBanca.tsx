@@ -75,6 +75,33 @@ const nomeConto = (c: ContoLite): string => {
   return `${c.bank_name ?? 'Conto'}${iban ? ` …${iban.slice(-6)}` : ''}`
 }
 
+// Estratto gia' lavorato ma senza il file in archivio (caricato prima che esistesse
+// l'archivio, o i cui dati sono entrati senza passare da qui).
+type EstrattoPresente = {
+  id: string; status: string | null; file_url: string | null; filename: string | null
+  source_label: string | null; period_year: number | null; period_month: number | null
+  statement_total: number | string | null
+}
+const CAMPI_PRESENTE = 'id, status, file_url, filename, source_label, period_year, period_month, statement_total'
+const mancaSoloIlFile = (e: EstrattoPresente): boolean => e.status === 'completed' && !e.file_url
+
+/** Archivia il file e lo aggancia all'estratto, senza toccare righe, saldi e abbinamenti. */
+async function allegaFileMancante(e: EstrattoPresente, file: File, companyId: string, userId: string | null, funzione: string): Promise<string> {
+  const arch = await archiviaFile({
+    file, companyId, userId, modulo: 'Banche', funzione, bucket: 'bank-statements',
+    year: e.period_year, month: e.period_month, referenceTable: 'bank_statements', referenceId: e.id,
+  })
+  if (arch.errore) throw new Error(`il file non è finito in archivio (${arch.errore})`)
+  // `select` serve a sapere se la riga e' stata scritta davvero: con la RLS un update
+  // rifiutato non da' errore, torna zero righe.
+  const { data, error } = await supabase.from('bank_statements')
+    .update({ import_document_id: arch.id, file_url: arch.path }).eq('id', e.id).is('file_url', null).select('id')
+  if (error) throw error
+  if (!data?.length) throw new Error('il file è in archivio ma non si è collegato all\'estratto')
+  const mese = e.period_year && e.period_month ? ` di ${String(e.period_month).padStart(2, '0')}/${e.period_year}` : ''
+  return `Estratto ${e.source_label ?? e.filename ?? ''}${mese} già lavorato: mancava solo il file, ora è in archivio. I dati non sono cambiati.`
+}
+
 // Dove si caricano, per ora, i documenti che qui non si applicano.
 const DOVE: Partial<Record<TipoDocumento, string>> = {
   commissioni: 'Gli estratti commissioni Amex e Nexi si leggono solo in PDF: carica il PDF scaricato dal portale. Non è stato toccato niente.',
@@ -115,8 +142,15 @@ export default function DocumentiBanca({ companyId, accounts, onRefresh }: Props
       const periodo = periodoDelle(v.righe)
       // Lo stesso file gia' caricato: si riusa il suo estratto, niente doppio archivio.
       const { data: esistente } = await supabase.from('bank_statements')
-        .select('id').eq('company_id', companyId).eq('content_hash', v.hash).maybeSingle()
-      statementId = (esistente as { id: string } | null)?.id ?? null
+        .select(CAMPI_PRESENTE).eq('company_id', companyId).eq('content_hash', v.hash).maybeSingle()
+      const presente = esistente as unknown as EstrattoPresente | null
+      if (presente && mancaSoloIlFile(presente)) {
+        const frase = await allegaFileMancante(presente, v.file, companyId, userId, `Estratto conto · ${nomeConto(conto)}`)
+        aggiorna(v.key, { stato: 'fatto', frase })
+        onRefresh?.()
+        return
+      }
+      statementId = presente?.id ?? null
 
       if (!statementId) {
         const etichetta = nomeConto(conto)
@@ -177,19 +211,36 @@ export default function DocumentiBanca({ companyId, accounts, onRefresh }: Props
       // Lo stesso file, o lo stesso estratto (carta e mese) gia' caricato: si riusa.
       let statementId: string | null = null
       const { data: perHash } = await supabase.from('bank_statements')
-        .select('id').eq('company_id', companyId).eq('content_hash', hash).maybeSingle()
-      statementId = (perHash as { id: string } | null)?.id ?? null
+        .select(CAMPI_PRESENTE).eq('company_id', companyId).eq('content_hash', hash).maybeSingle()
+      const presente = perHash as unknown as EstrattoPresente | null
+      if (presente && mancaSoloIlFile(presente)) {
+        const frase = await allegaFileMancante(presente, v.file, companyId, userId, `Estratto carta · ${etichetta}`)
+        aggiorna(v.key, { stato: 'fatto', frase })
+        onRefresh?.()
+        return
+      }
+      statementId = presente?.id ?? null
       if (!statementId && periodo && last4) {
         const { data: perCarta } = await supabase.from('bank_statements')
-          .select('id').eq('company_id', companyId).eq('doc_kind', 'carta').eq('card_last4', last4)
+          .select(CAMPI_PRESENTE).eq('company_id', companyId).eq('doc_kind', 'carta').eq('card_last4', last4)
           .eq('period_year', periodo.year).eq('period_month', periodo.month).limit(1)
-        const vecchio = ((perCarta ?? []) as Array<{ id: string }>)[0]?.id ?? null
+        const trovato = ((perCarta ?? []) as unknown as EstrattoPresente[])[0] ?? null
+        // Lo stesso PDF riscaricato dal portale ha un'impronta diversa: stessa carta,
+        // stesso mese e stesso totale bastano per allegarlo.
+        if (trovato && mancaSoloIlFile(trovato) && trovato.statement_total != null && totale != null
+            && Math.abs(Number(trovato.statement_total) - totale) < 0.005) {
+          const frase = await allegaFileMancante(trovato, v.file, companyId, userId, `Estratto carta · ${etichetta}`)
+          aggiorna(v.key, { stato: 'fatto', frase })
+          onRefresh?.()
+          return
+        }
+        const vecchio = trovato?.id ?? null
         if (vecchio) {
           // Estratto della stessa carta e mese gia' caricato da Prima nota con un altro
           // file: le sue righe e i loro abbinamenti restano come sono (dati gia' presenti).
           const { count } = await supabase.from('card_transactions').select('id', { count: 'exact', head: true }).eq('statement_id', vecchio)
           if ((count ?? 0) > 0) {
-            aggiorna(v.key, { stato: 'altro', messaggio: `L'estratto ${etichetta} di ${String(periodo.month).padStart(2, '0')}/${periodo.year} era già stato caricato da Prima nota: per non toccare i dati già presenti non lo rielaboro.` })
+            aggiorna(v.key, { stato: 'altro', messaggio: `L'estratto ${etichetta} di ${String(periodo.month).padStart(2, '0')}/${periodo.year} era già stato caricato: per non toccare i dati già presenti non lo rielaboro${trovato && mancaSoloIlFile(trovato) ? ', e non archivio questo file perché il suo totale non è quello dell\'estratto registrato' : ''}.` })
             return
           }
           statementId = vecchio
