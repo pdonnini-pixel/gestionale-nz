@@ -1750,7 +1750,7 @@ export default function ChiusuraCassa() {
                   <Camera size={16} />Fotografa la seconda chiusura
                 </button>
               </div>
-              {!forzaOk && cassetto <= 0 && (
+              {!forzaOk && photoTotal != null && senzaScontrino - Math.max(cassetto, 0) > photoTotal && (
                 <p className="text-sm text-red-900 bg-red-50 border border-red-200 rounded-lg px-3 py-2">
                   L'incassato senza scontrino supera il corrispettivo letto dalla foto: la foto non è la chiusura completa del registratore. Rifai la foto della prima chiusura (e della seconda, se l'hai fatta).
                 </p>
