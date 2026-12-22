@@ -155,7 +155,8 @@ export default function SettimanaGiro(props: SettimanaGiroProps) {
                     )
                   })}
                   <td className={`px-2 py-2 text-right whitespace-nowrap ${manca > 0 ? 'bg-red-50 text-red-700 font-semibold' : oltre ? 'text-amber-700 font-semibold' : 'text-slate-600'}`}>
-                    {oreEMinuti(ore.fatte)}{p.oreSett != null ? ` di ${oreEMinuti(ore.contratto ?? 0)}` : ''}
+                    {/* lo straordinario resta fuori dal totale e si legge nel segno sotto, come nel piano del mese dell'HR (22/12/2026) */}
+                    {oreEMinuti(p.oreSett != null && oltre ? ore.dovute : ore.fatte)}{p.oreSett != null ? ` di ${oreEMinuti(ore.contratto ?? 0)}` : ''}
                     {ore.assenze > 0.01 && <span className="block text-[10px] font-normal text-slate-500">di cui {oreEMinuti(ore.assenze)} di ferie, permessi o trasferte</span>}
                     {ore.fuori > 0.01 && <span className="block text-[10px] font-normal text-slate-500">di cui {oreEMinuti(ore.fuori)} nell'altro mese</span>}
                     {ore.chiuse > 0.01 && <span className="block text-[10px] font-normal text-slate-500">{oreEMinuti(ore.chiuse)} di festivo o chiusura, già pagate</span>}

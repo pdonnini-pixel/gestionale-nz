@@ -1176,7 +1176,7 @@ export default function PianiMensili({ companyId, outletId, nomeNegozio, dati, p
   // La quota della settimana e le ore di festivo o chiusura che ha gia' tolto: si mostrano solo quando
   // sono davvero dentro la quota (rifatta dal vivo, o salvata dal motore con lo stesso sconto), cosi'
   // «da contratto» non cresce quando vale una quota salvata diversa (revisore, 22/12/2026).
-  const contrattoEChiuse = (employeeId: string, lun: string, oreSett: number | null): { quota: number; chiuse: number } | null => {
+  const contrattoEChiuse = (employeeId: string, lun: string, oreSett: number | null): { quota: number; chiuse: number; assenzeFuori: number } | null => {
     const r = pianoAperto?.riepilogo.persone?.[employeeId];
     if (oreSett == null || r?.riserva) return null;
     const settimana = giorniDellaSettimana(lun);
@@ -1188,6 +1188,9 @@ export default function PianiMensili({ companyId, outletId, nomeNegozio, dati, p
     const salvata = r?.settimane?.[lun];
     // le trasferte dei giorni dell'altro mese contano come lavoro gia' fatto, come nel motore (conTrasferteFuori)
     const altroMeseHaTurni = altroMeseLetto && (turniAltroMese.some((x) => fuori.includes(x.data)) || trasferte.some((x) => fuori.includes(x.data)));
+    const trasfFuori = trasferte.filter((x) => x.employeeId === employeeId && fuori.includes(x.data)).reduce((a, x) => a + oreTrasferta(x), 0);
+    const ferieFuori = ferieAltroMese.filter((x) => x.employee_id === employeeId && fuori.includes(x.data))
+      .reduce((a, x) => a + oreFerieGiorno(x.tipo, x.ore, oreSett, regolePiano), 0);
     const dentro = chiuse > 0 && (giorni.length >= 7
       ? salvata == null || Math.abs(salvata - (oreSett - chiuse)) < 0.05
       : altroMeseHaTurni);
@@ -1196,13 +1199,15 @@ export default function PianiMensili({ companyId, outletId, nomeNegozio, dati, p
       altroMeseHaTurni,
       oreTurniFuori: turniAltroMese.filter((x) => x.employee_id === employeeId && fuori.includes(x.data))
         .reduce((a, x) => a + oreLavorate({ inizio: x.inizio, fine: x.fine, pausaMinuti: x.pausa_minuti }), 0)
-        + trasferte.filter((x) => x.employeeId === employeeId && fuori.includes(x.data)).reduce((a, x) => a + oreTrasferta(x), 0),
-      oreFerieFuori: ferieAltroMese.filter((x) => x.employee_id === employeeId && fuori.includes(x.data))
-        .reduce((a, x) => a + oreFerieGiorno(x.tipo, x.ore, oreSett, regolePiano), 0),
+        + trasfFuori,
+      oreFerieFuori: ferieFuori,
     });
     const via = ferieMese.filter((x) => x.employee_id === employeeId && giorni.includes(x.data)).reduce((a, x) => a + x.ore, 0)
       + trasferte.filter((x) => x.employeeId === employeeId && giorni.includes(x.data)).reduce((a, x) => a + oreTrasferta(x), 0);
-    return { quota: Math.max(0, lorde - via), chiuse: dentro ? chiuse : 0 };
+    // ferie e trasferte dei giorni dell'altro mese: gia' tolte dalla quota rifatta dal vivo, si mostrano nel
+    // Totale come fa il giro della referente (revisore, 22/12/2026)
+    const live = giorni.length < 7 && altroMeseHaTurni;
+    return { quota: Math.max(0, lorde - via), chiuse: dentro ? chiuse : 0, assenzeFuori: live ? ferieFuori + trasfFuori : 0 };
   };
 
   // Ferie, permessi e trasferte della settimana nei giorni di questo mese (Patrizio, 01/12/2026: «devi partire
@@ -2582,7 +2587,9 @@ export default function PianiMensili({ companyId, outletId, nomeNegozio, dati, p
                                 const anticipate = riga.nuova ? 0 : anticipoSettimana(riga.id, lun, riga.turni, riga.oreSett);
                                 const fuoriSett = riga.nuova || daContratto == null ? 0 : oreFuoriMese(riga.id, lun);
                                 const assenze = riga.nuova || daContratto == null ? 0 : assenzeSettimanaOra(riga.id, lun);
-                                const chiuseSett = riga.nuova || daContratto == null ? 0 : contrattoEChiuse(riga.id, lun, riga.oreSett)?.chiuse ?? 0;
+                                const ce = riga.nuova || daContratto == null ? null : contrattoEChiuse(riga.id, lun, riga.oreSett);
+                                const chiuseSett = ce?.chiuse ?? 0;
+                                const assenzeFuori = ce?.assenzeFuori ?? 0;
                                 const scarto = daContratto == null ? 0 : programmate - daContratto - anticipate;
                                 return (
                                   <tr key={riga.id} className={riga.nuova ? 'bg-violet-50/40' : ''}>
@@ -2616,12 +2623,12 @@ export default function PianiMensili({ companyId, outletId, nomeNegozio, dati, p
                                     })}
                                     {/* Totale della settimana intera, giorni dell'altro mese compresi (27/11/2026) */}
                                     <td className="px-2 py-1.5 text-right align-top border-b border-l border-slate-100 bg-slate-50/60 tabular-nums">
-                                      <span className="block text-sm font-semibold text-slate-900">{fmt(programmate + fuoriSett + assenze)} h</span>
-                                      {assenze > 0.25 && <span className="block text-[10px] text-slate-500">di cui {fmt(assenze)} h di ferie o permessi</span>}
+                                      <span className="block text-sm font-semibold text-slate-900">{fmt(programmate + fuoriSett + assenze + assenzeFuori)} h</span>
+                                      {assenze + assenzeFuori > 0.25 && <span className="block text-[10px] text-slate-500">di cui {fmt(assenze + assenzeFuori)} h di ferie, permessi o trasferte</span>}
                                       {fuoriSett > 0.25 && <span className="block text-[10px] text-slate-500">di cui {fmt(fuoriSett)} h nell'altro mese</span>}
                                       {daContratto != null ? (
                                         <>
-                                          <span className="block text-[10px] text-slate-500">di {fmt(daContratto + fuoriSett + assenze + chiuseSett)} h da contratto</span>
+                                          <span className="block text-[10px] text-slate-500">di {fmt(daContratto + fuoriSett + assenze + assenzeFuori + chiuseSett)} h da contratto</span>
                                           {chiuseSett > 0.25 && <span className="block text-[10px] text-slate-500">{fmt(chiuseSett)} h di festivo o chiusura, già pagate</span>}
                                           {Math.abs(scarto) <= 0.25 ? <span className="block text-[10px] text-emerald-700 font-semibold">in linea</span>
                                             : scarto < 0 ? <span className="block text-[10px] text-slate-700 font-semibold">{fmt(-scarto)} h da assegnare</span>
