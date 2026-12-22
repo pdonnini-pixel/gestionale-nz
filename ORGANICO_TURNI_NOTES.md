@@ -1794,7 +1794,7 @@ sempre alla stessa.
 
 - `src/lib/preferenzeTurni.ts` tiene il conto per persona e giorno feriale: +1 se lo ha avuto libero, -1 se
   lo ha lavorato (`aggiornaSaldo`). Ferie, accordi e giorni fuori servizio non contano. Parte dalle quattro
-  settimane prima (`caricaSaldoPreferiti`, turni veri come `caricaCoppiePrima`) e nel piano del mese si
+  settimane prima (`caricaSaldoPreferiti`, con `turniCheValgono`) e nel piano del mese si
   aggiorna settimana per settimana. Dai turni del database le ferie non si vedono: lì non conta chi in
   quella settimana non ha nessun turno, mentre un giorno singolo di ferie vale come avuto.
 - In `costo`, solo quando almeno due persone disponibili chiedono lo stesso giorno, lavorarlo pesa 500 in
@@ -1817,3 +1817,6 @@ di meno nel mese.
 | straordinario, ore vuote, giorni con una sola, senza riposo | 0 | 0 |
 
 Con peso 800 lo squilibrio scendeva a 22 ma le preferenze accolte a 408: scelto 500.
+
+Debito noto (revisore, 22/12/2026): ricalcolando una sola settimana, il conto delle settimane prima dello
+stesso mese viene dal mese rifatto in memoria, non dai turni salvati. Vale già per coppie, lunedì e chiavi.
