@@ -1566,7 +1566,8 @@ export default function PianiMensili({ companyId, outletId, nomeNegozio, dati, p
       && puoLavorareIl(disponibilita, employeeId, d, specialeIl) && !(giorniApertura.get(d)?.chiuso ?? false)
       && !turniPiano.some((x) => x.employee_id === employeeId && x.data === d)
       && !liberiPiano.some((x) => x.employee_id === employeeId && x.data === d)
-      && !ferieMese.some((x) => x.employee_id === employeeId && x.data === d);
+      && !ferieMese.some((x) => x.employee_id === employeeId && x.data === d)
+      && !trasferte.some((x) => x.employeeId === employeeId && x.data === d);
   };
 
   // residui: per lunedi' della settimana, le ore di contratto che restano in quella
@@ -1626,7 +1627,13 @@ export default function PianiMensili({ companyId, outletId, nomeNegozio, dati, p
   const apriProposta = (employeeId: string, nome: string, oreSett: number | null, ore: number, perSettimana?: Record<string, number>) => {
     if (!oreSett) return;
     const pers = persone.find((x) => x.scheda.id === employeeId);
-    const inServizio = (d: string) => { const k = dateMese.indexOf(d); return !!pers && k >= 0 && pers.perGiorno[k].stato === 'in_servizio'; };
+    // libero = riposo vero: in servizio in questo negozio, negozio aperto, niente trasferta
+    // (un festivo chiuso ha gia' tolto la sua quota dal contratto: non e' il riposo)
+    const inServizio = (d: string) => {
+      const k = dateMese.indexOf(d);
+      return !!pers && k >= 0 && pers.perGiorno[k].stato === 'in_servizio' && pers.perGiorno[k].outletId === outletId
+        && !(giorniApertura.get(d)?.chiuso ?? false) && !trasferte.some((x) => x.employeeId === employeeId && x.data === d);
+    };
     const haTurno = (d: string) => turniPiano.some((x) => x.employee_id === employeeId && x.data === d);
     const giorni = proponiFerie({
       ore, oreSettimana: oreSett, date: dateMese, perSettimana,
@@ -2804,6 +2811,10 @@ export default function PianiMensili({ companyId, outletId, nomeNegozio, dati, p
                 </li>
               ))}
             </ul>
+            {(() => {
+              const fuori = Math.round((proposta.ore - proposta.giorni.reduce((a, g) => a + g.ore, 0)) * 100) / 100;
+              return fuori >= 0.5 && <p className="text-xs text-amber-800">{fmt(fuori)} h non trovano un giorno senza togliere il riposo: mettile in un turno dal calendario.</p>;
+            })()}
             <p className="text-xs text-slate-500">Diventa una richiesta di ferie «in attesa»: si approva o si respinge in Approvazioni ferie, dopo averne parlato con la dipendente. Le ore escono dal suo saldo solo se approvata.</p>
             <div className="flex justify-end gap-2 pt-2 border-t border-slate-200">
               <button type="button" onClick={() => setProposta(null)} className="min-h-[40px] px-4 rounded-lg border border-slate-300 text-sm">Annulla</button>

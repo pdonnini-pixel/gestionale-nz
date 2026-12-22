@@ -53,6 +53,8 @@ export interface ContestoGiro {
   /** coppie dei lunedi' prima del mese, dalla piu' recente (lunedi' a due) */
   lunediPrima: string[];
   chiavi?: { apre: string[]; chiude: string[] };
+  /** i giorni a negozio chiuso dell'altro mese nelle settimane a cavallo (22/12/2026; i giri di prima non li hanno) */
+  chiusiFuori?: string[];
   /** da dove viene il fabbisogno, in parole */
   fonte: string;
 }
@@ -160,6 +162,10 @@ export function costruisciContesto(args: {
     ...(args.riposi ? { riposi: { preferiti: oggetto(args.riposi.preferiti), mai: oggetto(args.riposi.mai) } } : {}),
     lunediPrima: args.lunediPrima,
     ...(args.chiavi ? { chiavi: { apre: [...args.chiavi.apre], chiude: [...args.chiavi.chiude] } } : {}),
+    chiusiFuori: (() => {
+      const nelleSettimane = new Set(settimane.flatMap(giorniDellaSettimana));
+      return args.giorniBase.filter((g) => g.chiuso && !nelMese.has(g.data) && nelleSettimane.has(g.data)).map((g) => g.data).sort();
+    })(),
     fonte: args.fonte,
   };
 }
@@ -179,21 +185,22 @@ export function settimaneDelMese(ctx: ContestoGiro): { lunedi: string; date: str
  * che non mancavano). In Sede vale `festeOre`, scritto all'invio (festivi dei feriali, /5).
  * Una ferie registrata nel giorno chiuso toglie gia' le sue ore: niente doppio sconto.
  */
-export function oreChiuse(p: PersonaGiro, ctx?: Pick<ContestoGiro, 'giorni' | 'regole'>): Record<string, number> {
+export function oreChiuse(p: PersonaGiro, ctx?: Pick<ContestoGiro, 'giorni' | 'regole' | 'chiusiFuori'>): Record<string, number> {
   if (p.festeOre) return p.festeOre;
   if (!ctx || !p.oreSett || ctx.regole?.ufficio) return {};
   const giorniLavoro = ctx.regole?.giorniLavoroMax || REGOLE_DEFAULT.giorniLavoroMax;
-  return Object.fromEntries(ctx.giorni.filter((g) => g.chiuso && !Number(p.ferieOre?.[g.data] ?? 0))
-    .map((g) => [g.data, p.oreSett! / giorniLavoro]));
+  // anche i giorni chiusi dell'altro mese nella settimana a cavallo, come contrattoIntero
+  const chiusi = [...ctx.giorni.filter((g) => g.chiuso).map((g) => g.data), ...(ctx.chiusiFuori ?? [])];
+  return Object.fromEntries(chiusi.filter((d) => !Number(p.ferieOre?.[d] ?? 0)).map((d) => [d, p.oreSett! / giorniLavoro]));
 }
 
 /** Ore di contratto della settimana per una persona: contratto meno ferie, trasferte, giorni chiusi e ore gia' fatte nell'altro mese. */
-export function oreDisponibiliSettimana(p: PersonaGiro, lunedi: string, dateMese: string[], ctx?: Pick<ContestoGiro, 'giorni' | 'regole'>): number {
+export function oreDisponibiliSettimana(p: PersonaGiro, lunedi: string, dateMese: string[], ctx?: Pick<ContestoGiro, 'giorni' | 'regole' | 'chiusiFuori'>): number {
   if (p.oreSett == null) return 0;
   const settimana = giorniDellaSettimana(lunedi);
   const qui = settimana.filter((d) => dateMese.includes(d));
   const fuori = settimana.filter((d) => !dateMese.includes(d));
-  return Math.max(0, p.oreSett - somma(p.ferieOre, qui) - somma(p.trasfOre, qui) - somma(oreChiuse(p, ctx), qui) - somma(p.oreFuori, fuori));
+  return Math.max(0, p.oreSett - somma(p.ferieOre, qui) - somma(p.trasfOre, qui) - somma(oreChiuse(p, ctx), settimana) - somma(p.oreFuori, fuori));
 }
 
 /** La pausa per un turno scritto a mano: la piu' corta che rispetta le regole del negozio. */
@@ -251,7 +258,7 @@ export function sottoModaDelGiorno(g: GiornoPiano, turni: Turno[]): { ore: numbe
  * l'azienda propone alla dipendente. Nei pezzi di settimana a cavallo di due mesi si giudica
  * solo se l'altro mese ha gia' turni di quella persona: se no il resto e' dei giorni dell'altro mese.
  */
-export function oreMancantiSettimana(p: PersonaGiro, turni: Turno[], lunedi: string, dateMese: string[], ctx?: Pick<ContestoGiro, 'giorni' | 'regole'>): number {
+export function oreMancantiSettimana(p: PersonaGiro, turni: Turno[], lunedi: string, dateMese: string[], ctx?: Pick<ContestoGiro, 'giorni' | 'regole' | 'chiusiFuori'>): number {
   if (p.oreSett == null || p.oreSett <= 0) return 0;
   const settimana = giorniDellaSettimana(lunedi);
   const qui = settimana.filter((d) => dateMese.includes(d));

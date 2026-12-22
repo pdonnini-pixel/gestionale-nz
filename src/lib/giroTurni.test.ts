@@ -69,6 +69,11 @@ describe('il contesto del giro', () => {
     // una ferie gia' registrata nel giorno chiuso non si toglie due volte
     const conFerie = { ...bea, ferieOre: { '2026-12-25': 4 } };
     expect(oreDisponibiliSettimana(conFerie, '2026-12-21', DICEMBRE, ctx)).toBe(20);
+    // il giorno chiuso dell'altro mese nella settimana a cavallo (giro di dicembre, 1° gennaio chiuso)
+    const dic = contesto({ giorniBase: [...DICEMBRE, '2027-01-01', '2027-01-02', '2027-01-03']
+      .map((d) => giorno(d, d === '2027-01-01' ? { chiuso: true } : {})) } as Partial<ContestoGiro>);
+    expect(dic.chiusiFuori).toEqual(['2027-01-01']);
+    expect(oreDisponibiliSettimana(dic.persone[1], '2026-12-28', DICEMBRE, dic)).toBe(20); // 24 - 24/6
     // in Sede vale la regola sua (festeOre, /5), non questa
     expect(oreDisponibiliSettimana(bea, '2026-12-21', DICEMBRE, { ...ctx, regole: { ...ctx.regole, ufficio: true } })).toBe(24);
   });
