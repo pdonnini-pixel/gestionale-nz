@@ -104,7 +104,7 @@ export default function SettimanaGiro(props: SettimanaGiroProps) {
           <tbody>
             {ctx.persone.map((p) => {
               const ore = oreSettimanaPersona(ctx, turni, lunedi, p.id)
-              const manca = oreMancantiSettimana(p, tutti, lunedi, dateMese)
+              const manca = oreMancantiSettimana(p, tutti, lunedi, dateMese, ctx)
               const oltre = p.oreSett != null && ore.fatte > ore.disponibili + 0.25
               const preferiti = ctx.riposi?.preferiti?.[p.id] ?? []
               // senza il PIN il negozio ha solo nomi e turni: niente ore, ferie e giorni non disponibili

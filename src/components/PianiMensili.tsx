@@ -1620,11 +1620,21 @@ export default function PianiMensili({ companyId, outletId, nomeNegozio, dati, p
     setVersione((v) => v + 1);
   };
 
-  const apriProposta = (employeeId: string, nome: string, oreSett: number | null, ore: number) => {
+  // perSettimana: per lunedi', le ore che mancano in quella settimana (le proposte restano li').
+  // Mai sul riposo (Lilian, 22/12/2026): la giornata va in un feriale libero solo se nella
+  // settimana resta un altro giorno senza turno e senza ferie; i riposi preferiti per ultimi.
+  const apriProposta = (employeeId: string, nome: string, oreSett: number | null, ore: number, perSettimana?: Record<string, number>) => {
     if (!oreSett) return;
+    const pers = persone.find((x) => x.scheda.id === employeeId);
+    const inServizio = (d: string) => { const k = dateMese.indexOf(d); return !!pers && k >= 0 && pers.perGiorno[k].stato === 'in_servizio'; };
+    const haTurno = (d: string) => turniPiano.some((x) => x.employee_id === employeeId && x.data === d);
     const giorni = proponiFerie({
-      ore, oreSettimana: oreSett, date: dateMese,
+      ore, oreSettimana: oreSett, date: dateMese, perSettimana,
       possibile: (d) => giornoSenzaImpegni(employeeId, d),
+      liberoIl: (d) => inServizio(d) && !haTurno(d)
+        && !ferieMese.some((x) => x.employee_id === employeeId && x.data === d && x.tipo !== 'ore'),
+      lavoraIl: haTurno,
+      preferito: (d) => !!riposiPreferiti.get(employeeId)?.includes(giornoIso(d)),
     });
     if (!giorni.length) { toast({ type: 'warning', message: `Per ${nome} non ci sono giorni feriali liberi in cui proporre ferie: aggiungi le ore nel calendario.` }); return; }
     setProposta({ employeeId, nome, ore, giorni });
@@ -2692,7 +2702,8 @@ export default function PianiMensili({ companyId, outletId, nomeNegozio, dati, p
                                               className="inline-flex items-center gap-1 text-xs font-semibold px-2.5 py-1 rounded-lg bg-blue-600 text-white hover:bg-blue-700">
                                               Dove metterle
                                             </button>
-                                            <button type="button" onClick={() => apriProposta(riga.id, riga.nome, riga.oreSett, nonUsate)}
+                                            <button type="button" onClick={() => apriProposta(riga.id, riga.nome, riga.oreSett, nonUsate,
+                                              perSettimana ? Object.fromEntries(settimane.map((l, i) => [l, Math.max(0, -perSettimana[i])])) : undefined)}
                                               className="inline-flex items-center gap-1 text-xs font-semibold px-2.5 py-1 rounded-lg bg-amber-100 text-amber-900 hover:bg-amber-200">
                                               Proponi ferie per {fmt(nonUsate)} h
                                             </button>
@@ -2782,8 +2793,8 @@ export default function PianiMensili({ companyId, outletId, nomeNegozio, dati, p
         <Modal open onClose={() => setProposta(null)} title={`Ferie proposte a ${proposta.nome}`}>
           <div className="space-y-4">
             <p className="text-sm text-slate-600">
-              Nel piano restano <b>{fmt(proposta.ore)} ore di contratto non usate</b>. Invece di pagarle senza lavoro, si propongono come ferie nei feriali in cui non lavora:
-              giornate intere di ferie e, per il resto, un permesso a ore.
+              Nel piano restano <b>{fmt(proposta.ore)} ore di contratto non usate</b>. Invece di pagarle senza lavoro, si propongono nella settimana in cui mancano:
+              giornate intere di ferie nei feriali in cui non lavora, mai nel suo riposo, e per il resto un permesso a ore (in un giorno in cui lavora il turno resta com'è).
             </p>
             <ul className="divide-y divide-slate-100 rounded-lg border border-slate-200">
               {proposta.giorni.map((g) => (

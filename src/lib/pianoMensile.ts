@@ -1079,28 +1079,80 @@ export interface FeriaProposta { data: string; voce: 'F01' | 'F02'; tipo: 'giorn
 /**
  * Le ore che restano dopo `usaOreResidue` diventano una proposta di ferie da
  * concordare con la dipendente: giornate intere (ore settimanali / 6, la regola
- * delle ferie proposte da noi in negozio) di ferie
- * nei feriali in cui non lavora, distribuite sulle settimane, e il resto come
- * permesso a ore. Si propone soltanto: la decide la responsabile HR.
+ * delle ferie proposte da noi in negozio) di ferie nei feriali in cui non lavora,
+ * e il resto come permesso a ore. Si propone soltanto: la decide la responsabile HR.
+ *
+ * Mai sul riposo (Lilian, 22/12/2026: «perché mi propone le ferie proprio il giorno del
+ * riposo?»). Una giornata va in un feriale libero solo se nella settimana resta almeno
+ * un altro giorno senza turno e senza ferie: chi lavora gia' 6 giorni ha libero solo il
+ * riposo, e una ferie li' glielo toglierebbe. I giorni di riposo preferito vengono per
+ * ultimi. Con `perSettimana` le ore vanno nella settimana in cui mancano (prima il
+ * sistema prendeva il primo feriale libero del mese); il resto diventa un permesso a ore
+ * in un feriale libero che non e' il riposo o, se non c'e', in un feriale in cui lavora
+ * (il turno resta com'e': sono ore di contratto pagate con il permesso).
  */
 export function proponiFerie(args: {
   ore: number; oreSettimana: number; date: string[]; possibile: (data: string) => boolean;
+  /** ore che mancano per settimana (lunedi' -> ore): se c'e', le proposte restano nella loro settimana */
+  perSettimana?: Record<string, number>;
+  /** la persona quel giorno e' libera (niente turno ne' ferie, anche nel weekend): conta come riposo */
+  liberoIl?: (data: string) => boolean;
+  /** la persona quel giorno ha un turno: li' puo' andare un permesso a ore */
+  lavoraIl?: (data: string) => boolean;
+  /** giorno di riposo preferito: si usa per ultimo */
+  preferito?: (data: string) => boolean;
 }): FeriaProposta[] {
   const giornata = Math.round(oreGiornata(args.oreSettimana) * 100) / 100;
   if (args.ore < 1 || giornata <= 0) return [];
-  // feriali (lun-ven) in cui la persona non lavora, a giro sulle settimane
-  const liberi = args.date.filter((d) => giornoIso(d) <= 5 && args.possibile(d));
-  const perSett = new Map<string, string[]>();
-  for (const d of liberi) { const k = lunediDi(d); perSett.set(k, [...(perSett.get(k) ?? []), d]); }
-  const ordine: string[] = [];
-  const code = [...perSett.values()];
-  for (let i = 0; code.some((c) => c.length > i); i++) for (const c of code) if (c[i]) ordine.push(c[i]);
+  const libero = args.liberoIl ?? args.possibile;
+  const presi = new Set<string>();
+  const settimanaDi = (lun: string) => args.date.filter((d) => lunediDi(d) === lun);
+  // la giornata non toglie l'ultimo giorno libero della settimana (il riposo)
+  const restaUnRiposo = (d: string) => settimanaDi(lunediDi(d)).some((x) => x !== d && !presi.has(x) && libero(x));
+  const ordina = (lista: string[]) => [...lista].sort((x, y) => Number(!!args.preferito?.(x)) - Number(!!args.preferito?.(y)) || x.localeCompare(y));
+  const liberiBuoni = (lun: string) => ordina(settimanaDi(lun).filter((d) => giornoIso(d) <= 5 && args.possibile(d)));
   const out: FeriaProposta[] = [];
-  let resto = Math.round(args.ore * 2) / 2;
-  for (const d of ordine) {
-    if (resto < 0.5) break;
-    if (resto >= giornata - 1e-9) { out.push({ data: d, voce: 'F01', tipo: 'giornata', ore: giornata }); resto -= giornata; }
-    else { out.push({ data: d, voce: 'F02', tipo: 'ore', ore: Math.round(resto * 2) / 2 }); resto = 0; }
+  const permesso = (lun: string, ore: number) => {
+    const o = Math.round(ore * 2) / 2;
+    if (o < 0.5) return;
+    const lavorati = settimanaDi(lun).filter((d) => giornoIso(d) <= 5 && !presi.has(d) && !!args.lavoraIl?.(d));
+    const d = liberiBuoni(lun).find((x) => !presi.has(x) && restaUnRiposo(x)) ?? lavorati[0];
+    if (!d) return;
+    presi.add(d);
+    out.push({ data: d, voce: 'F02', tipo: 'ore', ore: o });
+  };
+  const settimane = [...new Set(args.date.map(lunediDi))].sort();
+  if (args.perSettimana) {
+    for (const lun of settimane) {
+      let resto = Math.round((args.perSettimana[lun] ?? 0) * 2) / 2;
+      for (const d of liberiBuoni(lun)) {
+        if (resto < giornata - 1e-9) break;
+        if (presi.has(d) || !restaUnRiposo(d)) continue;
+        presi.add(d);
+        out.push({ data: d, voce: 'F01', tipo: 'giornata', ore: giornata });
+        resto -= giornata;
+      }
+      permesso(lun, resto);
+    }
+  } else {
+    // senza il conto per settimana: a giro sulle settimane, come prima, ma mai sul riposo
+    const code = settimane.map(liberiBuoni);
+    const ordine: string[] = [];
+    for (let i = 0; code.some((c) => c.length > i); i++) for (const c of code) if (c[i]) ordine.push(c[i]);
+    let resto = Math.round(args.ore * 2) / 2;
+    for (const d of ordine) {
+      if (resto < giornata - 1e-9) break;
+      if (!restaUnRiposo(d)) continue;
+      presi.add(d);
+      out.push({ data: d, voce: 'F01', tipo: 'giornata', ore: giornata });
+      resto -= giornata;
+    }
+    const o = Math.round(resto * 2) / 2;
+    if (o >= 0.5) {
+      const d = ordine.find((x) => !presi.has(x) && restaUnRiposo(x))
+        ?? args.date.find((x) => giornoIso(x) <= 5 && !presi.has(x) && !!args.lavoraIl?.(x));
+      if (d) { presi.add(d); out.push({ data: d, voce: 'F02', tipo: 'ore', ore: o }); }
+    }
   }
   return out.sort((a, b) => a.data.localeCompare(b.data));
 }
