@@ -11,6 +11,7 @@ import { useAuth } from '../hooks/useAuth'
 import { usePeriod } from '../hooks/usePeriod'
 import { getCurrentTenant } from '../lib/tenants'
 import AvvisoGiroTurni from './AvvisoGiroTurni'
+import { giriDaFare, EVENTO_GIRO, type GiriDaFare } from '../lib/giroTurniDb'
 import {
   Menu, Search, ChevronRight,
   LayoutDashboard, Store, Receipt, User, Wallet,
@@ -96,7 +97,7 @@ function Breadcrumb() {
 }
 
 // ─── BOTTOM NAV (Mobile) ──────────────────────────────────────
-function BottomNav() {
+function BottomNav({ badges = {} }: { badges?: Record<string, number> }) {
   // Terminologia del tenant (es. "Outlet" su NZ, altro su Made/Zago)
   const labels = useCompanyLabels()
   const { profile } = useAuth()
@@ -110,7 +111,7 @@ function BottomNav() {
     : profile?.role === 'operatore_cassa'
     ? [
         { to: '/chiusura-cassa', icon: Wallet, label: 'Chiusura cassa', end: false },
-        { to: '/turni-negozio', icon: CalendarDays, label: 'Turni', end: false },
+        { to: '/turni-negozio', icon: CalendarDays, label: 'Turni', end: false, badgeKey: 'giro-referente' },
         { to: '/profilo', icon: User, label: 'Profilo', end: false },
       ]
     : [
@@ -133,7 +134,14 @@ function BottomNav() {
               }`
             }
           >
-            <item.icon size={20} />
+            <span className="relative">
+              <item.icon size={20} />
+              {'badgeKey' in item && (badges[item.badgeKey as string] ?? 0) > 0 && (
+                <span className="absolute -top-1.5 -right-2.5 min-w-[16px] h-4 px-1 flex items-center justify-center rounded-full bg-red-500 text-[10px] font-bold text-white leading-none">
+                  {badges[item.badgeKey as string]}
+                </span>
+              )}
+            </span>
             <span className="text-[10px] font-medium">{item.label}</span>
           </NavLink>
         ))}
@@ -372,12 +380,27 @@ export default function Layout() {
     return () => { window.removeEventListener('banche-domande-aggiornate', onChange); clearInterval(t) }
   }, [])
 
+  // Giro del piano turni (Patrizio, 22/12/2026, migration 601): i piani che aspettano chi e' entrato.
+  // Gli stessi dati accendono il banner in cima alla pagina e i pallini rossi: «Dipendenti» per
+  // l'HR (piani rinviati dalla referente), «Turni del negozio» per la referente e il negozio.
+  // Si rileggono a ogni cambio di pagina, dopo ogni passaggio del giro e ogni minuto.
+  const [giri, setGiri] = useState<GiriDaFare>({ azienda: [], referente: [] })
+  useEffect(() => {
+    let vivo = true
+    const leggi = () => { void giriDaFare().then((g) => { if (vivo) setGiri(g) }) }
+    leggi()
+    window.addEventListener(EVENTO_GIRO, leggi)
+    const t = setInterval(leggi, 60_000)
+    return () => { vivo = false; window.removeEventListener(EVENTO_GIRO, leggi); clearInterval(t) }
+  }, [location.pathname])
+  const badgeGiri = { 'giro-azienda': giri.azienda.length, 'giro-referente': giri.referente.length }
+
   return (
     // h-dvh (non h-screen/100vh): con lo scroll solo interno la barra URL dei
     // browser mobile non si ritrae mai e 100vh lascerebbe gli ultimi ~50-80px
     // di ogni pagina coperti e irraggiungibili. dvh segue il viewport reale.
     <div className="flex h-dvh overflow-hidden">
-      <Sidebar mobileOpen={mobileOpen} setMobileOpen={setMobileOpen} badges={{ 'ticket-unseen': ticketUnseen, 'fatt-anomalie': fattAnomalie, 'banche-domande': bancheDomande }} />
+      <Sidebar mobileOpen={mobileOpen} setMobileOpen={setMobileOpen} badges={{ 'ticket-unseen': ticketUnseen, 'fatt-anomalie': fattAnomalie, 'banche-domande': bancheDomande, ...badgeGiri }} />
 
       <div className="flex-1 flex flex-col overflow-hidden min-w-0">
         {/* Tenant badge (banda colorata) */}
@@ -429,12 +452,12 @@ export default function Layout() {
               Modalità <strong>sola lettura</strong>: puoi consultare i dati ma non modificarli.
             </div>
           )}
-          {!isCashOperator && <AvvisoGiroTurni />}
+          {!isCashOperator && <AvvisoGiroTurni giri={giri} />}
           <Outlet />
         </main>
 
         {/* Bottom nav (mobile) */}
-        <BottomNav />
+        <BottomNav badges={badgeGiri} />
 
         {/* Help panel */}
         <HelpPanel />
