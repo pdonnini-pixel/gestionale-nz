@@ -144,6 +144,8 @@ export interface Relazione {
   contoNegozi: ContoNegozi | null
   /** schede dei negozi, anno su anno, con i costi dell'anno prima stimati in proporzione */
   schedeNegozi: SchedeNegozi | null
+  /** negozi chiusi prima dell'anno: fuori da tutti i confronti, si nominano e basta */
+  negoziChiusiPrima: { nome: string; ricaviAnno0: number }[]
   /** l'anno prima «dai numeri» (merce MODA), anche quando la stima dalle fatture non si può fare */
   primaNumeri: AnnoPrimaNumeri | null
   /**
@@ -363,6 +365,17 @@ export function contoNegozi(c: Cruscotto, negozi: NegozioRelazione[]): ContoNego
 }
 
 /**
+ * Negozi chiusi prima dell'anno (Patrizio, 22/12/2026, Pietrasanta: «ha chiuso a marzo 2025, quindi non
+ * puoi né dare + né dare -»): nessun ricavo e nessun costo quest'anno, incassi solo l'anno prima. Nel
+ * confronto fra i due anni non entrano, né in più né in meno. Un negozio chiuso che ha ancora costi
+ * quest'anno resta: quei costi sono veri.
+ */
+export function chiusiPrimaDellAnno(c: Cruscotto): Negozio[] {
+  return c.negozi.filter(n => n.chiuso && somma(n.y0) > 0
+    && [n.y1, n.personale, n.affitto, n.spese, n.allestimenti].every(a => a.every(v => !v)))
+}
+
+/**
  * Schede dei negozi, anno su anno (Patrizio, 15/12/2026: «nel 2025 Barberino ad oggi ricavava X …
  * dal punto di vista di perdita la simulazione è la stessa, quindi sarà tutta una questione di
  * proporzione»). Stessi mesi nei due anni (gennaio-meseConto). Quest'anno il conto è quello vero
@@ -421,6 +434,8 @@ export interface SchedeNegozi {
   ricaviDopo: number
   /** ricavi gennaio-meseConto dei negozi senza MODA: nel totale in alto, fuori dal totale delle schede */
   ricaviSenzaModa: number
+  /** negozi chiusi prima dell'anno, fuori dalle schede e dai totali; la loro parte dell'anno prima (stimata) non passa agli altri */
+  chiusi: string[]
   /** passaggio al risultato dell'anno; null se il risultato di quell'anno non c'è */
   chiusura: { ora: (ChiusuraSchede & { fonte: 'budget' | 'stima' }) | null; prima: ChiusuraSchede | null }
 }
@@ -434,7 +449,7 @@ export function schedeNegozi(
   if (!cn) return null
   const M = cn.meseConto
   // i negozi del conto con ricavi in uno dei due anni, più quelli chiusi che hanno incassato solo l'anno prima:
-  // i loro costi dell'anno prima non devono finire sugli altri
+  // servono al conto perché i loro costi dell'anno prima non finiscano sugli altri, poi escono (vedi in fondo)
   type Riga = Pick<RigaContoNegozio, 'nome' | 'ricavi' | 'merce' | 'personale' | 'affitto' | 'spese' | 'mesiConto' | 'allestimenti'> & { pctPrima: number | null }
   const righe: (Riga & { y0: number[] })[] = []
   for (const n of c.negozi) {
@@ -524,12 +539,27 @@ export function schedeNegozi(
       s.finale.prima = (s.risultato.prima as number) - s.imposte.prima + s.generali.prima
     }
   }
+  // i negozi chiusi prima dell'anno escono dalle schede e dai totali con la loro parte dell'anno prima
+  const chiusi = new Set(chiusiPrimaDellAnno(c).map(n => n.nome))
+  const via = schede.filter(s => chiusi.has(s.nome)), restano = schede.filter(s => !chiusi.has(s.nome))
+  if (!restano.length) return null
+  let ricPrimaResta = ricPrima
+  if (via.length) {
+    ricPrimaResta -= somma(via.filter(s => s.merce.prima != null).map(s => s.ricavi.prima))
+    totRis.prima -= somma(via.map(s => (s.merce.prima != null ? s.ricavi.prima - s.merce.prima : 0) - s.costi.prima - s.sede.prima))
+    const p = chiusura.prima
+    if (p) {
+      p.risultato -= somma(via.map(s => s.finale.prima ?? 0))
+      p.imposte -= somma(via.map(s => s.imposte.prima ?? 0))
+      p.generali = p.risultato - totRis.prima + p.imposte
+    }
+  }
   return {
-    meseConto: M, schede, costiPrima, conPrima: !!bilancioPrima && k > 0, chiusura,
+    meseConto: M, schede: restano, chiusi: via.map(s => s.nome), costiPrima, conPrima: !!bilancioPrima && k > 0, chiusura,
     ricaviDopo: somma(c.negozi.map(n => somma(n.y1.slice(M)))),
-    ricaviSenzaModa: somma(schede.filter(s => s.merce.ora == null).map(s => s.ricavi.ora)),
-    senzaModa: schede.filter(s => (s.ricavi.ora > 0 && s.merce.ora == null) || (s.ricavi.prima > 0 && s.merce.prima == null)).map(s => s.nome),
-    totale: { ricavi: { ora: ricOra, prima: ricPrima }, risultato: totRis },
+    ricaviSenzaModa: somma(restano.filter(s => s.merce.ora == null).map(s => s.ricavi.ora)),
+    senzaModa: restano.filter(s => (s.ricavi.ora > 0 && s.merce.ora == null) || (s.ricavi.prima > 0 && s.merce.prima == null)).map(s => s.nome),
+    totale: { ricavi: { ora: ricOra, prima: ricPrimaResta }, risultato: totRis },
   }
 }
 
@@ -542,7 +572,10 @@ function affittiDiCompetenza(c: Cruscotto): number[] {
 }
 
 /** Mettere insieme la relazione dai dati del cruscotto e di relazione_soci. */
-export function costruisciRelazione(c: Cruscotto, raw: DatiRelazioneRaw, proiezione: AnnoProiettato | null = null): Relazione {
+export function costruisciRelazione(tutto: Cruscotto, raw: DatiRelazioneRaw, proiezione: AnnoProiettato | null = null): Relazione {
+  // i negozi chiusi prima dell'anno restano fuori da tutti i confronti (chiusiPrimaDellAnno)
+  const chiusiPrima = chiusiPrimaDellAnno(tutto)
+  const c: Cruscotto = chiusiPrima.length ? { ...tutto, negozi: tutto.negozi.filter(n => !chiusiPrima.includes(n)) } : tutto
   const anno = c.anno, anno0 = anno - 1
   const geo = new Map((raw.negozi || []).map(g => [g.id, g]))
   const meseModa = c.meseModa
@@ -661,12 +694,12 @@ export function costruisciRelazione(c: Cruscotto, raw: DatiRelazioneRaw, proiezi
     negozi, mesiSenzaRicavi: negozi.filter(n => n.mesiSenzaRicavi.length).map(n => ({ nome: n.nome, mesi: n.mesiSenzaRicavi })),
     mesiDaCaricare: [...new Set(negozi.flatMap(n => n.mesiSenzaRicavi))].sort((a, b) => a - b),
     mesi, bilancioPrima, bilancioOra, stima, adOggi: contoAdOggi(c), contoNegozi: cn,
-    schedeNegozi: null,
+    schedeNegozi: null, negoziChiusiPrima: chiusiPrima.map(n => ({ nome: n.nome, ricaviAnno0: somma(n.y0) })),
     // senza ricavi proiettati non c'è un risultato da raccontare: vale la stima, ovunque (revisore, 09/12/2026)
     primaNumeri, proiezione: bilancioOra || !proiezione || !(proiezione.ricavi > 0) ? null : proiezione,
   }
   const ra = risultatoAnno(rel)
-  rel.schedeNegozi = schedeNegozi(c, cn, bilancioPrima, {
+  rel.schedeNegozi = schedeNegozi(tutto, cn, bilancioPrima, {
     ora: ra ? { risultato: ra.risultato, fonte: ra.fonte, imposte: ra.imposte } : null,
     prima: primaNumeri?.risultato ?? null, impostePrima: bilancioPrima?.imposte || 0,
   })

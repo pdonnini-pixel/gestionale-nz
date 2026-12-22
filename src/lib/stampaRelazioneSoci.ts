@@ -129,7 +129,11 @@ export async function creaPdfRelazione(r: Relazione, frasi: string[], o: Opzioni
   }
   if (r.mesiSenzaRicavi.length) {
     font(8); const t = doc.splitTextToSize(`Nota: mancano i ricavi di ${r.mesiSenzaRicavi.map(x => `${x.nome} (${x.mesi.map(m => MESI[m - 1]).join(', ')})`).join('; ')}. Quei mesi sono fuori dal confronto in tutti e due gli anni; nella stima valgono come l'anno prima.`, L - 2 * M)
-    y = spazio(y + 2, t.length * 3.6); colore(GRIGIO); doc.text(t, M, y)
+    y = spazio(y + 2, t.length * 3.6); colore(GRIGIO); doc.text(t, M, y); y += t.length * 3.6
+  }
+  if (r.negoziChiusiPrima.length) {
+    font(8); const t = doc.splitTextToSize(pulito(`Nota: negozi chiusi prima del ${anno}, fuori da tutti i confronti: ${r.negoziChiusiPrima.map(x => `${x.nome} (${euroPdf(x.ricaviAnno0)} di ricavi nel ${anno0})`).join(', ')}. Il bilancio ${anno0} e il risultato dell'azienda di quell'anno li comprendono.`), L - 2 * M)
+    y = spazio(y + 2, t.length * 3.6); font(8); colore(GRIGIO); doc.text(t, M, y)
   }
 
   // ───── come cresciamo ─────
@@ -410,7 +414,7 @@ export async function creaPdfRelazione(r: Relazione, frasi: string[], o: Opzioni
     if (sn.ricaviDopo > 0 || sn.ricaviSenzaModa > 0) note.push(`Le schede contano i ricavi da gennaio a ${mC}, l'ultimo mese con le paghe: ${euroPdf(t.ricavi.ora)}. Il totale dei ricavi della prima pagina (${euroPdf(r.ricavi.ora)}, ${pR}) comprende anche gli incassi dopo ${mC}, ${euroPdf(sn.ricaviDopo)}${sn.ricaviSenzaModa > 0 ? `, e i ricavi dei negozi senza report MODA, ${euroPdf(sn.ricaviSenzaModa)}` : ''}. Restano fuori dalle schede perché i loro costi non ci sono ancora${chiude ? ', ma entrano nel risultato dell\'anno con i costi generali e fine anno' : ''}.`)
     note.push(`Il ${anno} viene dai costi veri: paghe, fatture e affitti di ogni negozio. La merce è al costo dei report MODA, la sede è divisa sui ricavi.`)
     note.push(sn.conPrima
-      ? `Il ${anno0} è una stima: ricavi e merce sono veri, ma di quell'anno non ci sono paghe e fatture divise per negozio, solo il bilancio dell'azienda. I suoi costi (personale, servizi, affitti e oneri diversi, ${euroPdf(sn.costiPrima)} per gennaio-${mC}) sono divisi in proporzione a quanto costa ogni negozio al mese nel ${anno}, per i mesi in cui era aperto nel ${anno0}. Sommate, le schede tornano al conto dell'azienda.`
+      ? `Il ${anno0} è una stima: ricavi e merce sono veri, ma di quell'anno non ci sono paghe e fatture divise per negozio, solo il bilancio dell'azienda. I suoi costi (personale, servizi, affitti e oneri diversi, ${euroPdf(sn.costiPrima)} per gennaio-${mC}) sono divisi in proporzione a quanto costa ogni negozio al mese nel ${anno}, per i mesi in cui era aperto nel ${anno0}. ${sn.chiusi.length ? `Negozi chiusi prima del ${anno}, fuori dalle schede e da questi totali: ${sn.chiusi.join(', ')}. La loro parte del ${anno0} non passa agli altri negozi, quindi il totale ${anno0} qui è diverso dal risultato dell'azienda.` : "Sommate, le schede tornano al conto dell'azienda."}`
       : `Manca il bilancio del ${anno0}: il risultato di quell'anno non si può stimare, restano ricavi e merce.`)
     if (ch.ora) note.push(`Il risultato dell'anno ${anno} è ${ch.ora.fonte === 'budget' ? "l'anno proiettato di Budget & Controllo" : "la stima dell'anno"}${ch.prima ? `, quello del ${anno0} è il bilancio rifatto dai numeri (merce al costo MODA)` : ''}. Gli allestimenti vanno al negozio che li ha avuti. Il resto della differenza (allestimenti della sede, ammortamenti, interessi, imposte e i mesi dopo ${mC}) è diviso fra i negozi in proporzione ai ricavi: così la somma delle schede è il risultato dell'anno.`)
     if (sn.senzaModa.length) note.push(`Senza report MODA con gli importi: ${sn.senzaModa.join(', ')}. Per loro il risultato non si calcola: i loro ricavi restano fuori dal totale, i loro costi no, come nel conto della Dashboard.`)

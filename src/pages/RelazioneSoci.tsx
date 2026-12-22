@@ -199,7 +199,7 @@ function SchedeNegoziSezione({ r, sn }: { r: Relazione; sn: NonNullable<Relazion
         {(sn.ricaviDopo > 0 || sn.ricaviSenzaModa > 0) && <p>Le schede contano i ricavi da gennaio a {mC}, l'ultimo mese con le paghe: {euro(t.ricavi.ora)}. Il totale in alto ({euro(r.ricavi.ora)}, {periodoRicavi(r)}) comprende anche gli incassi dopo {mC}, {euro(sn.ricaviDopo)}{sn.ricaviSenzaModa > 0 ? <>, e i ricavi dei negozi senza report MODA, {euro(sn.ricaviSenzaModa)}</> : null}. Restano fuori dalle schede perché i loro costi non ci sono ancora{chiude ? ", ma entrano nel risultato dell'anno con i costi generali e fine anno" : ''}.</p>}
         <p>Il {r.anno} viene dai costi veri: paghe, fatture e affitti di ogni negozio. La merce è al costo dei report MODA, la sede è divisa sui ricavi.</p>
         {sn.conPrima
-          ? <p>Il {r.anno - 1} è una stima: ricavi e merce sono veri, ma di quell'anno non ci sono paghe e fatture divise per negozio, solo il bilancio dell'azienda. I suoi costi (personale, servizi, affitti e oneri diversi, {euro(sn.costiPrima)} per gennaio-{mC}) sono divisi in proporzione a quanto costa ogni negozio al mese nel {r.anno}, per i mesi in cui era aperto nel {r.anno - 1}. Sommate, le schede tornano al conto dell'azienda.</p>
+          ? <p>Il {r.anno - 1} è una stima: ricavi e merce sono veri, ma di quell'anno non ci sono paghe e fatture divise per negozio, solo il bilancio dell'azienda. I suoi costi (personale, servizi, affitti e oneri diversi, {euro(sn.costiPrima)} per gennaio-{mC}) sono divisi in proporzione a quanto costa ogni negozio al mese nel {r.anno}, per i mesi in cui era aperto nel {r.anno - 1}. {sn.chiusi.length > 0 ? `Negozi chiusi prima del ${r.anno}, fuori dalle schede e da questi totali: ${sn.chiusi.join(', ')}. La loro parte del ${r.anno - 1} non passa agli altri negozi, quindi il totale ${r.anno - 1} qui è diverso dal risultato dell'azienda.` : "Sommate, le schede tornano al conto dell'azienda."}</p>
           : <p>Manca il bilancio del {r.anno - 1}: il risultato di quell'anno non si può stimare, restano ricavi e merce.</p>}
         {chiude && <p>Il risultato dell'anno {r.anno} è {fonteOra}{ch.prima ? `, quello del ${r.anno - 1} è il bilancio rifatto dai numeri (merce al costo MODA)` : ''}. Gli allestimenti vanno al negozio che li ha avuti. Il resto della differenza (allestimenti della sede, ammortamenti, interessi, imposte e i mesi dopo {mC}) è diviso fra i negozi in proporzione ai ricavi: così la somma delle schede è il risultato dell'anno.</p>}
         {sn.senzaModa.length > 0 && <p>Senza report MODA con gli importi: {sn.senzaModa.join(', ')}. Per loro il risultato non si calcola: i loro ricavi restano fuori dal totale, i loro costi no, come nel conto della Dashboard.</p>}
@@ -417,6 +417,10 @@ export default function RelazioneSoci() {
         <Numero titolo="Persone entrate" valore={nf0.format(r.ingressi.ora)} prima={nf0.format(r.ingressi.prima)} c={r.ingressi} nota={`${nf0.format(r.scontrini.ora)} hanno comprato`} />
         <Numero titolo="Persone che lavorano con noi" valore={String(r.persone.ora)} prima={String(r.persone.prima)} c={r.persone} nota={`al ${dataIt(r.riferimento)}, contro fine ${r.anno - 1}`} />
       </div>
+
+      {r.negoziChiusiPrima.length > 0 && (
+        <p className="text-xs text-slate-500">Negozi chiusi prima del {r.anno}, fuori da tutti i confronti: {r.negoziChiusiPrima.map(x => `${x.nome} (${euro(x.ricaviAnno0)} di ricavi nel ${r.anno - 1})`).join(', ')}. Il bilancio {r.anno - 1} e il risultato dell'azienda di quell'anno li comprendono.</p>
+      )}
 
       {/* Frasi */}
       <Scheda titolo="Frasi per l'assemblea" sotto="Scritte dai numeri di questa pagina. Raccontano solo i confronti in cui l'azienda migliora: gli altri numeri restano nelle tabelle."

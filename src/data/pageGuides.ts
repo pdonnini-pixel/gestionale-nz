@@ -157,6 +157,10 @@ export const PAGE_GUIDES: PageGuide[] = [
         "a": "Dall'«Anno proiettato» di Budget & Controllo, vista con tutti i negozi e la Sede: è lo stesso numero, letto al momento. Finché l'anno non è chiuso è una proiezione: nei mesi senza consuntivo valgono i costi e i ricavi del preventivo. L'anno prima usa il costo della merce dei report MODA, senza la valutazione del magazzino che il bilancio fa a fine anno."
       },
       {
+        "q": "Dove sono i negozi chiusi l'anno prima?",
+        "a": "Un negozio chiuso prima dell'anno scelto, senza ricavi né costi in quell'anno, non entra nel confronto: né nei ricavi, nei capi, negli ingressi e nel numero dei negozi, né nelle schede. Una nota sotto i numeri in alto lo nomina con i suoi ricavi dell'anno prima. La sua parte dei costi dell'anno prima non passa agli altri negozi. Il bilancio e il risultato dell'azienda dell'anno prima lo comprendono, per questo il totale delle schede può essere diverso."
+      },
+      {
         "q": "Perché i capi venduti si fermano a un mese prima dei ricavi?",
         "a": "I dati MODA arrivano con il report del mese chiuso, i ricavi ogni giorno. Per confrontare cose uguali, capi, ingressi e scontrini usano solo i mesi MODA chiusi, negli stessi mesi dell'anno prima."
       }
