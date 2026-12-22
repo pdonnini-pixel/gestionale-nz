@@ -140,9 +140,11 @@ export function incassatoSenzaScontrino(i: {
   rtCash?: number | null
   /** Differenza di cassa della chiusura precedente (cash_difference). */
   cashDifferencePrev?: number | null
+  /** La chiusura di ieri c'è, è confermata ed è la partenza dell'atteso. */
+  ieriConfermato?: boolean
 }): number | null {
   if (i.isClosedDay || i.photoTotal == null || !i.fotoCerta || i.altroAvvisoSpiega) return null
-  const incassato = r2(i.channelsTotal + correzioneCassetto(i.cashDifference, i.cashDifferencePrev) - i.invoicesTotal)
+  const incassato = r2(i.channelsTotal + correzioneCassetto(i.cashDifference, i.cashDifferencePrev, i.ieriConfermato ?? true) - i.invoicesTotal)
   const sopra = r2(incassato - i.photoTotal)
   if (sopra <= SCONTRINO_MANCANTE_TOLLERANZA) return null
   // Resto sbagliato: pochi euro, e tutti nei contanti (il pagato elettronico torna).
@@ -160,9 +162,12 @@ export const CHIUSURA_FORZATA_PREFISSO = 'CHIUSA CON I CONTI CHE NON TORNANO DA'
  *   22/12/2026), tranne quando la chiusura precedente aveva un ammanco della
  *   stessa cifra: allora è il fondo sbagliato il giorno prima (Palmanova, 23/11/2026).
  */
-export function correzioneCassetto(cashDifference: number | null | undefined, cashDifferencePrev: number | null | undefined): number {
+export function correzioneCassetto(cashDifference: number | null | undefined, cashDifferencePrev: number | null | undefined, ieriConfermato = true): number {
   const d = cashDifference ?? 0
   if (d <= 0) return r2(d)
+  // Ieri in bozza, mancante o non usato come partenza: i contanti in più possono
+  // essere di ieri, che lo scontrino l'ha già avuto. Resta una differenza di cassa.
+  if (!ieriConfermato) return 0
   if (d <= SOGLIA_RESTO_CONTANTI) return 0
   if (cashDifferencePrev != null && Math.abs(cashDifferencePrev + d) < 0.005) return 0
   return r2(d)

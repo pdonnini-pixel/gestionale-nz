@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
-  chiusureCheValgono, sommaChiusure, incassatoSenzaScontrino, forzaturaPossibile,
+  chiusureCheValgono, sommaChiusure, incassatoSenzaScontrino, correzioneCassetto, forzaturaPossibile,
   scontrinoDiGiorniPrima, scontrinoDiGiorniPrimaNota, chiusuraForzataNota, chiusuraForzataScelta,
 } from './scontrinoMancante'
 import { corrispettivoDaFoto } from './cashClosings'
@@ -158,6 +158,19 @@ describe('50 euro in contanti senza scontrino', () => {
   })
   it('solo nel conteggio del cassetto: blocca anche così', () => {
     expect(incassatoSenzaScontrino({ ...base, channelsTotal: 1000, cashDifference: 50, cashCollected: 350 })).toBe(50)
+  })
+  it('ieri in bozza o mancante: i contanti in più nel cassetto non bloccano', () => {
+    expect(incassatoSenzaScontrino({ ...base, channelsTotal: 1000, cashDifference: 500, cashCollected: 800, ieriConfermato: false })).toBeNull()
+  })
+  it('soglia del resto: 5,00 non blocca, 5,01 sì', () => {
+    expect(correzioneCassetto(5, null)).toBe(0)
+    expect(correzioneCassetto(5.01, null)).toBe(5.01)
+  })
+  it('ammanco di ieri di cifra diversa o assente: l\'eccedenza conta', () => {
+    expect(correzioneCassetto(50, -40)).toBe(50)
+    expect(correzioneCassetto(50, null)).toBe(50)
+    expect(correzioneCassetto(50, -50)).toBe(0)
+    expect(correzioneCassetto(-20, null, false)).toBe(-20)
   })
   it('pochi euro in più nel cassetto: resto sbagliato, niente blocco', () => {
     expect(incassatoSenzaScontrino({ ...base, channelsTotal: 1000, cashDifference: 3, cashCollected: 303 })).toBeNull()

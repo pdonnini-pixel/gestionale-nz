@@ -198,7 +198,7 @@ export default function ChiusuraCassa() {
   // Differenza corrispettivo − mezzi di pagamento della chiusura precedente (scontrino emesso il giorno dopo).
   /** Chiusure confermate dei giorni prima (la più recente per prima), per riconoscere uno scontrino emesso in ritardo. */
   const [precedenti, setPrecedenti] = useState<ChiusuraPrecedente[]>([])
-  const [prevCashDifference, setPrevCashDifference] = useState<number | null>(null)
+  const [prevCash, setPrevCash] = useState<{ diff: number | null; ok: boolean }>({ diff: null, ok: false })
   const [carryWarn, setCarryWarn] = useState<CarryOver | null>(null)
   const [posWarn, setPosWarn] = useState<PosRowMismatch[] | null>(null)
   /** L'amministrazione ha confermato con le righe POS diverse dalla foto. */
@@ -261,7 +261,17 @@ export default function ChiusuraCassa() {
       .eq('outlet_id', outletId).lt('closing_date', dateIso).neq('status', 'bozza').eq('is_closed_day', false)
       .order('closing_date', { ascending: false }).limit(10)
     setPrecedenti((prevCl ?? []).map((c) => ({ date: c.closing_date, difference: c.receipts_difference == null ? null : Number(c.receipts_difference) })))
-    setPrevCashDifference(prevCl?.[0]?.cash_difference == null ? null : Number(prevCl[0].cash_difference))
+    // Contanti in più nel cassetto: contano come incassati senza scontrino solo se
+    // ieri c'è, è confermata ed è la partenza dell'atteso (revisore, 22/12/2026).
+    const { data: ieriCl } = await supabase.from('outlet_daily_closings').select('closing_date, status, cash_difference')
+      .eq('outlet_id', outletId).lt('closing_date', dateIso).order('closing_date', { ascending: false }).limit(1)
+    const ieri = ieriCl?.[0]
+    const giornoPrima = new Date(new Date(`${dateIso}T12:00:00Z`).getTime() - 86400000).toISOString().slice(0, 10)
+    setPrevCash({
+      diff: ieri?.cash_difference == null ? null : Number(ieri.cash_difference),
+      ok: !!ieri && ieri.closing_date === giornoPrima && (ieri.status === 'confermata' || ieri.status === 'verificata')
+        && prevRes.data?.[0]?.closing_date === ieri.closing_date,
+    })
     if (prevCl?.[0]) {
       // Solo l'ultima foto letta: se è stata rifatta, le vecchie non contano.
       const { data: prevAtt } = await supabase.from('outlet_daily_closing_attachments').select('extracted')
@@ -348,6 +358,7 @@ export default function ChiusuraCassa() {
     cashFloatDeclared: parseAmount(form.cashFloatDeclared),
     cashPendingDeclared: parseAmount(form.cashPendingDeclared),
   }), [form, channels, prevFloat, prevPending, expensesTotal, refundsTotal])
+  const cassetto = correzioneCassetto(quad.cashDifference, prevCash.diff, prevCash.ok)
 
   const needsNote = quad.receiptsDifference !== 0 || (quad.cashDifference != null && quad.cashDifference !== 0)
   // Il corrispettivo supera i pagamenti quanto ieri il POS superava il corrispettivo: è lo scontrino di ieri.
@@ -573,10 +584,11 @@ export default function ChiusuraCassa() {
     isClosedDay: form.isClosedDay, photoTotal, fotoCerta: fotoChiusura?.sicura === true,
     channelsTotal: quad.channelsTotal, invoicesTotal: quad.invoicesTotal, cashDifference: quad.cashDifference,
     altroAvvisoSpiega: carryHint?.fromPreviousDay === true || cancelHint != null,
-    cashCollected: Math.round((quad.cashLine + correzioneCassetto(quad.cashDifference, prevCashDifference)) * 100) / 100,
+    cashCollected: Math.round((quad.cashLine + cassetto) * 100) / 100,
     rtCash: fotoChiusura ? extractedNumber(fotoChiusura.extracted, 'cash') : null,
-    cashDifferencePrev: prevCashDifference,
-  }), [form.isClosedDay, photoTotal, fotoChiusura, quad.channelsTotal, quad.invoicesTotal, quad.cashDifference, quad.cashLine, carryHint, cancelHint, prevCashDifference])
+    cashDifferencePrev: prevCash.diff,
+    ieriConfermato: prevCash.ok,
+  }), [form.isClosedDay, photoTotal, fotoChiusura, quad.channelsTotal, quad.invoicesTotal, quad.cashDifference, quad.cashLine, carryHint, cancelHint, prevCash])
   const forzataScelta = senzaScontrino != null && chiusuraForzataScelta({ notes: form.notes, importo: senzaScontrino, totalTyped: parseAmount(form.total), photoTotal })
   const bloccoSenzaScontrino = senzaScontrino != null && !forzataScelta
   const forzaOk = senzaScontrino != null && forzaturaPossibile(senzaScontrino, photoTotal)
@@ -1717,7 +1729,7 @@ export default function ChiusuraCassa() {
                 <tbody>
                   <tr className="border-b border-slate-200"><td className="py-1.5">Corrispettivo dello scontrino di chiusura (dalla foto{fotoChiusura && fotoChiusura.quante > 1 ? `, somma di ${fotoChiusura.quante} chiusure` : ''})</td><td className="py-1.5 text-right font-semibold tabular-nums whitespace-nowrap">{formatEuro(photoTotal)}</td></tr>
                   <tr className="border-b border-slate-200"><td className="py-1.5">POS e altri pagamenti scritti</td><td className="py-1.5 text-right font-semibold tabular-nums whitespace-nowrap">{formatEuro(Math.round((quad.channelsTotal - quad.cashLine) * 100) / 100)}</td></tr>
-                  <tr className="border-b border-slate-200"><td className="py-1.5">Contanti incassati{correzioneCassetto(quad.cashDifference, prevCashDifference) !== 0 ? ' (come dice il cassetto)' : ''}</td><td className="py-1.5 text-right font-semibold tabular-nums whitespace-nowrap">{formatEuro(Math.round((quad.cashLine + correzioneCassetto(quad.cashDifference, prevCashDifference)) * 100) / 100)}</td></tr>
+                  <tr className="border-b border-slate-200"><td className="py-1.5">Contanti incassati{cassetto !== 0 ? ' (come dice il cassetto)' : ''}</td><td className="py-1.5 text-right font-semibold tabular-nums whitespace-nowrap">{formatEuro(Math.round((quad.cashLine + cassetto) * 100) / 100)}</td></tr>
                   {quad.invoicesTotal > 0 && <tr className="border-b border-slate-200"><td className="py-1.5">Meno le fatture (non sono scontrini)</td><td className="py-1.5 text-right font-semibold tabular-nums whitespace-nowrap">−{formatEuro(quad.invoicesTotal)}</td></tr>}
                   <tr className="bg-red-50 text-red-800 font-bold"><td className="py-1.5 px-1">Incassato senza scontrino</td><td className="py-1.5 px-1 text-right tabular-nums whitespace-nowrap">{formatEuro(senzaScontrino)}</td></tr>
                 </tbody>
@@ -1725,6 +1737,7 @@ export default function ChiusuraCassa() {
               <div className="rounded-lg border border-orange-300 bg-orange-50 px-3 py-2">
                 <p className="text-sm font-semibold text-orange-900 mb-1">Cosa fare adesso</p>
                 <ol className="list-decimal ml-5 text-sm text-slate-800 space-y-1">
+                  {cassetto > 0 && <li><strong>Prima ricontrolla il cassetto</strong>: nel conteggio ci sono {formatEuro(cassetto)} di contanti in più. Controlla fondo cassa, contanti da versare e versamento scritto: se un numero è sbagliato, correggilo e il blocco si toglie da solo.</li>}
                   <li>Cerca fra gli scontrini di oggi una vendita da <strong>{formatEuro(senzaScontrino)}</strong>, o più vendite che fanno questa cifra (spesso pagate con carta o Bancomat).</li>
                   <li>Se lo scontrino è uscito, controlla di aver fotografato la chiusura giusta e rifai la foto.</li>
                   <li>Se lo scontrino <strong>non è uscito</strong>, battilo adesso, <strong>anche se hai già fatto la chiusura del registratore</strong>: riapri il registratore, batti lo scontrino che manca per lo stesso importo e fai una seconda chiusura.</li>
@@ -1737,7 +1750,7 @@ export default function ChiusuraCassa() {
                   <Camera size={16} />Fotografa la seconda chiusura
                 </button>
               </div>
-              {!forzaOk && (
+              {!forzaOk && cassetto <= 0 && (
                 <p className="text-sm text-red-900 bg-red-50 border border-red-200 rounded-lg px-3 py-2">
                   L'incassato senza scontrino supera il corrispettivo letto dalla foto: la foto non è la chiusura completa del registratore. Rifai la foto della prima chiusura (e della seconda, se l'hai fatta).
                 </p>
