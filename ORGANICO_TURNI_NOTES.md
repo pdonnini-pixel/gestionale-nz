@@ -1576,6 +1576,10 @@ domenica anche se sono del mese prima o dopo, e lui deve tenerne in considerazio
   grigio con data, turni e negozio se è un altro (`TurnoStampa.altroNegozio`); la colonna ORE somma la settimana
   intera e scrive sotto la parte dell'altro mese (`totaliPersona` → `altroMese`). Apre e chiude restano solo per i
   giorni del mese. Nel PDF del mese i turni della prima e dell'ultima settimana si leggono con `turniCheValgono`.
+- **Persone del PDF del mese** (Patrizio, 22/12/2026): ogni foglio elenca chi e' in servizio nel negozio in **quella** settimana
+  (o ci ha un turno), con le ore da contratto di quella settimana, qualunque sia la settimana a schermo (`personeDelFoglio` in
+  `src/lib/personeStampaMese.ts`). Prima valeva l'elenco della settimana a schermo: Vanessa De Vittori, a Roma Soratte dal 16/12,
+  mancava dal PDF di dicembre stampato da una settimana prima. I giorni prima dell'assunzione o dopo l'uscita hanno il motivo, non «riposo».
 - La pagina della copertura oraria nelle stampe (#933) è stata tolta lo stesso giorno: non serviva.
 
 ## Turno massimo 8 ore e lunedì fisso (27/11/2026)

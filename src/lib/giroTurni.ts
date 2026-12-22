@@ -272,6 +272,28 @@ export function sottoModaDelGiorno(g: GiornoPiano, turni: Turno[]): { ore: numbe
 }
 
 /**
+ * Le fasce del giorno in cui, rispetto a MODA, manca almeno una persona intera (da 0,95 in su, come
+ * «fino a 1 persona» di sottoModaDelGiorno), e quante ne mancano al massimo, in parole.
+ */
+export function personeMancanti(g: GiornoPiano, turni: Turno[]): { quanto: string; fasce: string[] } {
+  const serve = g.esatto ?? g.fabbisogno;
+  const lorda = coperturaLorda(g, turni);
+  const manca = copertura(g, turni).map((c, i) => mancanza(serve[i] ?? 0, g.minimo?.[i], lorda[i], c));
+  const intera = (x: number) => x >= 0.95;
+  const fasce: string[] = [];
+  for (let i = 0; i < manca.length; i++) {
+    if (!intera(manca[i])) continue;
+    let j = i;
+    while (j < manca.length && intera(manca[j])) j++;
+    fasce.push(`${oraCorta(g.apre + i * 30)}-${oraCorta(g.apre + j * 30)}`);
+    i = j;
+  }
+  // solo persone intere: 1,5 persone che mancano sono 1 persona (revisore, 22/12/2026)
+  const n = Math.max(1, Math.floor(Math.max(0, ...manca) + 0.05));
+  return { quanto: n === 1 ? 'manca 1 persona' : `mancano fino a ${n} persone`, fasce };
+}
+
+/**
  * Le ore della settimana di una persona rispetto al contratto (Patrizio, 04/12/2026): un 40 ore
  * non chiude a 39 e mezza; la mezz'ora che manca va in un turno o diventa un permesso che
  * l'azienda propone alla dipendente. Nei pezzi di settimana a cavallo di due mesi si giudica
@@ -297,7 +319,7 @@ export function oreMancantiSettimana(p: PersonaGiro, turni: Turno[], lunedi: str
  * straordinario della settimana per persona. Le ferie approvate durante il giro si
  * aggiungono da fuori (avvisiFerie).
  */
-export function avvisiDelGiro(ctx: ContestoGiro, turniGiro: TurnoGiro[]): AvvisoGiro[] {
+export function avvisiDelGiro(ctx: ContestoGiro, turniGiro: TurnoGiro[], opz?: { sottoModaPersoneIntere?: boolean }): AvvisoGiro[] {
   const turni = turniGiro.map(versoTurno);
   const dateMese = ctx.giorni.map((g) => g.data);
   const regole = ctx.regole ?? REGOLE_DEFAULT;
@@ -338,6 +360,13 @@ export function avvisiDelGiro(ctx: ContestoGiro, turniGiro: TurnoGiro[]): Avviso
       const delGiorno = delle.filter((t) => t.data === g.data);
       const b = buchi(g, delGiorno);
       if (b.length) out.push({ regola: 'scoperto', data: g.data, employeeId: null, settimana: lunedi, testo: `${giornoInParole(g.data)}: negozio senza nessuno ${b.join(', ')}` });
+      // alla referente il sotto MODA si segnala solo dove manca almeno una persona intera: le frazioni
+      // («0,3 persone in più») non si possono coprire e la confondono (Patrizio, 22/12/2026); l'HR le vede tutte
+      if (opz?.sottoModaPersoneIntere) {
+        const pi = personeMancanti(g, delGiorno);
+        if (pi.fasce.length) out.push({ regola: 'sotto_moda', data: g.data, employeeId: null, settimana: lunedi, testo: `${giornoInParole(g.data)}: sotto MODA, ${pi.quanto} ${pi.fasce.join(', ')}` });
+        continue;
+      }
       const sm = sottoModaDelGiorno(g, delGiorno);
       if (sm.ore > 0.25 + 1e-9) out.push({ regola: 'sotto_moda', data: g.data, employeeId: null, settimana: lunedi, testo: `${giornoInParole(g.data)}: sotto MODA ${oreEMinuti(sm.ore)} (${sm.quanto}) ${sm.fasce.join(', ')}` });
     }
