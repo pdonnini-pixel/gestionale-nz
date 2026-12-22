@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { REGOLE_DEFAULT, type GiornoPiano } from './turni';
 import {
   avvisiDelGiro, avvisiFerie, avvisiSaldo, conModifiche, contestoConProposte, costruisciContesto, oreProposte, propostaInParole, senzaTurniInFerie, differenze, inOrdine, livelloDi, oreDisponibiliSettimana,
-  oreMancantiSettimana, oreSettimanaIntera, pausaDelTurno, sottoModaDelGiorno, versoTurno, type ContestoGiro, type TurnoGiro,
+  oreMancantiSettimana, oreSettimanaIntera, pausaDelTurno, straordinarioAMezzore, sottoModaDelGiorno, versoTurno, type ContestoGiro, type TurnoGiro,
 } from './giroTurni';
 
 // Il giro del piano turni (03/12/2026): il contesto fotografato all'invio deve bastare alla pagina
@@ -114,6 +114,17 @@ describe('le ore della settimana intera (22/12/2026, stessi numeri della pagina 
     expect(f.fatte).toBe(34.5);
     expect(f.assenze).toBe(5);
     expect(f.dovute).toBeCloseTo(35 - 35 / 6, 5);
+  });
+});
+
+describe('lo straordinario a mezz\'ore (22/12/2026)', () => {
+  it('per difetto, come quello salvato sui turni', () => {
+    expect(straordinarioAMezzore(5 + 2 / 3)).toBe(5.5); // Manescalchi, 5 h 40'
+    expect(straordinarioAMezzore(6 + 1 / 3)).toBe(6); // Pampaloni, 6 h 20'
+    expect(straordinarioAMezzore(5 / 6)).toBe(0.5); // Suzzi, 50'
+    expect(straordinarioAMezzore(1 / 3)).toBe(0); // Clementi, 20': restano «in più»
+    expect(straordinarioAMezzore(1.5)).toBe(1.5);
+    expect(straordinarioAMezzore(-2)).toBe(0);
   });
 });
 
