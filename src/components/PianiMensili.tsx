@@ -1759,7 +1759,7 @@ export default function PianiMensili({ companyId, outletId, nomeNegozio, dati, p
     <div className="space-y-5">
       {/* Testata: mese, stato del mese e le due azioni. */}
       <section className="bg-white border border-slate-200 rounded-xl p-4 flex flex-wrap items-center justify-between gap-4">
-        <div className="flex items-center gap-4 min-w-0">
+        <div className="flex flex-wrap items-center gap-4 min-w-0">
           {/* Il mese si vede bene (Patrizio, 22/12/2026: aprendo il giro non era chiaro che fosse dicembre e non gennaio) */}
           <div className={`flex items-center rounded-xl border-2 ${chiuso ? 'border-slate-400 bg-slate-100' : 'border-blue-500 bg-blue-50'}`}>
             <button type="button" aria-label="Mese prima" onClick={() => setMese((m) => meseSuccessivo(m, -1))} className="p-2.5 rounded-l-xl hover:bg-white"><ChevronLeft size={20} /></button>

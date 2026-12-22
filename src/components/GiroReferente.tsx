@@ -115,7 +115,7 @@ export default function GiroReferente(props: {
   const ritira = () => esegui(async () => {
     if (!giro) return
     await ritiraGiro(giro.id)
-    toast({ type: 'success', message: giro.prova ? 'Prova ritirata.' : 'Giro ritirato: i turni del piano si cambiano di nuovo da qui.' })
+    toast({ type: 'success', message: giro.prova ? 'Prova ritirata.' : props.meseChiuso ? 'Giro ritirato. Il mese resta chiuso: i turni non cambiano.' : 'Giro ritirato: i turni del piano si cambiano di nuovo da qui.' })
     props.onCambiato()
   })
 
@@ -167,7 +167,7 @@ export default function GiroReferente(props: {
         <p className="text-red-800">Questo piano non è più quello che vale per il mese, ma ha ancora un giro aperto con la referente: ritira il giro.</p>
       )}
 
-      {!aperto && props.pianoScelto && (
+      {!aperto && props.pianoScelto && !props.meseChiuso && (
         <>
           {giro?.stato === 'chiuso' && <p className="text-emerald-800">Ultimo giro chiuso: pubblicato da {giro.pubblicato_da_nome ?? 'la referente'} il {quando(giro.pubblicato_il)}.</p>}
           <p className="text-slate-600">Manda il piano al negozio: la referente o la vice lo guarda dal suo profilo del gestionale (senza PIN) oppure dal computer del negozio con il suo PIN, cambia quello che serve e lo rinvia. Finché il giro è aperto i turni qui non si cambiano.</p>
@@ -235,7 +235,7 @@ export default function GiroReferente(props: {
         <p className="text-blue-900">Mandato da {giro.inviato_da_nome ?? 'HR'} il {quando(giro.inviato_il)}: è dalla referente. {giro.prova ? 'È una prova: i turni del piano restano modificabili.' : 'I turni del piano restano fermi finché non lo rinvia (o finché non ritiri il giro).'}</p>
       )}
 
-      {giro?.stato === 'da_pubblicare' && (
+      {giro?.stato === 'da_pubblicare' && !props.meseChiuso && (
         <p className="text-blue-900">Deciso da {giro.deciso_da_nome ?? 'HR'} il {quando(giro.deciso_il)}: tocca alla referente pubblicare dal computer del negozio{giro.pubblicato_il ? ` (ha già pubblicato una parte il ${quando(giro.pubblicato_il)})` : ''}.</p>
       )}
 
