@@ -53,6 +53,8 @@ export interface ContestoGiro {
   /** coppie dei lunedi' prima del mese, dalla piu' recente (lunedi' a due) */
   lunediPrima: string[];
   chiavi?: { apre: string[]; chiude: string[] };
+  /** i giorni a negozio chiuso dell'altro mese nelle settimane a cavallo (22/12/2026; i giri di prima non li hanno) */
+  chiusiFuori?: string[];
   /** da dove viene il fabbisogno, in parole */
   fonte: string;
 }
@@ -160,6 +162,10 @@ export function costruisciContesto(args: {
     ...(args.riposi ? { riposi: { preferiti: oggetto(args.riposi.preferiti), mai: oggetto(args.riposi.mai) } } : {}),
     lunediPrima: args.lunediPrima,
     ...(args.chiavi ? { chiavi: { apre: [...args.chiavi.apre], chiude: [...args.chiavi.chiude] } } : {}),
+    chiusiFuori: (() => {
+      const nelleSettimane = new Set(settimane.flatMap(giorniDellaSettimana));
+      return args.giorniBase.filter((g) => g.chiuso && !nelMese.has(g.data) && nelleSettimane.has(g.data)).map((g) => g.data).sort();
+    })(),
     fonte: args.fonte,
   };
 }
@@ -171,13 +177,30 @@ export function settimaneDelMese(ctx: ContestoGiro): { lunedi: string; date: str
   return lunedi.map((l) => ({ lunedi: l, date: giorniDellaSettimana(l).filter((d) => date.includes(d)) }));
 }
 
-/** Ore di contratto della settimana per una persona: contratto meno ferie, trasferte e ore gia' fatte nell'altro mese. */
-export function oreDisponibiliSettimana(p: PersonaGiro, lunedi: string, dateMese: string[]): number {
+/**
+ * Le ore che i giorni a negozio chiuso tolgono al contratto della settimana. In negozio
+ * ogni giorno chiuso vale ore settimanali / giorni di lavoro (6), come nel piano del mese
+ * (`contrattoIntero` in pianoMensile.ts): il 1° gennaio 2027 a Barberino la settimana del
+ * 28/12 vale 35 x 5/6 = 29,17 ore, non 35 (Lilian, 22/12/2026: la pagina chiedeva 5 ore
+ * che non mancavano). In Sede vale `festeOre`, scritto all'invio (festivi dei feriali, /5).
+ * Una ferie registrata nel giorno chiuso toglie gia' le sue ore: niente doppio sconto.
+ */
+export function oreChiuse(p: PersonaGiro, ctx?: Pick<ContestoGiro, 'giorni' | 'regole' | 'chiusiFuori'>): Record<string, number> {
+  if (p.festeOre) return p.festeOre;
+  if (!ctx || !p.oreSett || ctx.regole?.ufficio) return {};
+  const giorniLavoro = ctx.regole?.giorniLavoroMax || REGOLE_DEFAULT.giorniLavoroMax;
+  // anche i giorni chiusi dell'altro mese nella settimana a cavallo, come contrattoIntero
+  const chiusi = [...ctx.giorni.filter((g) => g.chiuso).map((g) => g.data), ...(ctx.chiusiFuori ?? [])];
+  return Object.fromEntries(chiusi.filter((d) => !Number(p.ferieOre?.[d] ?? 0)).map((d) => [d, p.oreSett! / giorniLavoro]));
+}
+
+/** Ore di contratto della settimana per una persona: contratto meno ferie, trasferte, giorni chiusi e ore gia' fatte nell'altro mese. */
+export function oreDisponibiliSettimana(p: PersonaGiro, lunedi: string, dateMese: string[], ctx?: Pick<ContestoGiro, 'giorni' | 'regole' | 'chiusiFuori'>): number {
   if (p.oreSett == null) return 0;
   const settimana = giorniDellaSettimana(lunedi);
   const qui = settimana.filter((d) => dateMese.includes(d));
   const fuori = settimana.filter((d) => !dateMese.includes(d));
-  return Math.max(0, p.oreSett - somma(p.ferieOre, qui) - somma(p.trasfOre, qui) - somma(p.festeOre ?? {}, qui) - somma(p.oreFuori, fuori));
+  return Math.max(0, p.oreSett - somma(p.ferieOre, qui) - somma(p.trasfOre, qui) - somma(oreChiuse(p, ctx), settimana) - somma(p.oreFuori, fuori));
 }
 
 /** La pausa per un turno scritto a mano: la piu' corta che rispetta le regole del negozio. */
@@ -235,7 +258,7 @@ export function sottoModaDelGiorno(g: GiornoPiano, turni: Turno[]): { ore: numbe
  * l'azienda propone alla dipendente. Nei pezzi di settimana a cavallo di due mesi si giudica
  * solo se l'altro mese ha gia' turni di quella persona: se no il resto e' dei giorni dell'altro mese.
  */
-export function oreMancantiSettimana(p: PersonaGiro, turni: Turno[], lunedi: string, dateMese: string[]): number {
+export function oreMancantiSettimana(p: PersonaGiro, turni: Turno[], lunedi: string, dateMese: string[], ctx?: Pick<ContestoGiro, 'giorni' | 'regole' | 'chiusiFuori'>): number {
   if (p.oreSett == null || p.oreSett <= 0) return 0;
   const settimana = giorniDellaSettimana(lunedi);
   const qui = settimana.filter((d) => dateMese.includes(d));
@@ -244,7 +267,7 @@ export function oreMancantiSettimana(p: PersonaGiro, turni: Turno[], lunedi: str
   const fatte = turni.filter((t) => t.employeeId === p.id && qui.includes(t.data)).reduce((a, t) => a + oreLavorate(t), 0);
   // chi non e' in servizio per tutta la settimana (non ancora assunta, cessata, altro negozio) non ha ore da fare qui
   if (fatte <= 0 && qui.every((d) => p.nonDisponibile.includes(d) && !Number(p.ferieOre[d] ?? 0))) return 0;
-  const manca = oreDisponibiliSettimana(p, lunedi, dateMese) - fatte;
+  const manca = oreDisponibiliSettimana(p, lunedi, dateMese, ctx) - fatte;
   return manca > 0.01 ? manca : 0;
 }
 
@@ -267,7 +290,7 @@ export function avvisiDelGiro(ctx: ContestoGiro, turniGiro: TurnoGiro[]): Avviso
     const delle = turni.filter((t) => date.includes(t.data));
     const fuori = giorniDellaSettimana(lunedi).filter((d) => !dateMese.includes(d));
     const persone: (PersonaTurni & { nome: string })[] = ctx.persone.filter((p) => (p.oreSett ?? 0) > 0).map((p) => ({
-      id: p.id, nome: p.nome, ore: oreDisponibiliSettimana(p, lunedi, dateMese), nonDisponibile: new Set(p.nonDisponibile),
+      id: p.id, nome: p.nome, ore: oreDisponibiliSettimana(p, lunedi, dateMese, ctx), nonDisponibile: new Set(p.nonDisponibile),
     }));
     // le coppie dei lunedi' prima di questa settimana: quelle del giro, poi quelle prima del mese
     const lunediPrima = [...coppieDeiLunedi(turni.filter((t) => t.data < lunedi)), ...ctx.lunediPrima];
@@ -301,13 +324,13 @@ export function avvisiDelGiro(ctx: ContestoGiro, turniGiro: TurnoGiro[]): Avviso
     for (const p of ctx.persone) {
       if (p.oreSett == null) continue;
       const fatte = delle.filter((t) => t.employeeId === p.id).reduce((a, t) => a + oreLavorate(t), 0);
-      const oltre = fatte - oreDisponibiliSettimana(p, lunedi, dateMese);
+      const oltre = fatte - oreDisponibiliSettimana(p, lunedi, dateMese, ctx);
       if (fatte > 0 && oltre > 0.25 + 1e-9) {
         out.push({ regola: 'straordinario', data: null, employeeId: p.id, settimana: lunedi, testo: `${p.nome}: settimana del ${Number(lunedi.slice(8))}/${Number(lunedi.slice(5, 7))}, ${oreEMinuti(oltre)} di straordinario` });
       }
-      const manca = oreMancantiSettimana(p, delle, lunedi, dateMese);
+      const manca = oreMancantiSettimana(p, delle, lunedi, dateMese, ctx);
       if (manca > 0) {
-        out.push({ regola: 'ore_contratto', data: null, employeeId: p.id, settimana: lunedi, testo: `${p.nome}: settimana del ${Number(lunedi.slice(8))}/${Number(lunedi.slice(5, 7))}, ${oreEMinuti(fatte)} su ${oreEMinuti(oreDisponibiliSettimana(p, lunedi, dateMese))} di contratto: mancano ${oreEMinuti(manca)}, da mettere in un turno o da proporre come permesso` });
+        out.push({ regola: 'ore_contratto', data: null, employeeId: p.id, settimana: lunedi, testo: `${p.nome}: settimana del ${Number(lunedi.slice(8))}/${Number(lunedi.slice(5, 7))}, ${oreEMinuti(fatte)} su ${oreEMinuti(oreDisponibiliSettimana(p, lunedi, dateMese, ctx))} di contratto: mancano ${oreEMinuti(manca)}, da mettere in un turno o da proporre come permesso` });
       }
     }
   }
@@ -369,7 +392,7 @@ export function oreSettimanaPersona(ctx: ContestoGiro, turni: TurnoGiro[], luned
   const settimana = giorniDellaSettimana(lunedi);
   const fatte = turni.filter((t) => t.employee_id === employeeId && settimana.includes(t.data)).reduce((a, t) => a + oreLavorate(versoTurno(t)), 0);
   const dateMese = ctx.giorni.map((g) => g.data);
-  return { fatte, disponibili: p ? oreDisponibiliSettimana(p, lunedi, dateMese) : 0, contratto: p?.oreSett ?? null };
+  return { fatte, disponibili: p ? oreDisponibiliSettimana(p, lunedi, dateMese, ctx) : 0, contratto: p?.oreSett ?? null };
 }
 
 /** Gli orari sulle mezz'ore fra apertura e chiusura del giorno, per le tendine dell'editor. */
