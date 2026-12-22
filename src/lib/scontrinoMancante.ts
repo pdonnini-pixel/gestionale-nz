@@ -138,12 +138,11 @@ export function incassatoSenzaScontrino(i: {
   /** Contanti incassati (riga Contanti corretta dal cassetto) e contanti dello scontrino di chiusura. */
   cashCollected?: number | null
   rtCash?: number | null
+  /** Differenza di cassa della chiusura precedente (cash_difference). */
+  cashDifferencePrev?: number | null
 }): number | null {
   if (i.isClosedDay || i.photoTotal == null || !i.fotoCerta || i.altroAvvisoSpiega) return null
-  // Il cassetto corregge solo verso il basso (contanti scritti che non ci sono).
-  // Contanti in più nel cassetto restano una differenza di cassa: spesso sono
-  // fondo o «da versare» sbagliati il giorno prima (Palmanova, 23/11/2026).
-  const incassato = r2(i.channelsTotal + Math.min(i.cashDifference ?? 0, 0) - i.invoicesTotal)
+  const incassato = r2(i.channelsTotal + correzioneCassetto(i.cashDifference, i.cashDifferencePrev) - i.invoicesTotal)
   const sopra = r2(incassato - i.photoTotal)
   if (sopra <= SCONTRINO_MANCANTE_TOLLERANZA) return null
   // Resto sbagliato: pochi euro, e tutti nei contanti (il pagato elettronico torna).
@@ -152,6 +151,22 @@ export function incassatoSenzaScontrino(i: {
 }
 
 export const CHIUSURA_FORZATA_PREFISSO = 'CHIUSA CON I CONTI CHE NON TORNANO DA'
+
+/**
+ * Quanto del conteggio del cassetto entra nell'incassato.
+ * - Contanti in meno: sempre (contanti scritti che nel cassetto non ci sono).
+ * - Contanti in più fino a 5 €: no, è un resto sbagliato.
+ * - Contanti in più oltre 5 €: sì, sono incassati senza scontrino (Patrizio,
+ *   22/12/2026), tranne quando la chiusura precedente aveva un ammanco della
+ *   stessa cifra: allora è il fondo sbagliato il giorno prima (Palmanova, 23/11/2026).
+ */
+export function correzioneCassetto(cashDifference: number | null | undefined, cashDifferencePrev: number | null | undefined): number {
+  const d = cashDifference ?? 0
+  if (d <= 0) return r2(d)
+  if (d <= SOGLIA_RESTO_CONTANTI) return 0
+  if (cashDifferencePrev != null && Math.abs(cashDifferencePrev + d) < 0.005) return 0
+  return r2(d)
+}
 
 /** Nota della chiusura confermata come ultima possibilità. */
 export function chiusuraForzataNota(importo: number, nome: string, motivo: string): string {

@@ -39,7 +39,7 @@ import PageHeader from '../components/PageHeader'
 import type { Database } from '../types/database'
 import { quadraturaDaFoto, propostaContantiNota, type PropostaContanti } from '../lib/quadraturaFoto'
 import {
-  chiusureCheValgono, sommaChiusure, incassatoSenzaScontrino, forzaturaPossibile,
+  chiusureCheValgono, sommaChiusure, incassatoSenzaScontrino, forzaturaPossibile, correzioneCassetto,
   scontrinoDiGiorniPrima, scontrinoDiGiorniPrimaNota, chiusuraForzataNota, chiusuraForzataScelta, MOTIVO_MINIMO, CHIUSURA_FORZATA_PREFISSO, type ChiusuraPrecedente,
 } from '../lib/scontrinoMancante'
 import { assignPosReceipts, isPayByLink, posReceiptsFrom, openPosTotal, posCarryOver, carryOverChannel, carryOverNote, pendingReceiptNote, posRowsVsPhoto, carryRemovedFromNote, type PosRowMismatch, type CarryOver, type PosChannelAssignment } from '../lib/posScontrini'
@@ -198,6 +198,7 @@ export default function ChiusuraCassa() {
   // Differenza corrispettivo − mezzi di pagamento della chiusura precedente (scontrino emesso il giorno dopo).
   /** Chiusure confermate dei giorni prima (la più recente per prima), per riconoscere uno scontrino emesso in ritardo. */
   const [precedenti, setPrecedenti] = useState<ChiusuraPrecedente[]>([])
+  const [prevCashDifference, setPrevCashDifference] = useState<number | null>(null)
   const [carryWarn, setCarryWarn] = useState<CarryOver | null>(null)
   const [posWarn, setPosWarn] = useState<PosRowMismatch[] | null>(null)
   /** L'amministrazione ha confermato con le righe POS diverse dalla foto. */
@@ -256,10 +257,11 @@ export default function ChiusuraCassa() {
     setChannels((chRes.data ?? []) as PaymentChannel[])
     // Chiusura precedente: c'era un POS che non ha chiuso (totali locali)?
     // Se sì, il suo scontrino di oggi comprende anche quelle vendite.
-    const { data: prevCl } = await supabase.from('outlet_daily_closings').select('id, closing_date, receipts_difference')
+    const { data: prevCl } = await supabase.from('outlet_daily_closings').select('id, closing_date, receipts_difference, cash_difference')
       .eq('outlet_id', outletId).lt('closing_date', dateIso).neq('status', 'bozza').eq('is_closed_day', false)
       .order('closing_date', { ascending: false }).limit(10)
     setPrecedenti((prevCl ?? []).map((c) => ({ date: c.closing_date, difference: c.receipts_difference == null ? null : Number(c.receipts_difference) })))
+    setPrevCashDifference(prevCl?.[0]?.cash_difference == null ? null : Number(prevCl[0].cash_difference))
     if (prevCl?.[0]) {
       // Solo l'ultima foto letta: se è stata rifatta, le vecchie non contano.
       const { data: prevAtt } = await supabase.from('outlet_daily_closing_attachments').select('extracted')
@@ -571,9 +573,10 @@ export default function ChiusuraCassa() {
     isClosedDay: form.isClosedDay, photoTotal, fotoCerta: fotoChiusura?.sicura === true,
     channelsTotal: quad.channelsTotal, invoicesTotal: quad.invoicesTotal, cashDifference: quad.cashDifference,
     altroAvvisoSpiega: carryHint?.fromPreviousDay === true || cancelHint != null,
-    cashCollected: Math.round((quad.cashLine + Math.min(quad.cashDifference ?? 0, 0)) * 100) / 100,
+    cashCollected: Math.round((quad.cashLine + correzioneCassetto(quad.cashDifference, prevCashDifference)) * 100) / 100,
     rtCash: fotoChiusura ? extractedNumber(fotoChiusura.extracted, 'cash') : null,
-  }), [form.isClosedDay, photoTotal, fotoChiusura, quad.channelsTotal, quad.invoicesTotal, quad.cashDifference, quad.cashLine, carryHint, cancelHint])
+    cashDifferencePrev: prevCashDifference,
+  }), [form.isClosedDay, photoTotal, fotoChiusura, quad.channelsTotal, quad.invoicesTotal, quad.cashDifference, quad.cashLine, carryHint, cancelHint, prevCashDifference])
   const forzataScelta = senzaScontrino != null && chiusuraForzataScelta({ notes: form.notes, importo: senzaScontrino, totalTyped: parseAmount(form.total), photoTotal })
   const bloccoSenzaScontrino = senzaScontrino != null && !forzataScelta
   const forzaOk = senzaScontrino != null && forzaturaPossibile(senzaScontrino, photoTotal)
@@ -1714,7 +1717,7 @@ export default function ChiusuraCassa() {
                 <tbody>
                   <tr className="border-b border-slate-200"><td className="py-1.5">Corrispettivo dello scontrino di chiusura (dalla foto{fotoChiusura && fotoChiusura.quante > 1 ? `, somma di ${fotoChiusura.quante} chiusure` : ''})</td><td className="py-1.5 text-right font-semibold tabular-nums whitespace-nowrap">{formatEuro(photoTotal)}</td></tr>
                   <tr className="border-b border-slate-200"><td className="py-1.5">POS e altri pagamenti scritti</td><td className="py-1.5 text-right font-semibold tabular-nums whitespace-nowrap">{formatEuro(Math.round((quad.channelsTotal - quad.cashLine) * 100) / 100)}</td></tr>
-                  <tr className="border-b border-slate-200"><td className="py-1.5">Contanti incassati{(quad.cashDifference ?? 0) < 0 ? ' (come dice il cassetto)' : ''}</td><td className="py-1.5 text-right font-semibold tabular-nums whitespace-nowrap">{formatEuro(Math.round((quad.cashLine + Math.min(quad.cashDifference ?? 0, 0)) * 100) / 100)}</td></tr>
+                  <tr className="border-b border-slate-200"><td className="py-1.5">Contanti incassati{correzioneCassetto(quad.cashDifference, prevCashDifference) !== 0 ? ' (come dice il cassetto)' : ''}</td><td className="py-1.5 text-right font-semibold tabular-nums whitespace-nowrap">{formatEuro(Math.round((quad.cashLine + correzioneCassetto(quad.cashDifference, prevCashDifference)) * 100) / 100)}</td></tr>
                   {quad.invoicesTotal > 0 && <tr className="border-b border-slate-200"><td className="py-1.5">Meno le fatture (non sono scontrini)</td><td className="py-1.5 text-right font-semibold tabular-nums whitespace-nowrap">−{formatEuro(quad.invoicesTotal)}</td></tr>}
                   <tr className="bg-red-50 text-red-800 font-bold"><td className="py-1.5 px-1">Incassato senza scontrino</td><td className="py-1.5 px-1 text-right tabular-nums whitespace-nowrap">{formatEuro(senzaScontrino)}</td></tr>
                 </tbody>

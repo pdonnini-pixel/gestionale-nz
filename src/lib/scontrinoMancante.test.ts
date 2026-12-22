@@ -68,8 +68,11 @@ describe('incassatoSenzaScontrino', () => {
   it('Valdichiana 20/12: 92,96 incassati senza scontrino', () => {
     expect(incassatoSenzaScontrino(base)).toBe(92.96)
   })
-  it('contanti in più nel cassetto (fondo sbagliato ieri): differenza di cassa, niente blocco', () => {
-    expect(incassatoSenzaScontrino({ ...base, channelsTotal: 11001.03, cashDifference: 434 })).toBeNull()
+  it('contanti in più nel cassetto con ammanco uguale ieri (fondo sbagliato): niente blocco', () => {
+    expect(incassatoSenzaScontrino({ ...base, channelsTotal: 11001.03, cashDifference: 434, cashDifferencePrev: -434 })).toBeNull()
+  })
+  it('contanti in più nel cassetto senza spiegazione: blocca', () => {
+    expect(incassatoSenzaScontrino({ ...base, channelsTotal: 11001.03, cashDifference: 434 })).toBe(434)
   })
   it('contanti scritti in più ma il cassetto non li ha: niente blocco', () => {
     expect(incassatoSenzaScontrino({ ...base, cashDifference: -92.96 })).toBeNull()
@@ -153,7 +156,10 @@ describe('50 euro in contanti senza scontrino', () => {
   it('scritti nella riga Contanti: blocca', () => {
     expect(incassatoSenzaScontrino({ ...base, channelsTotal: 1050, cashDifference: 0, cashCollected: 350 })).toBe(50)
   })
-  it('solo nel conteggio del cassetto: non blocca, resta una differenza di cassa', () => {
-    expect(incassatoSenzaScontrino({ ...base, channelsTotal: 1000, cashDifference: 50, cashCollected: 300 })).toBeNull()
+  it('solo nel conteggio del cassetto: blocca anche così', () => {
+    expect(incassatoSenzaScontrino({ ...base, channelsTotal: 1000, cashDifference: 50, cashCollected: 350 })).toBe(50)
+  })
+  it('pochi euro in più nel cassetto: resto sbagliato, niente blocco', () => {
+    expect(incassatoSenzaScontrino({ ...base, channelsTotal: 1000, cashDifference: 3, cashCollected: 303 })).toBeNull()
   })
 })
