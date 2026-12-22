@@ -756,6 +756,7 @@ export const periodoModa = (r: Relazione) => r.meseModa ? (r.meseModa === 1 ? 'g
  * Frasi pronte, scritte dai numeri. Ogni frase nasce da un dato della pagina; si scrivono solo i
  * confronti in cui l'azienda migliora, oppure fatti senza confronto (dove siamo, chi vende di più).
  * I numeri peggiori restano visibili nelle tabelle: le frasi non li nascondono, non li raccontano.
+ * Fa eccezione il risultato dell'anno: si dice sempre, anche quando peggiora (Patrizio, 22/12/2026).
  */
 export function frasiAssemblea(r: Relazione): string[] {
   const out: string[] = []
@@ -784,7 +785,7 @@ export function frasiAssemblea(r: Relazione): string[] {
     const cosa = ra.fonte === 'budget' ? `il risultato dell'anno proiettato in Budget & Controllo è` : 'la stima del risultato è'
     if (ra.risultato < 0 && p.risultato < 0 && crescita != null && crescita >= 30 && pctOra > pctPrima)
       out.push(`Con ricavi ${ra.fonte === 'budget' ? 'proiettati' : 'stimati'} per ${euro(ra.ricavi)} contro ${euro(p.ricavi)} del ${r.anno - 1} (+${nf1.format(crescita)}%), ${cosa} ${ris(ra.risultato)}, contro ${ris(p.risultato)} dell'anno prima: la perdita sui ricavi scende dal ${nf1.format(-pctPrima)}% al ${nf1.format(-pctOra)}%.${resa && resa.atteso < ra.risultato ? ` Con la resa del ${r.anno - 1}, gli stessi ricavi avrebbero portato una perdita di ${euro(-resa.atteso)}.` : ''}`)
-    else if (ra.risultato > p.risultato) out.push(`${ra.fonte === 'budget' ? `Il risultato ${r.anno} proiettato in Budget & Controllo` : `La stima del risultato ${r.anno}`} è ${ris(ra.risultato)}, contro ${ris(p.risultato)} del ${r.anno - 1}, su ricavi per ${euro(ra.ricavi)} contro ${euro(p.ricavi)}.`)
+    else out.push(`${ra.fonte === 'budget' ? `Il risultato ${r.anno} proiettato in Budget & Controllo` : `La stima del risultato ${r.anno}`} è ${ris(ra.risultato)}, contro ${ris(p.risultato)} del ${r.anno - 1}${ra.risultato < p.risultato ? ` (${euro(p.risultato - ra.risultato)} peggio)` : ''}, su ricavi per ${euro(ra.ricavi)} contro ${euro(p.ricavi)}.`)
   }
   return out
 }

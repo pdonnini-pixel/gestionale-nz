@@ -432,7 +432,7 @@ export default function RelazioneSoci() {
       )}
 
       {/* Frasi */}
-      <Scheda titolo="Frasi per l'assemblea" sotto="Scritte dai numeri di questa pagina. Raccontano solo i confronti in cui l'azienda migliora: gli altri numeri restano nelle tabelle."
+      <Scheda titolo="Frasi per l'assemblea" sotto="Scritte dai numeri di questa pagina. Raccontano i confronti in cui l'azienda migliora e, sempre, il risultato dell'anno: gli altri numeri restano nelle tabelle."
         destra={frasi.length > 0 && <button onClick={copia} className="flex items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50">{copiato ? <><Check size={14} /> Copiate</> : <><Copy size={14} /> Copia le frasi</>}</button>}>
         {frasi.length === 0 ? <div className="text-sm text-slate-500">Nessun confronto in miglioramento da raccontare per questo periodo.</div> : (
           <ul className="list-disc space-y-1.5 pl-5 text-sm text-slate-800">{frasi.map(f => <li key={f}>{f}</li>)}</ul>

@@ -146,6 +146,15 @@ describe('costruisciRelazione', () => {
     const peggio = costruisciRelazione(costruisciCruscotto(cruscotto()), { ...relazione(), persone: [{ o: 'A', prima: 9, ora: 4 }] })
     expect(frasiAssemblea(peggio).some(x => x.includes('Lavorano con noi'))).toBe(false)
   })
+  it('il risultato dell\'anno si dice sempre, anche quando peggiora', () => {
+    const con = (ora: number, prima: number) => frasiAssemblea({
+      ...r, proiezione: null, stima: { ...r.stima, ricavi: 1000, risultato: ora }, primaNumeri: { ...r.primaNumeri, ricavi: 1100, risultato: prima },
+    } as unknown as typeof r).filter(x => x.startsWith('La stima del risultato'))
+    expect(con(-300, -100)).toEqual(['La stima del risultato 2026 è una perdita di 300 €, contro una perdita di 100 € del 2025 (200 € peggio), su ricavi per 1.000 € contro 1.100 €.'])
+    expect(con(50, 80)[0]).toContain('un utile di 50 €, contro un utile di 80 € del 2025 (30 € peggio)')
+    expect(con(80, 50)[0]).not.toContain('peggio')
+    expect(con(50, 50)).toHaveLength(1)
+  })
 })
 
 describe('mesi senza ricavi caricati', () => {
