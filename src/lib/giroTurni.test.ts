@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { REGOLE_DEFAULT, type GiornoPiano } from './turni';
 import {
   avvisiDelGiro, avvisiFerie, avvisiSaldo, conModifiche, contestoConProposte, costruisciContesto, oreProposte, propostaInParole, senzaTurniInFerie, differenze, inOrdine, livelloDi, oreDisponibiliSettimana,
-  oreMancantiSettimana, pausaDelTurno, sottoModaDelGiorno, versoTurno, type ContestoGiro, type TurnoGiro,
+  oreMancantiSettimana, oreSettimanaIntera, pausaDelTurno, sottoModaDelGiorno, versoTurno, type ContestoGiro, type TurnoGiro,
 } from './giroTurni';
 
 // Il giro del piano turni (03/12/2026): il contesto fotografato all'invio deve bastare alla pagina
@@ -76,6 +76,35 @@ describe('il contesto del giro', () => {
     expect(oreDisponibiliSettimana(dic.persone[1], '2026-12-28', DICEMBRE, dic)).toBe(20); // 24 - 24/6
     // in Sede vale la regola sua (festeOre, /5), non questa
     expect(oreDisponibiliSettimana(bea, '2026-12-21', DICEMBRE, { ...ctx, regole: { ...ctx.regole, ufficio: true } })).toBe(24);
+  });
+});
+
+describe('le ore della settimana intera (22/12/2026, stessi numeri della pagina dell\'HR)', () => {
+  it('settimana di Capodanno a Barberino: ore dell\'altro mese, festivo gia\' pagato e straordinario', () => {
+    // Clementi, 35 ore: 13,5 a dicembre, 16 a gennaio, il 1° gennaio chiuso
+    const GENNAIO = Array.from({ length: 31 }, (_, i) => `2027-01-${String(i + 1).padStart(2, '0')}`);
+    const ctx = costruisciContesto({
+      mese: '2027-01', dateMese: GENNAIO,
+      giorniBase: ['2026-12-28', '2026-12-29', '2026-12-30', '2026-12-31', ...GENNAIO].map((d) => giorno(d, d === '2027-01-01' ? { chiuso: true } : {})),
+      atteso: new Map(), extra: new Map(), regole: R,
+      persone: [{ id: 'cla', nome: 'Clementi', oreSett: 35, nonDisponibile: new Set(['2027-01-01']), ferieOre: new Map(), trasfOre: new Map() }],
+      oreFuoriMese: new Map([['cla', new Map([['2026-12-28', 8], ['2026-12-30', 5.5]])]]),
+      guida: { responsabile: 'cla', vice: null }, giornoLibero: new Map(), lunediPrima: [], fonte: 'fasce',
+      turniFuori: [
+        { employee_id: 'cla', data: '2026-12-28', inizio: '10:00:00', fine: '18:30:00', pausa_minuti: 30 },
+        { employee_id: 'altra', data: '2026-12-29', inizio: '10:00:00', fine: '18:30:00', pausa_minuti: 30 },
+        { employee_id: 'cla', data: '2027-01-02', inizio: '11:00:00', fine: '20:00:00', pausa_minuti: 30 },
+      ],
+    });
+    // solo i turni dell'altro mese, solo delle persone del giro, con gli orari corti
+    expect(ctx.turniFuori).toEqual([{ employee_id: 'cla', data: '2026-12-28', inizio: '10:00', fine: '18:30', pausa_minuti: 30 }]);
+    const turni = [t('cla', '2027-01-02', '11:00', '20:00', 30), t('cla', '2027-01-03', '11:00', '19:00', 30)];
+    const ore = oreSettimanaIntera(ctx, turni, '2026-12-28', 'cla');
+    expect(ore.fatte).toBe(29.5);
+    expect(ore.fuori).toBe(13.5);
+    expect(ore.contratto).toBe(35);
+    expect(ore.chiuse).toBeCloseTo(35 / 6, 5);
+    expect(ore.dovute).toBeCloseTo(35 - 35 / 6, 5); // 29 h 10': 20' di straordinario, niente da assegnare
   });
 });
 

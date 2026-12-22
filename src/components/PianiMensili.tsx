@@ -58,6 +58,7 @@ import { caricaGiroDelPiano, type AssenzaGiro, type Giro, type ModificaGiro } fr
 import {
   pianificaMese, proponiFerie, oreFerieGiorno, suggerisciFinestre, trafficoAtteso, tipoDelGiorno, ETICHETTE_REGOLA, NOMI_MESE,
   type EsitoPianoMese, type SettimanaPiano, type FeriaProposta, type FinestraSuggerita, type PersonaPiano, type RegolaWeekend,
+  giorniLavorativiSettimana,
 } from '../lib/pianoMensile';
 
 type Props = {
@@ -286,6 +287,9 @@ export default function PianiMensili({ companyId, outletId, nomeNegozio, dati, p
   // Dove mettere le ore che avanzano: le finestre migliori del mese (traffico MODA).
   const [dove, setDove] = useState<{ employeeId: string; nome: string; ore: number; finestre: FinestraSuggerita[] | null; residui?: Record<string, number> } | null>(null);
   const [proposta, setProposta] = useState<{ employeeId: string; nome: string; ore: number; giorni: FeriaProposta[] } | null>(null);
+  // i giorni a negozio chiuso delle settimane intere del mese (anche dell'altro mese): il loro
+  // contratto e' gia' pagato, come in contrattoIntero del motore e nel giro (22/12/2026)
+  const [chiusiSettimane, setChiusiSettimane] = useState<Set<string>>(new Set());
   const [giorniApertura, setGiorniApertura] = useState<Map<string, { apre: number; chiude: number; chiuso: boolean; chiusura?: { dalle: number; alle: number }; speciale?: boolean; evento?: string | null }>>(new Map());
   // eventi e giorni speciali del calendario: chi ha «anche i giorni speciali» lavora anche fuori dai suoi giorni (494)
   const specialeIl = (d: string) => { const g = giorniApertura.get(d); return !!g && (!!g.speciale || !!g.evento); };
@@ -370,7 +374,7 @@ export default function PianiMensili({ companyId, outletId, nomeNegozio, dati, p
         const [rr, oo, sp] = await Promise.all([
           supabase.from('outlet_shift_rules').select('*').eq('outlet_id', outletId).maybeSingle(),
           supabase.from('outlet_opening_hours').select('*').eq('outlet_id', outletId),
-          supabase.from('outlet_special_days').select('*').eq('outlet_id', outletId).gte('data', dateMese[0]).lte('data', dateMese[dateMese.length - 1]),
+          supabase.from('outlet_special_days').select('*').eq('outlet_id', outletId).gte('data', lunediDi(dateMese[0])).lte('data', giorniDellaSettimana(lunediDi(dateMese[dateMese.length - 1]))[6]),
         ]);
         if (!vivo) return;
         const regoleQui = regoleDellaSede(regoleDaRiga(rr.data as Parameters<typeof regoleDaRiga>[0]), sede);
@@ -394,6 +398,13 @@ export default function PianiMensili({ companyId, outletId, nomeNegozio, dati, p
         // se la lettura non riesce l'editor resta sull'orario di apertura (i turni delle 9 si rifiutano, non si perdono)
         const serviziQui = await caricaServizi(outletId, dateMese[0], dateMese[dateMese.length - 1]).catch(() => null);
         if (!vivo) return;
+        {
+          const dateSett = [...new Set(dateMese.map(lunediDi))].flatMap(giorniDellaSettimana);
+          setChiusiSettimane(new Set(costruisciGiorni(dateSett,
+            (oo.data as { giorno: number; chiuso: boolean; apre: string | null; chiude: string | null }[]) ?? [], [],
+            (sp.data as { data: string; chiuso: boolean; apre: string | null; chiude: string | null; persone_extra: number; nota: string | null }[]) ?? [], [], apertura, opzioniGiorni(regoleQui))
+            .filter((g) => g.chiuso).map((g) => g.data)));
+        }
         setGiorniApertura(new Map(costruisciGiorni(dateMese,
           (oo.data as { giorno: number; chiuso: boolean; apre: string | null; chiude: string | null }[]) ?? [], [],
           (sp.data as { data: string; chiuso: boolean; apre: string | null; chiude: string | null; persone_extra: number; nota: string | null }[]) ?? [], [], apertura, opzioniGiorni(regoleQui))
@@ -607,6 +618,8 @@ export default function PianiMensili({ companyId, outletId, nomeNegozio, dati, p
       persone: righe.map((r) => r.giro), oreFuoriMese: conTrasferteFuori(b.oreFuoriMese),
       guida: { responsabile: nuove.responsabile, vice: nuove.vice }, giornoLibero: nuove.giornoLibero,
       riposi: nuove.riposi, lunediPrima: nuove.lunediPrima, chiavi: nuove.chiavi, fonte: b.fonte,
+      // i turni dell'altro mese nelle settimane a cavallo, per vederli in grigio nel giro (22/12/2026)
+      turniFuori: altroMeseLetto ? turniAltroMese.filter((x) => x.outlet_id === outletId) : undefined,
     });
   };
   const calcolaPiano = (b: BaseMese, regola: RegolaWeekend, ipotesi?: Simulazione, ferieTolte?: Set<string>,
@@ -1145,6 +1158,15 @@ export default function PianiMensili({ companyId, outletId, nomeNegozio, dati, p
   // contratto» e «ore programmate», nient'altro): quelle della settimana (nelle
   // settimane a cavallo la parte di questo mese) meno ferie, permessi e trasferte
   // di adesso nei giorni del mese.
+  // Le ore che i giorni a negozio chiuso della settimana tolgono al contratto (il festivo e' gia'
+  // pagato): stesso conto di contrattoIntero nel motore e di oreChiuse nel giro (Patrizio, 22/12/2026:
+  // la referente e l'HR vedevano numeri diversi per la settimana di Capodanno).
+  const oreChiuseSettimana = (lun: string, oreSett: number): number => {
+    const settimana = giorniDellaSettimana(lun);
+    if (!settimana.some((d) => chiusiSettimane.has(d))) return 0;
+    const giorni = giorniLavorativiSettimana(settimana, (d) => !chiusiSettimane.has(d), !regolePiano.ufficio);
+    return oreSett - oreSett * Math.min(1, giorni / (regolePiano.giorniLavoroMax || 6));
+  };
   const contrattoSettimanaOra = (employeeId: string, lun: string, oreSett: number | null): number | null => {
     const r = pianoAperto?.riepilogo.persone?.[employeeId];
     if (oreSett == null || r?.riserva) return null;
@@ -1154,7 +1176,7 @@ export default function PianiMensili({ companyId, outletId, nomeNegozio, dati, p
     // dell'altro mese (30/11/2026): quella salvata nel piano può essere vecchia.
     const fuori = settimana.filter((d) => !d.startsWith(mese));
     const lorde = quotaSettimanaDelMese({
-      oreSett, salvata: r?.settimane?.[lun], giorniNelMese: giorni.length,
+      oreSett: oreSett - oreChiuseSettimana(lun, oreSett), salvata: r?.settimane?.[lun], giorniNelMese: giorni.length,
       // le trasferte dei giorni dell'altro mese contano come lavoro gia' fatto, come nel motore (conTrasferteFuori)
       altroMeseHaTurni: altroMeseLetto && (turniAltroMese.some((x) => fuori.includes(x.data)) || trasferte.some((x) => fuori.includes(x.data))),
       oreTurniFuori: turniAltroMese.filter((x) => x.employee_id === employeeId && fuori.includes(x.data))
@@ -2545,6 +2567,7 @@ export default function PianiMensili({ companyId, outletId, nomeNegozio, dati, p
                                 const anticipate = riga.nuova ? 0 : anticipoSettimana(riga.id, lun, riga.turni, riga.oreSett);
                                 const fuoriSett = riga.nuova || daContratto == null ? 0 : oreFuoriMese(riga.id, lun);
                                 const assenze = riga.nuova || daContratto == null ? 0 : assenzeSettimanaOra(riga.id, lun);
+                                const chiuseSett = riga.nuova || daContratto == null || riga.oreSett == null ? 0 : oreChiuseSettimana(lun, riga.oreSett);
                                 const scarto = daContratto == null ? 0 : programmate - daContratto - anticipate;
                                 return (
                                   <tr key={riga.id} className={riga.nuova ? 'bg-violet-50/40' : ''}>
@@ -2583,7 +2606,8 @@ export default function PianiMensili({ companyId, outletId, nomeNegozio, dati, p
                                       {fuoriSett > 0.25 && <span className="block text-[10px] text-slate-500">di cui {fmt(fuoriSett)} h nell'altro mese</span>}
                                       {daContratto != null ? (
                                         <>
-                                          <span className="block text-[10px] text-slate-500">di {fmt(daContratto + fuoriSett + assenze)} h da contratto</span>
+                                          <span className="block text-[10px] text-slate-500">di {fmt(daContratto + fuoriSett + assenze + chiuseSett)} h da contratto</span>
+                                          {chiuseSett > 0.25 && <span className="block text-[10px] text-slate-500">{fmt(chiuseSett)} h di festivo o chiusura, già pagate</span>}
                                           {Math.abs(scarto) <= 0.25 ? <span className="block text-[10px] text-emerald-700 font-semibold">in linea</span>
                                             : scarto < 0 ? <span className="block text-[10px] text-slate-700 font-semibold">{fmt(-scarto)} h da assegnare</span>
                                               : <span className="block text-[10px] text-amber-800 font-semibold">{fmt(scarto)} h in più</span>}

@@ -8,9 +8,9 @@
 
 import type { ReactNode } from 'react'
 import { festivitaItaliane } from '../lib/ferieRichiesta'
-import { giornoIso, giorniDellaSettimana, NOMI_GIORNO_BREVI, oreEMinuti } from '../lib/turni'
+import { giornoIso, giorniDellaSettimana, NOMI_GIORNO_BREVI, oreEMinuti, oreLavorate } from '../lib/turni'
 import {
-  chiaveGiorno, giornoInParole, livelloDi, oreMancantiSettimana, oreSettimanaPersona, versoTurno,
+  chiaveGiorno, giornoInParole, livelloDi, oreMancantiSettimana, oreSettimanaIntera, versoTurno,
   type AvvisoGiro, type ContestoGiro, type LivelloAvviso, type TurnoGiro,
 } from '../lib/giroTurni'
 import type { FerieGiro } from '../lib/giroTurniDb'
@@ -103,9 +103,10 @@ export default function SettimanaGiro(props: SettimanaGiroProps) {
           </thead>
           <tbody>
             {ctx.persone.map((p) => {
-              const ore = oreSettimanaPersona(ctx, turni, lunedi, p.id)
+              // ore della settimana intera, con gli stessi conti del piano del mese dell'HR (22/12/2026)
+              const ore = oreSettimanaIntera(ctx, turni, lunedi, p.id)
               const manca = oreMancantiSettimana(p, tutti, lunedi, dateMese, ctx)
-              const oltre = p.oreSett != null && ore.fatte > ore.disponibili + 0.25
+              const oltre = p.oreSett != null && ore.fatte > ore.dovute + 0.25
               const preferiti = ctx.riposi?.preferiti?.[p.id] ?? []
               // senza il PIN il negozio ha solo nomi e turni: niente ore, ferie e giorni non disponibili
               const nonDisp = p.nonDisponibile ?? []
@@ -114,7 +115,20 @@ export default function SettimanaGiro(props: SettimanaGiroProps) {
                   <td className="px-2 py-2 font-medium text-slate-800 whitespace-nowrap sticky left-0 bg-white">{p.nome}</td>
                   {date.map((d) => {
                     const g = ctx.giorni.find((x) => x.data === d)
-                    if (!g) return <td key={d} className="px-2 py-2 text-center text-slate-300">·</td>
+                    // giorni dell'altro mese: in grigio, in sola lettura, con i turni che valgono
+                    // (come nel piano del mese dell'HR, Patrizio 22/12/2026)
+                    if (!g) {
+                      const suoi = (ctx.turniFuori ?? []).filter((t) => t.employee_id === p.id && t.data === d)
+                      const oreF = Number(p.oreFuori?.[d] ?? 0)
+                      return (
+                        <td key={d} className="px-1 py-1 text-center">
+                          {suoi.length
+                            ? <div className="rounded-md bg-slate-100 px-1 py-1.5 text-slate-500">{suoi.map((t) => <div key={t.inizio}>{t.inizio}-{t.fine}</div>)}<div className="text-[10px]">{oreEMinuti(suoi.reduce((a, t) => a + oreLavorate(versoTurno(t)), 0))}</div></div>
+                            : oreF > 0 ? <div className="rounded-md bg-slate-100 px-1 py-1.5 text-slate-500">{oreEMinuti(oreF)}</div>
+                            : <span className="text-slate-300">·</span>}
+                        </td>
+                      )
+                    }
                     const del = turni.filter((t) => t.employee_id === p.id && t.data === d)
                     const ferie = props.ferie?.find((f) => f.employee_id === p.id && f.data === d)
                     const cambiato = props.cambiati?.has(chiaveGiorno(p.id, d)) ?? false
@@ -141,7 +155,9 @@ export default function SettimanaGiro(props: SettimanaGiroProps) {
                     )
                   })}
                   <td className={`px-2 py-2 text-right whitespace-nowrap ${manca > 0 ? 'bg-red-50 text-red-700 font-semibold' : oltre ? 'text-amber-700 font-semibold' : 'text-slate-600'}`}>
-                    {oreEMinuti(ore.fatte)}{p.oreSett != null ? ` / ${oreEMinuti(ore.disponibili)}` : ''}
+                    {oreEMinuti(ore.fatte)}{p.oreSett != null ? ` di ${oreEMinuti(ore.contratto ?? 0)}` : ''}
+                    {ore.fuori > 0.01 && <span className="block text-[10px] font-normal text-slate-500">di cui {oreEMinuti(ore.fuori)} nell'altro mese</span>}
+                    {ore.chiuse > 0.01 && <span className="block text-[10px] font-normal text-slate-500">{oreEMinuti(ore.chiuse)} di festivo o chiusura, già pagate</span>}
                     {manca > 0 && <span className="block text-[10px]">mancano {oreEMinuti(manca)}</span>}
                     {dellaPersona(p.id).map((a, i) => <Segno key={i} a={a} />)}
                   </td>

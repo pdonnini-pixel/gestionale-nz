@@ -55,6 +55,9 @@ export interface ContestoGiro {
   chiavi?: { apre: string[]; chiude: string[] };
   /** i giorni a negozio chiuso dell'altro mese nelle settimane a cavallo (22/12/2026; i giri di prima non li hanno) */
   chiusiFuori?: string[];
+  /** i turni che valgono nei giorni dell'altro mese delle settimane a cavallo, per vederli in grigio
+   * come nel piano del mese (Patrizio, 22/12/2026; i giri di prima hanno solo le ore, in oreFuori) */
+  turniFuori?: TurnoGiro[];
   /** da dove viene il fabbisogno, in parole */
   fonte: string;
 }
@@ -128,6 +131,7 @@ export function costruisciContesto(args: {
   lunediPrima: string[];
   chiavi?: { apre: Set<string>; chiude: Set<string> };
   fonte: string;
+  turniFuori?: TurnoGiro[];
 }): ContestoGiro {
   const nelMese = new Set(args.dateMese);
   const base = args.giorniBase.filter((g) => nelMese.has(g.data));
@@ -166,6 +170,12 @@ export function costruisciContesto(args: {
       const nelleSettimane = new Set(settimane.flatMap(giorniDellaSettimana));
       return args.giorniBase.filter((g) => g.chiuso && !nelMese.has(g.data) && nelleSettimane.has(g.data)).map((g) => g.data).sort();
     })(),
+    ...(args.turniFuori ? { turniFuori: (() => {
+      const nelleSettimane = new Set(settimane.flatMap(giorniDellaSettimana));
+      const chi = new Set(args.persone.map((p) => p.id));
+      return args.turniFuori.filter((t) => nelleSettimane.has(t.data) && !nelMese.has(t.data) && chi.has(t.employee_id))
+        .map((t) => ({ employee_id: t.employee_id, data: t.data, inizio: t.inizio.slice(0, 5), fine: t.fine.slice(0, 5), pausa_minuti: t.pausa_minuti ?? 0 }));
+    })() } : {}),
     fonte: args.fonte,
   };
 }
@@ -329,8 +339,10 @@ export function avvisiDelGiro(ctx: ContestoGiro, turniGiro: TurnoGiro[]): Avviso
         out.push({ regola: 'straordinario', data: null, employeeId: p.id, settimana: lunedi, testo: `${p.nome}: settimana del ${Number(lunedi.slice(8))}/${Number(lunedi.slice(5, 7))}, ${oreEMinuti(oltre)} di straordinario` });
       }
       const manca = oreMancantiSettimana(p, delle, lunedi, dateMese, ctx);
+      // i conti si scrivono sulla settimana intera, come nel piano del mese dell'HR (22/12/2026)
+      const fuoriP = somma(p.oreFuori, giorniDellaSettimana(lunedi).filter((d) => !dateMese.includes(d)));
       if (manca > 0) {
-        out.push({ regola: 'ore_contratto', data: null, employeeId: p.id, settimana: lunedi, testo: `${p.nome}: settimana del ${Number(lunedi.slice(8))}/${Number(lunedi.slice(5, 7))}, ${oreEMinuti(fatte)} su ${oreEMinuti(oreDisponibiliSettimana(p, lunedi, dateMese, ctx))} di contratto: mancano ${oreEMinuti(manca)}, da mettere in un turno o da proporre come permesso` });
+        out.push({ regola: 'ore_contratto', data: null, employeeId: p.id, settimana: lunedi, testo: `${p.nome}: settimana del ${Number(lunedi.slice(8))}/${Number(lunedi.slice(5, 7))}, ${oreEMinuti(fatte + fuoriP)} su ${oreEMinuti(oreDisponibiliSettimana(p, lunedi, dateMese, ctx) + fuoriP)} da fare nella settimana: mancano ${oreEMinuti(manca)}, da mettere in un turno o da proporre come permesso` });
       }
     }
   }
@@ -393,6 +405,26 @@ export function oreSettimanaPersona(ctx: ContestoGiro, turni: TurnoGiro[], luned
   const fatte = turni.filter((t) => t.employee_id === employeeId && settimana.includes(t.data)).reduce((a, t) => a + oreLavorate(versoTurno(t)), 0);
   const dateMese = ctx.giorni.map((g) => g.data);
   return { fatte, disponibili: p ? oreDisponibiliSettimana(p, lunedi, dateMese, ctx) : 0, contratto: p?.oreSett ?? null };
+}
+
+/**
+ * Le ore della settimana intera di una persona, giorni dell'altro mese compresi, con gli stessi
+ * conti del piano del mese per l'HR (Patrizio, 22/12/2026: «la referente vede numeri diversi»):
+ * fatte = turni del giro + ore gia' nei turni dell'altro mese; contratto = ore settimanali;
+ * chiuse = la quota dei giorni a negozio chiuso (il festivo e' gia' pagato); dovute = contratto
+ * meno chiuse, ferie e trasferte. Lo scarto fatte - dovute e' lo straordinario (o le ore che mancano).
+ */
+export function oreSettimanaIntera(ctx: ContestoGiro, turni: TurnoGiro[], lunedi: string, employeeId: string): { fatte: number; fuori: number; dovute: number; chiuse: number; contratto: number | null } {
+  const p = ctx.persone.find((x) => x.id === employeeId);
+  const settimana = giorniDellaSettimana(lunedi);
+  const dateMese = ctx.giorni.map((g) => g.data);
+  const qui = settimana.filter((d) => dateMese.includes(d));
+  const fuoriDate = settimana.filter((d) => !dateMese.includes(d));
+  const nelMese = turni.filter((t) => t.employee_id === employeeId && qui.includes(t.data)).reduce((a, t) => a + oreLavorate(versoTurno(t)), 0);
+  const fuori = p ? somma(p.oreFuori, fuoriDate) : 0;
+  if (!p || p.oreSett == null) return { fatte: nelMese + fuori, fuori, dovute: 0, chiuse: 0, contratto: null };
+  const chiuse = somma(oreChiuse(p, ctx), settimana);
+  return { fatte: nelMese + fuori, fuori, dovute: oreDisponibiliSettimana(p, lunedi, dateMese, ctx) + fuori, chiuse, contratto: p.oreSett };
 }
 
 /** Gli orari sulle mezz'ore fra apertura e chiusura del giorno, per le tendine dell'editor. */
