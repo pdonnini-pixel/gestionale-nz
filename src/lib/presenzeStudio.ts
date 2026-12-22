@@ -131,6 +131,12 @@ export interface DatiStudio {
   eventi: EventoStudio[]
   /** negozio -> 'MM-DD' della festa del patrono */
   patroni: Map<string, string>
+  /**
+   * Ultimo giorno da riempire ('YYYY-MM-DD'), per un file di prova su una parte del mese
+   * (es. 1-15 gennaio 2027, prova con lo studio). I giorni dopo restano vuoti, il foglio ha
+   * comunque tutte le colonne del mese. Assente = tutto il mese.
+   */
+  finoAl?: string
 }
 
 export interface PresenzePersona {
@@ -214,7 +220,9 @@ const arrotonda = (n: number) => Math.round(n * 100) / 100
 export function presenzeDelMese(dati: DatiStudio): EsitoStudio {
   const giorni = giorniDelMese(dati.mese)
   const primo = giorni[0]
-  const ultimo = giorni[giorni.length - 1]
+  const fineMese = giorni[giorni.length - 1]
+  const ultimo = dati.finoAl && dati.finoAl >= giorni[0] && dati.finoAl < fineMese ? dati.finoAl : fineMese
+  const nGiorni = giorni.indexOf(ultimo) + 1
   const dalCarico = inizioCaricamento(dati.mese)
   const festeNaz = { ...festivitaItaliane(Number(dati.mese.slice(0, 4))), ...festivitaItaliane(Number(dalCarico.slice(0, 4))) }
   const avvisi: string[] = []
@@ -341,19 +349,20 @@ export function presenzeDelMese(dati: DatiStudio): EsitoStudio {
     }
 
     // riposi dentro un periodo di assenza a giornata: 0 nella riga della causale
-    for (let i = 0; i < giorni.length; i++) {
+    for (let i = 0; i < nGiorni; i++) {
       const d = giorni[i]
       if (giornataDi.has(d) || !inForza(d) || righe.get('ORD')![i] !== null || lungaDel(d)) continue
       let prima: CodiceRiga | undefined
       for (let k = i - 1; k >= 0; k--) { if (giornataDi.has(giorni[k])) { prima = giornataDi.get(giorni[k]); break } if (righe.get('ORD')![k] !== null) break }
       let dopo: CodiceRiga | undefined
-      for (let k = i + 1; k < giorni.length; k++) { if (giornataDi.has(giorni[k])) { dopo = giornataDi.get(giorni[k]); break } if (righe.get('ORD')![k] !== null) break }
+      for (let k = i + 1; k < nGiorni; k++) { if (giornataDi.has(giorni[k])) { dopo = giornataDi.get(giorni[k]); break } if (righe.get('ORD')![k] !== null) break }
       if (prima && prima === dopo && righe.get(prima)![i] === null) metti(prima, i, 0)
     }
 
     const avvisiPersona: string[] = []
-    const lavorati = giorni.filter((d) => (ore.get(d) ?? 0) > 0 && inForza(d)).length
-    if (!lavorati && !chiamata && giorni.some((d) => inForza(d) && !lungaDel(d) && !assenzeGiorno.get(d)?.length)) avvisiPersona.push('nessun turno ufficiale nel mese')
+    const giorniUsati = giorni.slice(0, nGiorni)
+    const lavorati = giorniUsati.filter((d) => (ore.get(d) ?? 0) > 0 && inForza(d)).length
+    if (!lavorati && !chiamata && giorniUsati.some((d) => inForza(d) && !lungaDel(d) && !assenzeGiorno.get(d)?.length)) avvisiPersona.push('nessun turno ufficiale nel mese')
     persone.push({ persona: p, righe, avvisi: avvisiPersona })
   }
 
@@ -404,8 +413,10 @@ export function foglioStudio(esito: EsitoStudio, mese: string, int: Intestazione
 }
 
 /** Nome del file come quello dello studio: RILXLS_<codice>_<mm>-<aaaa>.xls */
-export function nomeFileStudio(codice: string, mese: string): string {
-  return `RILXLS_${codice || 'azienda'}_${mese.slice(5, 7)}-${mese.slice(0, 4)}.xls`
+export function nomeFileStudio(codice: string, mese: string, finoAl?: string): string {
+  // file di prova su una parte del mese: lo dice il nome, così non si confonde con quello vero
+  const parte = finoAl && finoAl.startsWith(mese) ? `_fino-al-${finoAl.slice(8, 10)}` : ''
+  return `RILXLS_${codice || 'azienda'}_${mese.slice(5, 7)}-${mese.slice(0, 4)}${parte}.xls`
 }
 
 // ─── Turni ufficiali ────────────────────────────────────────────────────

@@ -32,6 +32,7 @@ describe('calendario', () => {
   })
   it('nome del file come quello dello studio', () => {
     expect(nomeFileStudio('071041', MESE)).toBe('RILXLS_071041_11-2026.xls')
+    expect(nomeFileStudio('071041', MESE, '2026-11-15')).toBe('RILXLS_071041_11-2026_fino-al-15.xls')
   })
 })
 
@@ -199,6 +200,24 @@ describe('regole dello studio', () => {
     const e = presenzeDelMese(d)
     expect(e.avvisi.join(' ')).toContain('aspettativa')
     expect(rigaAssenzaLunga('Malattia lunga')).toBe('MA')
+  })
+})
+
+describe('fino al giorno', () => {
+  it('prova sui primi 15 giorni: dopo il 15 tutto vuoto, colonne del mese intere', () => {
+    const turni = ['2026-11-12', '2026-11-16', '2026-11-20'].map((x) => turno(x, '10:00', '18:00'))
+    const assenze = [{ employee_id: 'p1', data: '2026-11-18', voce: 'F01', tipo: 'giornata', ore: 8 }]
+    const d = dati({ turni, assenze, finoAl: '2026-11-15', persone: [persona({ cessazione: '2026-11-25' })] })
+    const e = presenzeDelMese(d)
+    expect(e.giorni).toHaveLength(30)
+    const p = e.persone[0]
+    expect(p.righe.get('ORD')![g(12)]).toBe(8)
+    for (const c of ['ORD', 'FE', 'AH', 'LDM'] as const) expect(p.righe.get(c)!.slice(15).every((v) => v === null)).toBe(true)
+  })
+
+  it('fino al giorno fuori dal mese: vale il mese intero', () => {
+    const d = dati({ turni: [turno('2026-11-30', '10:00', '18:00')], finoAl: '2026-12-15' })
+    expect(riga(d, 'ORD')[g(30)]).toBe(8)
   })
 })
 

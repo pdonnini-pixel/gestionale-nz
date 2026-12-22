@@ -40,7 +40,7 @@ function fineMese(m: string): string {
   return `${m}-${String(new Date(Date.UTC(a, mm, 0)).getUTCDate()).padStart(2, '0')}`
 }
 
-async function carica(companyId: string, mese: string): Promise<Caricati> {
+async function carica(companyId: string, mese: string, finoAl?: string): Promise<Caricati> {
   const dal = `${mese}-01`
   const al = fineMese(mese)
   const dalTurni = inizioCaricamento(mese)
@@ -154,7 +154,7 @@ async function carica(companyId: string, mese: string): Promise<Caricati> {
     .map((e) => ({ employee_id: e.employee_id, data: e.data, tipo: e.tipo, esito: e.esito, minuti: Number(e.minuti_confermati ?? e.minuti_proposti ?? 0) }))
 
   const patroni = new Map(negozi.filter((n) => n.festa_patrono).map((n) => [n.id, n.festa_patrono!]))
-  const esito = presenzeDelMese({ mese, persone, turni, assenze, assenzeLunghe, eventi, patroni })
+  const esito = presenzeDelMese({ mese, persone, turni, assenze, assenzeLunghe, eventi, patroni, finoAl })
   esito.avvisi.unshift(...avvisiMatricole)
   const testata = (imp.data?.[0] ?? null) as { azienda_codice: string | null; azienda_nome: string | null } | null
   return { esito, codice: testata?.azienda_codice ?? '', ragione: testata?.azienda_nome ?? '', negozi, senzaMatricola, patronoDisponibile }
@@ -165,6 +165,9 @@ export default function PresenzeStudio({ companyId }: { companyId?: string }) {
   const { profile } = useAuth()
   const puoNegozi = profile?.role === 'super_advisor'
   const [mese, setMese] = useState(() => mesePrecedente(oggiRoma().slice(0, 7)))
+  // prova su una parte del mese (es. 1-15 gennaio 2027 con lo studio): vuoto = tutto il mese
+  const [finoAl, setFinoAl] = useState('')
+  const finoValido = finoAl && finoAl.startsWith(`${mese}-`) && finoAl < fineMese(mese) ? finoAl : undefined
   const [dati, setDati] = useState<Caricati | null>(null)
   const [errore, setErrore] = useState<string | null>(null)
   const [caricando, setCaricando] = useState(false)
@@ -175,14 +178,14 @@ export default function PresenzeStudio({ companyId }: { companyId?: string }) {
     if (!companyId || !/^\d{4}-\d{2}$/.test(mese)) return
     setCaricando(true); setErrore(null)
     try {
-      const d = await carica(companyId, mese)
+      const d = await carica(companyId, mese, finoValido)
       setDati(d); setCodice(d.codice); setRagione(d.ragione)
     } catch (e) {
       setErrore(e instanceof Error ? e.message : String(e))
     } finally {
       setCaricando(false)
     }
-  }, [companyId, mese])
+  }, [companyId, mese, finoValido])
 
   useEffect(() => { void ricarica() }, [ricarica])
 
@@ -212,7 +215,7 @@ export default function PresenzeStudio({ companyId }: { companyId?: string }) {
     }
     const wb = XLSX.utils.book_new()
     XLSX.utils.book_append_sheet(wb, ws, 'Foglio1')
-    XLSX.writeFile(wb, nomeFileStudio(codice, mese), { bookType: 'biff8' })
+    XLSX.writeFile(wb, nomeFileStudio(codice, mese, finoValido), { bookType: 'biff8' })
   }
 
   const conteggi = useMemo(() => {
@@ -243,7 +246,11 @@ export default function PresenzeStudio({ companyId }: { companyId?: string }) {
 
       <div className="flex flex-wrap items-end gap-3">
         <label className="text-xs text-slate-500">Mese
-          <input type="month" value={mese} onChange={(e) => setMese(e.target.value)} className="block mt-1 border border-slate-300 rounded-lg px-3 py-2 text-sm" />
+          <input type="month" value={mese} onChange={(e) => { setMese(e.target.value); setFinoAl('') }} className="block mt-1 border border-slate-300 rounded-lg px-3 py-2 text-sm" />
+        </label>
+        <label className="text-xs text-slate-500">Fino al giorno (prova)
+          <input type="date" value={finoAl} min={`${mese}-01`} max={/^\d{4}-\d{2}$/.test(mese) ? fineMese(mese) : undefined}
+            onChange={(e) => setFinoAl(e.target.value)} className="block mt-1 border border-slate-300 rounded-lg px-3 py-2 text-sm" />
         </label>
         <label className="text-xs text-slate-500">Codice azienda
           <input value={codice} onChange={(e) => setCodice(e.target.value)} className="block mt-1 border border-slate-300 rounded-lg px-3 py-2 text-sm w-28" />
@@ -267,7 +274,7 @@ export default function PresenzeStudio({ companyId }: { companyId?: string }) {
           <section className={`rounded-xl border p-4 text-sm ${avvisi.length ? 'border-amber-200 bg-amber-50' : 'border-emerald-200 bg-emerald-50'}`}>
             <div className="flex items-center gap-2 font-semibold mb-1">
               {avvisi.length ? <AlertTriangle size={16} className="text-amber-600" /> : <CheckCircle2 size={16} className="text-emerald-600" />}
-              {titoloMese(mese)}: {conteggi.persone} persone, {conteggi.lavorate.toFixed(1).replace('.', ',')} ore lavorate,
+              {titoloMese(mese)}{finoValido ? ` (prova dall'1 al ${Number(finoValido.slice(8, 10))})` : ''}: {conteggi.persone} persone, {conteggi.lavorate.toFixed(1).replace('.', ',')} ore lavorate,
               {' '}{conteggi.giorniFerie} giorni di ferie, {conteggi.straord.toFixed(1).replace('.', ',')} ore di straordinario
             </div>
             {avvisi.length
