@@ -41,6 +41,7 @@ import { fasceDelle, fasciaIl, type Accordo } from '../lib/accordiOrario';
 import { avvisiMossa as avvisiDellaMossa, esitoMossa, mossePossibili, type ContestoSpostamenti, type MossaTurno } from '../lib/spostaTurni';
 import { eseguiMossaSuShifts } from '../lib/spostaTurniDb';
 import { contoContratto } from '../lib/contoContratto';
+import { motivoFuoriServizio, personeDelFoglio } from '../lib/personeStampaMese';
 import { caricaTrasferte, copertureVerso, oreTrasferta, type Trasferta } from '../lib/trasferte';
 import {
   NOMI_GIORNO, NOMI_GIORNO_BREVI, hhmm, REGOLE_DEFAULT, costruisciGiorni, giornoPieno, opzioniGiorni, oreInChiaro, regoleDaRiga, regoleDellaSede, pausaPer, giorniDellaSettimana, lunediDi, oreLavorate,
@@ -338,10 +339,8 @@ export default function PianoTurni({ companyId, outletId, nomeNegozio, dati, puo
   const specialeIl = useCallback((d: string) => giorniBase.some((g) => g.data === d && (g.speciale || !!g.evento)), [giorniBase]);
   const motivoNonDisponibile = useCallback((pg: PersonaOggi, empId: string, data: string): string | null => {
     if (pg.stato === 'assente') return pg.assenza?.motivo ?? 'assente';
-    if (pg.stato === 'cessato') return 'non più in forza';
-    if (pg.stato === 'non_ancora_assunto') return 'non ancora assunta';
-    if (pg.stato === 'scaduto') return 'contratto scaduto';
-    if (pg.outletId !== outletId) return 'in un altro negozio';
+    const fuoriServizio = motivoFuoriServizio(pg, outletId);
+    if (fuoriServizio) return fuoriServizio;
     const fe = inFerie(empId, data);
     if (fe && fe.tipo === 'giornata') return 'ferie';
     // Trasferta: lavora fuori dal negozio, quel giorno niente turno qui.
@@ -509,8 +508,8 @@ export default function PianoTurni({ companyId, outletId, nomeNegozio, dati, puo
       setLavoro(false);
     }
   };
-  // Tutto il mese in un solo PDF, una pagina per settimana (Patrizio, 12/11/2026). Le persone e gli
-  // orari di apertura sono quelli della settimana a schermo; i turni sono quelli salvati nel mese.
+  // Tutto il mese in un solo PDF, una pagina per settimana (Patrizio, 12/11/2026). Persone, orari
+  // di apertura e turni sono quelli di ogni settimana, qualunque sia quella a schermo (22/12/2026).
   // Il PDF del mese, per stamparlo o inviarlo (Patrizio, 25/11/2026: «invio del mese intero o per singola
   // settimana per mail e whatsapp»). null = nessun turno salvato nel mese (lo dice gia' un avviso).
   const pdfDelMese = async () => {
@@ -553,14 +552,15 @@ export default function PianoTurni({ companyId, outletId, nomeNegozio, dati, puo
       const chiusiMese = new Set(giorniDelMese.filter((g) => g.chiuso && !!oh.data?.length).map((g) => g.data));
       const [ferieStampa, trasferteStampa] = await Promise.all([caricaGiorniFerie(companyId, dalS, alS), caricaTrasferte(companyId, dalS, alS).catch(() => [] as Trasferta[])]);
       const giornoDi = (d: string) => giorniDelMese.find((x) => x.data === d);
-      const visibili = persone.filter((p) => delMese.some((t) => t.employee_id === p.scheda.id) || p.perGiorno.some((pg) => pg.outletId === outletId && pg.stato === 'in_servizio'));
+      const haTurno = (id: string, d: string) => delMese.some((t) => t.employee_id === id && t.data === d);
+      const personeMese = personeDelFoglio(dati.schede, dati.eventi, outletId, tutteLeDate.filter((d) => d.startsWith(mese)), haTurno);
       // I giorni dell'altro mese della prima e dell'ultima settimana: i turni che valgono (turniCheValgono),
       // in qualunque negozio, come nel piano settimanale e nel conto delle ore.
       const giorniAltroMese = [...giorniDellaSettimana(lunediDi(primo)), ...giorniDellaSettimana(lunediDi(ultimoDelMese))].filter((d) => !d.startsWith(mese));
       let altroMese: { employee_id: string; data: string; inizio: string; fine: string; pausa_minuti: number; outlet_id: string }[] = [];
       if (giorniAltroMese.length) {
         const [tf, pf] = await Promise.all([
-          supabase.from('shifts').select('employee_id, data, inizio, fine, pausa_minuti, plan_id, outlet_id, origine, stato').eq('company_id', companyId).in('data', giorniAltroMese).in('employee_id', visibili.map((p) => p.scheda.id)).neq('stato', 'annullato'),
+          supabase.from('shifts').select('employee_id, data, inizio, fine, pausa_minuti, plan_id, outlet_id, origine, stato').eq('company_id', companyId).in('data', giorniAltroMese).in('employee_id', personeMese.map((p) => p.scheda.id)).neq('stato', 'annullato'),
           supabase.from('shift_plans').select('id, outlet_id, mese, stato, simulazione, created_at').eq('company_id', companyId).in('mese', [...new Set(giorniAltroMese.map((d) => `${d.slice(0, 7)}-01`))]),
         ]);
         if (tf.error || pf.error) throw new Error(`turni dei giorni dell'altro mese non letti (${(tf.error ?? pf.error)?.message ?? 'errore'})`);
@@ -579,8 +579,9 @@ export default function PianoTurni({ companyId, outletId, nomeNegozio, dati, puo
             const g = giornoDi(d);
             return { data: d, nelMese: dentro.includes(d), chiuso: g ? g.chiuso : false, apre: g && !g.chiuso ? orarioDi(g.apreVendita ?? g.apre) : null, primoIngresso: g && !g.chiuso && g.pulizie ? orarioDi(g.apre) : null, chiude: g && !g.chiuso ? orarioDi(g.chiude) : null, evento: g?.evento ?? null };
           }),
-          persone: visibili.map((p) => ({
+          persone: personeDelFoglio(dati.schede, dati.eventi, outletId, dentro, haTurno).map((p) => ({
             nome: nomePersona(p.scheda),
+            assenze: p.assenze,
             ruolo: ruoloGuida(p.scheda.id, negozio?.referente_employee_id ?? null, negozio?.vice_referente_employee_id ?? null),
             oreSettimana: p.ore,
             oreDovute: p.ore != null ? contoContratto(p.scheda.id, p.ore, sett, chiusiMese, ferieStampa.filter(ferieApprovata), trasferteStampa,
