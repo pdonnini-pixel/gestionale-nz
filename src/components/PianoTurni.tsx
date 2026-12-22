@@ -889,10 +889,10 @@ export default function PianoTurni({ companyId, outletId, nomeNegozio, dati, puo
     ...(riposiMinimi != null ? [{ ok: riposiMinimi >= Math.max(1, regole.riposiMinSettimana ?? 1), testo: riposiMinimi === 0 ? 'Qualcuno è senza riposo' : `Almeno ${riposiMinimi} ${riposiMinimi === 1 ? 'riposo' : 'riposi'} a testa` }] : []),
     ...(haLunedi && (guidaTurni.responsabile || guidaTurni.vice) ? [{ ok: !deroghe.some((d) => d.regola === 'lunedi_guida'), testo: deroghe.some((d) => d.regola === 'lunedi_guida') ? 'Lunedì manca referente o vice referente' : 'Lunedì c\'è referente o vice referente' }] : []),
     ...(giorni.some((g) => g.lunediDue) && attivi.some((t) => giorni.some((g) => g.lunediDue && g.data === t.data))
-      ? [{ ok: !deroghe.some((d) => d.regola === 'lunedi_troppi' || d.regola === 'lunedi_coppia' || d.regola === 'lunedi_due_guide'),
+      ? [{ ok: !deroghe.some((d) => d.regola === 'lunedi_troppi' || (d.regola === 'lunedi_coppia' && !d.testo.includes('hanno chiesto')) || d.regola === 'lunedi_due_guide'),
         testo: deroghe.some((d) => d.regola === 'lunedi_troppi') ? 'Lunedì più di due persone'
           : deroghe.some((d) => d.regola === 'lunedi_due_guide') ? 'Lunedì referente e vice referente insieme'
-            : deroghe.some((d) => d.regola === 'lunedi_coppia') ? 'Lunedì la stessa coppia di prima' : 'Lunedì in due, coppia diversa' }] : []),
+            : deroghe.some((d) => d.regola === 'lunedi_coppia') ? (deroghe.some((d) => d.regola === 'lunedi_coppia' && d.testo.includes('hanno chiesto')) ? 'Lunedì la stessa coppia: le altre lo hanno chiesto libero' : 'Lunedì la stessa coppia di prima') : 'Lunedì in due, coppia diversa' }] : []),
     { ok: straordSettimana < 0.25, testo: straordSettimana < 0.25 ? 'Nessuno straordinario' : `${oreEMinuti(straordSettimana)} di straordinario` },
   ];
 
