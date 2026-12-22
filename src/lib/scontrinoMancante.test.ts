@@ -146,3 +146,14 @@ describe('forzaturaPossibile', () => {
     expect(forzaturaPossibile(5, null)).toBe(false)
   })
 })
+
+describe('50 euro in contanti senza scontrino', () => {
+  // Registratore 1.000 (contanti 300, elettronico 700), POS 700.
+  const base = { isClosedDay: false, photoTotal: 1000, fotoCerta: true, invoicesTotal: 0, altroAvvisoSpiega: false, rtCash: 300 }
+  it('scritti nella riga Contanti: blocca', () => {
+    expect(incassatoSenzaScontrino({ ...base, channelsTotal: 1050, cashDifference: 0, cashCollected: 350 })).toBe(50)
+  })
+  it('solo nel conteggio del cassetto: non blocca, resta una differenza di cassa', () => {
+    expect(incassatoSenzaScontrino({ ...base, channelsTotal: 1000, cashDifference: 50, cashCollected: 300 })).toBeNull()
+  })
+})
