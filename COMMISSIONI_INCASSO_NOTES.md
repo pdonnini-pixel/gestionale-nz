@@ -296,3 +296,15 @@ Prima di scrivere `bank_accounts.outlet_id` su New Zago, misurare: farebbe entra
 
 Aperto su New Zago, da verificare: circa 7.400 € di commissioni BCC 2026 fuori dai costi; 26 addebiti Nexi senza
 «COMM NEXI» (760,96 €, canoni POS) contati dal contratto e forse anche dalla fattura.
+
+---
+
+## spese di conto nei costi del negozio (22/12/2026, migration 606)
+
+Competenze, oneri, bolli, canoni (conto e PasKey) e commissioni su bonifici e bollettini addebitati sul conto di un
+solo negozio entrano nella stessa vista, gruppo `finanziarie`, mese dell'addebito. Fuori: movimenti `pending`,
+movimenti abbinati a una fattura, commissioni delle carte (voce loro). Zago 2026: 2.178,94 € al 22/12.
+
+Restano fuori di proposito: «Pagamento interessi esigibili» del 02/03/2026 (559,45 €, interessi maturati nel 2025) e gli
+0,80 € dentro l'importo dei bonifici MPS. Su New Zago nessun conto ha un negozio, quindi non entra niente. Il conto MPS
+di Forte dei Marmi porta anche gli oneri girati da altri due conti: pesano su quel negozio.
