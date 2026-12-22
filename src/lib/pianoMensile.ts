@@ -20,6 +20,7 @@
 
 import { turniUfficio } from './pianoUfficio';
 import { eLunediFisso, coperturaDelLunedi, scegliLunedi, chiHaChiuso, eFeriale, LAVORO_VIETATO_FERIALE_MINUTI } from './lunediFisso';
+import { aggiornaSaldo } from './preferenzeTurni';
 import { festivitaItaliane } from './ferieRichiesta';
 import {
   SLOT_MINUTI, REGOLE_DEFAULT, LUNEDI_MAX_PERSONE, RIPOSO_LEGALE, eFestivo, giornoIso, giornoPieno, lunediDi, giorniDellaSettimana, pausaPer, pausaMinimaPerPresenza, proponiSettimana,
@@ -1391,7 +1392,7 @@ function pianificaMeseConRegola(args: {
    * lunedi', coppie dei feriali delle settimane prima del mese. Le pesa tutte
    * insieme `ottimizzaSettimana`, come ultimo passo di ogni settimana.
    */
-  nuove?: Pick<RegoleNuove, 'giornoLibero' | 'guida' | 'coppiePrima' | 'responsabile' | 'vice' | 'riposi' | 'lunediPrima' | 'chiavi'>;
+  nuove?: Pick<RegoleNuove, 'giornoLibero' | 'guida' | 'coppiePrima' | 'responsabile' | 'vice' | 'riposi' | 'lunediPrima' | 'chiavi' | 'prefSaldo'>;
   /** chi ha fatto la chiusura nelle domeniche dell'altro mese (data → persone): non apre il lunedì fisso dopo */
   chiusiDomenicaPrima?: Map<string, Set<string>>;
   /** salta l'ultimo passo (confronti veloci fra due calcoli, es. con e senza una ferie) */
@@ -1533,6 +1534,8 @@ function pianificaMeseConRegola(args: {
   const coppieViste = new Map(args.nuove?.coppiePrima ?? []);
   // le coppie dei lunedi' gia' fatti, dalla piu' recente: il lunedi' dopo non devono essere le stesse (12/11/2026)
   const lunediVisti = [...(args.nuove?.lunediPrima ?? [])];
+  // i giorni preferiti gia' avuti: chi chiede lo stesso giorno gira (22/12/2026)
+  const prefSaldo = new Map(args.nuove?.prefSaldo ?? []);
   // chi puo' aprire e chiudere (16/11/2026): aperture, chiusure e giorni gia' messi nelle settimane del mese
   const chiaviViste = new Map<string, ContoChiavi>();
 
@@ -1579,7 +1582,7 @@ function pianificaMeseConRegola(args: {
       lunFissi = scegliLunedi({
         g: lunG, persone: candidatiBase, regole,
         guida: { responsabile: args.nuove?.responsabile ?? null, vice: args.nuove?.vice ?? null },
-        chiavi: args.nuove?.chiavi, chiusoDomenica, lunediPrima: lunediVisti, riposi: args.nuove?.riposi, giornoLibero: giorniLiberi, giorniLavorati,
+        chiavi: args.nuove?.chiavi, chiusoDomenica, lunediPrima: lunediVisti, riposi: args.nuove?.riposi, prefSaldo, giornoLibero: giorniLiberi, giorniLavorati,
       }) ?? [];
     }
     // Le ore restano quelle della settimana: tutti i passi contano da soli i turni fissi di una persona
@@ -1685,7 +1688,7 @@ function pianificaMeseConRegola(args: {
       const fissiRefSett = new Set(fissiSett);
       const nuoveSett: RegoleNuove = {
           giornoLibero: giorniLiberi, guida, coppiePrima: coppieViste, riempiContratto: !!regole.riempiContratto,
-          lunediPrima: lunediVisti,
+          lunediPrima: lunediVisti, prefSaldo,
           // giorni caldi, apertura e chiusura fra responsabile e vice, riposi e straordinari pari: le
           // scelte del negozio (12/11/2026). Dove sono spente l'oggetto e' vuoto e resta tutto com'era.
           // In simulazione (fabbisogno fisso o straordinari scelti) gli straordinari li decidono le ipotesi.
@@ -1732,6 +1735,7 @@ function pianificaMeseConRegola(args: {
     });
     dellaSettimana = applicaChiusure(gg, rispettaFasce(dellaSettimana, args.persone, regole), regole);
     turni.push(...dellaSettimana, ...lunFissi);
+    aggiornaSaldo(prefSaldo, [...dellaSettimana, ...fissiSett], contrattuali.map((p) => p.id), (id, d) => candidatiBase.find((c) => c.id === id)?.nonDisponibile.has(d) ?? false);
     // pezzo di settimana con l'altro mese ancora da fare: la quota del pezzo e' quello che ci sta dentro
     if (pezzoLibero && date.length < 7 && !altroMesePianificato(lun)) {
       quotaPezzi.set(lun, new Map(contrattuali.map((p) => [p.id,

@@ -38,6 +38,7 @@ import {
   type GiornoPiano, type PersonaTurni, type RegoleTurni, type Turno, eFestivo,
 } from './turni';
 import { eFeriale, eLunediFisso, LAVORO_VIETATO_FERIALE_MINUTI, orariDelLunedi, TURNO_MAX_SPECIALI_ORE, TURNO_MAX_WEEKEND_ORE } from './lunediFisso';
+import { vantaggi } from './preferenzeTurni';
 
 /**
  * «Nel weekend lavorano tutti» (regola 8) vale anche nei festivi (Patrizio, 01/12/2026, Brugnato: il
@@ -88,6 +89,11 @@ export interface RegoleNuove {
    * 5 = venerdi'). Senza preferenze il riposo lo decide la turnazione.
    */
   riposi?: { min?: number; preferiti?: Map<string, number[]>; mai?: Map<string, number[]> };
+  /**
+   * Il conto dei giorni preferiti gia' avuti nelle settimane prima (`aggiornaSaldo`): quando piu' persone
+   * chiedono lo stesso giorno e non c'e' posto per tutte, girano (Patrizio, 22/12/2026).
+   */
+  prefSaldo?: Map<string, number>;
   /** giorni della settimana che non stanno in `giorni` (settimana a cavallo di due mesi): servono a contare i riposi */
   giorniFuori?: number;
   /** straordinari il piu' possibile pari fra tutte */
@@ -279,6 +285,10 @@ export const PESI = {
   scoperta: 10_000,         // persona che manca al traffico MODA, per mezz'ora
   scopertaEsatta: 1_000,    // lo stesso senza arrotondare, per mezz'ora di persona
   giornoLibero: 3_000,      // turno nel giorno libero fisso
+  // Giorno preferito chiesto da piu' persone (Patrizio, 22/12/2026: e' una richiesta, non un obbligo, e
+  // girano fra loro): chi l'ha gia' avuto piu' volte delle altre pesa meno, fino a 1.500. Il peso scende
+  // e non sale mai, cosi' la preferenza non diventa piu' forte delle altre regole.
+  preferitoGiaAvuto: 500,
   straordinario: 3_000,     // ora oltre il contratto
   straordinarioQuadro: 300,
   inPiu: 200,               // mezz'ora di persona oltre il traffico
@@ -382,6 +392,8 @@ interface Quadro {
   libero: number[];
   /** giorni preferiti aperti in questa settimana, per persona (01/12/2026: prima la preferenza, poi il giorno del sistema) */
   prefPresenti: number[];
+  /** quanto pesa lavorare in quel giorno preferito: meno per chi lo ha gia' avuto piu' delle altre che lo chiedono */
+  prefPeso: number[][];
   bufPrefLav: number[]; bufLibLav: number[];
   eGuida: boolean[];
   guidaAttiva: boolean;
@@ -472,7 +484,7 @@ function costo(q: Quadro, st: Stato): number {
       if (q.eGuida[p]) guidaPresente = true;
       // Giorno libero (Patrizio, 01/12/2026): se la persona ha giorni preferiti si accoglie la
       // preferenza; il giorno scelto dal sistema vale solo se nessun preferito resta libero.
-      if ((q.preferiti[p] >> iso) & 1) { c += PESI.giornoLibero; q.bufPrefLav[p] += 1; }
+      if ((q.preferiti[p] >> iso) & 1) { c += q.prefPeso[p][d]; q.bufPrefLav[p] += 1; }
       else if (q.libero[p] === iso) { if (q.preferiti[p]) q.bufLibLav[p] = 1; else c += PESI.giornoLibero; }
       let a = (x.s - g.apre) / SLOT_MINUTI; if (a < 0) a = 0;
       let b = (x.s + x.w - g.apre) / SLOT_MINUTI; if (b > n) b = n;
@@ -1231,6 +1243,11 @@ function prepara(
   q.pari = !!nuove.straordinariPari;
   q.libero = persone.map((p) => nuove.giornoLibero?.get(p.id) ?? 0);
   q.prefPresenti = persone.map((_, p) => giorni.filter((g) => !g.chiuso && (q.preferiti[p] >> giornoIso(g.data)) & 1).length);
+  {
+    const perGiorno = giorni.map((g, d) => vantaggi(
+      persone.filter((_p, i) => (q.preferiti[i] >> q.iso[d]) & 1 && q.puo[i][d] && !q.giornoFisso[i][d]).map((p) => p.id), q.iso[d], nuove.prefSaldo));
+    q.prefPeso = persone.map((p) => perGiorno.map((v) => PESI.giornoLibero - (v.get(p.id) ?? 0) * PESI.preferitoGiaAvuto));
+  }
   q.bufPrefLav = persone.map(() => 0); q.bufLibLav = persone.map(() => 0);
   q.eGuida = persone.map((p) => guidaIds.includes(p.id));
   {
@@ -1634,7 +1651,7 @@ export function derogheSettimana(args: {
       // il giorno del sistema si segnala solo se la preferenza non e' stata accolta in nessun giorno della settimana
       const prefMancata = !pref.length || !args.giorni.some((x) => !x.chiuso && pref.includes(giornoIso(x.data)) && !args.turni.some((t) => t.employeeId === p.id && t.data === x.data));
       if (suo.length && ((args.giornoLibero?.get(p.id) === iso && prefMancata) || pref.includes(iso))) {
-        out.push({ regola: 'giorno_libero', data: g.data, employeeId: p.id, testo: `${p.nome} lavora ${giornoTesto(g.data)}, ${pref.includes(iso) ? 'il suo riposo preferito' : 'il suo giorno di riposo'}` });
+        out.push({ regola: 'giorno_libero', data: g.data, employeeId: p.id, testo: `${p.nome} lavora ${giornoTesto(g.data)}, ${pref.includes(iso) ? 'il suo riposo preferito (è una richiesta, non un obbligo)' : 'il suo giorno di riposo'}` });
       }
       if (!suo.length && !pieno && args.riposi?.mai?.get(p.id)?.includes(iso) && p.ore >= regole.turnoMinOre && !p.nonDisponibile.has(g.data)) {
         out.push({ regola: 'riposo_vietato', data: g.data, employeeId: p.id, testo: `${p.nome} riposa ${giornoTesto(g.data)}, un giorno in cui non riposa mai` });

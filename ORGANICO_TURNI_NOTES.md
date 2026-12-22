@@ -1784,3 +1784,39 @@ Difetto di tutti i negozi: dopo un cambio d'orario o di calendario la riga «In 
 (`bisognoDelMese`). Inoltre un giorno chiuso non è mai «scoperto» né «riposo»: piano del mese, piano
 settimanale, stampa e settimana del giro scrivono «festivo» se è una festa di legge, altrimenti «chiuso»
 («è una festa nazionale, non è un riposo aziendale»).
+
+### Giorno preferito: richiesta, non obbligo, e rotazione (Patrizio, 22/12/2026)
+
+«Se è preferito non significa che è obbligatorio, quindi può andare bene anche più persone nello stesso
+giorno come richiesta, ma dovranno girare tra loro se i turni non permettono di farle prendere il giorno
+scelto.» Il motore trattava già il preferito come una preferenza, ma senza memoria: a parità dava il giorno
+sempre alla stessa.
+
+- `src/lib/preferenzeTurni.ts` tiene il conto per persona e giorno feriale: +1 se lo ha avuto libero, -1 se
+  lo ha lavorato (`aggiornaSaldo`). Ferie, accordi e giorni fuori servizio non contano. Parte dalle quattro
+  settimane prima (`caricaSaldoPreferiti`, con `turniCheValgono`) e nel piano del mese si
+  aggiorna settimana per settimana. Dai turni del database le ferie non si vedono: lì non conta chi in
+  quella settimana non ha nessun turno, mentre un giorno singolo di ferie vale come avuto.
+- In `costo`, solo quando almeno due persone disponibili chiedono lo stesso giorno, lavorarlo pesa 500 in
+  meno per ogni volta di vantaggio (al massimo 3) sulla più indietro (`PESI.preferitoGiaAvuto`): da 3.000 a
+  1.500. Non sale mai, quindi la preferenza non diventa più forte delle altre regole.
+- Il lunedì fisso (`scegliLunedi`) fa lo stesso: fra chi lo chiede libero lavora prima chi lo ha già avuto.
+- Nessuna tabella nuova. L'avviso «lavora ..., il suo riposo preferito» ora dice che è una richiesta.
+
+Misura del 22/12/2026 su febbraio, marzo e maggio 2027, 7 negozi con preferenze, persone, contratti, fasce e
+regole veri, traffico MODA medio di febbraio 2026 (Torino con le sole fasce), senza ferie, eventi, festivi e
+chiavi. Squilibrio = somma, sui giorni chiesti da più persone, della differenza fra chi lo ha avuto di più e
+di meno nel mese.
+
+| | prima | dopo |
+|---|---|---|
+| squilibrio | 48 | 25 |
+| preferenze accolte | 416 su 508 | 412 su 508 |
+| ore sotto le fasce | 0,5 | 0 |
+| ore sotto MODA | 9,74 | 8,61 |
+| straordinario, ore vuote, giorni con una sola, senza riposo | 0 | 0 |
+
+Con peso 800 lo squilibrio scendeva a 22 ma le preferenze accolte a 408: scelto 500.
+
+Debito noto (revisore, 22/12/2026): ricalcolando una sola settimana, il conto delle settimane prima dello
+stesso mese viene dal mese rifatto in memoria, non dai turni salvati. Vale già per coppie, lunedì e chiavi.
