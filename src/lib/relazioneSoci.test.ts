@@ -317,21 +317,53 @@ describe('schedeNegozi', () => {
     expect(s2.totale.ricavi.ora).toBe(3600)
     expect(s2.totale.risultato.ora).toBeCloseTo(r2.adOggi!.risultato)
   })
-  it('negozio chiuso con incassi solo l\'anno prima: prende la sua parte dei costi dell\'anno prima', () => {
+  it('negozio chiuso prima dell\'anno: né in più né in meno, e la sua parte non passa agli altri', () => {
     const raw3: DatiCruscottoRaw = {
       ...raw,
       negozi: [...raw.negozi, { ...neg('d', 'DELTA', '2023-01-01'), attivo: false, chiusura: '2025-03-01' }],
       ricavi: [...raw.ricavi, ...[1, 2].map(m => ({ o: 'd', y: 2025, m, netto: 400, lordo: 0, ultimo: `2025-0${m}-28` }))],
-      moda: [...raw.moda, { o: 'd', y: 2025, m: 1, ingressi: 0, scontrini: 0, vendite: 100, costo: 60, listino: 0 }],
+      moda: [...raw.moda, { o: 'd', y: 2025, m: 1, ingressi: 10, scontrini: 5, vendite: 100, costo: 60, listino: 0 }],
     }
-    const s3 = costruisciRelazione(costruisciCruscotto(raw3), rel).schedeNegozi!
-    const d = s3.schede.find(s => s.nome === 'Delta')!
-    expect(d.mesi).toEqual({ ora: 0, prima: 2 })
-    expect(d.risultato.ora).toBeNull()
-    expect(d.costi.prima).toBeGreaterThan(0)
-    expect(d.mercePct.prima).toBeCloseTo(0.6)
-    // la somma torna a ricavi meno merce meno i costi del bilancio
-    expect(s3.totale.risultato.prima).toBeCloseTo((2400 - 1200) + (800 - 480) - 1200)
+    const c3 = costruisciCruscotto(raw3)
+    const r3 = costruisciRelazione(c3, rel), base = costruisciRelazione(costruisciCruscotto(raw), rel)
+    expect(r3.negoziChiusiPrima).toEqual([{ nome: 'Delta', ricaviAnno0: 800 }])
+    expect(r3.ricavi).toEqual(base.ricavi)
+    expect(r3.ingressi).toEqual(base.ingressi)
+    expect(r3.negoziAperti).toEqual(base.negoziAperti)
+    expect(r3.mesi).toEqual(base.mesi)
+    expect(r3.regioni.flatMap(x => x.negozi)).not.toContain('Delta')
+    const s3 = schedeNegozi(c3, r3.contoNegozi, { totale_personale: 4800 }, { ora: { risultato: -2000, fonte: 'budget' }, prima: -500, impostePrima: 60 })!
+    expect(s3.chiusi).toEqual(['Delta'])
+    expect(s3.schede.map(s => s.nome)).toEqual(['Alfa', 'Beta'])
+    const a3 = s3.schede[0]
+    // la parte dei costi stimata per Delta esce con lui: ad Alfa non passa
+    expect(a3.costi.prima).toBeLessThan(a.costi.prima)
+    expect(s3.totale.ricavi.prima).toBeCloseTo(2400)
+    expect(s3.totale.risultato.prima).toBeCloseTo(a3.risultato.prima!)
+    expect(s3.chiusura.prima!.risultato).toBeCloseTo(a3.finale.prima!)
+    expect(s3.totale.risultato.prima - s3.chiusura.prima!.imposte + s3.chiusura.prima!.generali).toBeCloseTo(s3.chiusura.prima!.risultato)
+  })
+  it('negozio chiuso senza MODA dell\'anno prima: esce lo stesso con la sua parte', () => {
+    const c3 = costruisciCruscotto({
+      ...raw,
+      negozi: [...raw.negozi, { ...neg('d', 'DELTA', '2023-01-01'), attivo: false, chiusura: '2025-03-01' }],
+      ricavi: [...raw.ricavi, { o: 'd', y: 2025, m: 1, netto: 400, lordo: 0, ultimo: '2025-01-28' }],
+    })
+    const s3 = schedeNegozi(c3, costruisciRelazione(c3, rel).contoNegozi, { totale_personale: 4800 }, { ora: { risultato: -2000, fonte: 'budget' }, prima: -500 })!
+    expect(s3.chiusi).toEqual(['Delta'])
+    expect(s3.chiusura.prima!.risultato).not.toBeCloseTo(-500)
+    expect(s3.chiusura.prima!.risultato).toBeCloseTo(s3.schede[0].finale.prima!)
+  })
+  it('negozio chiuso prima dell\'anno ma con costi quest\'anno: resta, quei costi sono veri', () => {
+    const raw3: DatiCruscottoRaw = {
+      ...raw,
+      negozi: [...raw.negozi, { ...neg('d', 'DELTA', '2023-01-01'), attivo: false, chiusura: '2025-03-01' }],
+      ricavi: [...raw.ricavi, { o: 'd', y: 2025, m: 1, netto: 400, lordo: 0, ultimo: '2025-01-28' }],
+      costi: [...raw.costi, { cc: null, o: 'd', m: 1, g: 'locazione', v: 90 }],
+    }
+    const r3 = costruisciRelazione(costruisciCruscotto(raw3), rel)
+    expect(r3.negoziChiusiPrima).toEqual([])
+    expect(r3.contoNegozi!.righe.map(x => x.nome)).toContain('Delta')
   })
   it('dalle schede al risultato dell\'anno: allestimenti al loro negozio, il resto sui ricavi, la somma torna', () => {
     const raw4: DatiCruscottoRaw = { ...raw, costi: [...raw.costi, { cc: null, o: 'b', m: 2, g: 'allestimenti', v: 900 }] }
