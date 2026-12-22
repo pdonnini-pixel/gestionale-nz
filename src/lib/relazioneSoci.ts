@@ -14,6 +14,7 @@
 import { confrontoMese, contoNegozio, fino, mesePieno, paritaInsieme, parita, somma, stimaChiusura, type Cruscotto, type Negozio } from './cruscotto'
 import type { AnnoProiettato } from './annoProiettato'
 import type { CorrezioneMerce } from './costoMerce'
+import { confrontoNegozi, type ConfrontoNegozio, type ContoSpiegato } from './risultatoSpiegato'
 
 /** Chi vede la relazione: Super Advisor, CEO (il profilo dell'amministratore) e contabile (dal 17/12/2026). Lo stesso elenco è nella funzione SQL (533, 580). */
 export const RUOLI_RELAZIONE_SOCI = ['super_advisor', 'ceo', 'contabile']
@@ -117,6 +118,10 @@ export interface ContoAdOggi {
 }
 
 export interface Relazione {
+  /** dal risultato della contabilità, a passi (risultatoSpiegato.ts); lo mette la pagina, vale anche per il PDF */
+  contoSpiegato?: ContoSpiegato | null
+  /** i negozi aperti in tutti e due gli anni contro l'anno prima, da chi perde di più */
+  confrontoNegozi: ConfrontoNegozio[]
   avvisoMerce?: string | null // sconti non letti: va scritto anche nel PDF
   correzioneMerce?: CorrezioneMerce | null // sconti del fornitore tolti dal costo MODA (costoMerce.ts)
   anno: number; oggi: string; riferimento: string
@@ -702,7 +707,7 @@ export function costruisciRelazione(tutto: Cruscotto, raw: DatiRelazioneRaw, pro
     negozi, mesiSenzaRicavi: negozi.filter(n => n.mesiSenzaRicavi.length).map(n => ({ nome: n.nome, mesi: n.mesiSenzaRicavi })),
     mesiDaCaricare: [...new Set(negozi.flatMap(n => n.mesiSenzaRicavi))].sort((a, b) => a - b),
     mesi, bilancioPrima, bilancioOra, stima, adOggi: contoAdOggi(c), contoNegozi: cn,
-    schedeNegozi: null, negoziChiusiPrima: chiusiPrima.map(n => ({ nome: n.nome, ricaviAnno0: somma(n.y0) })),
+    schedeNegozi: null, confrontoNegozi: confrontoNegozi(c, negozi), negoziChiusiPrima: chiusiPrima.map(n => ({ nome: n.nome, ricaviAnno0: somma(n.y0) })),
     // senza ricavi proiettati non c'è un risultato da raccontare: vale la stima, ovunque (revisore, 09/12/2026)
     primaNumeri, proiezione: bilancioOra || !proiezione || !(proiezione.ricavi > 0) ? null : proiezione,
   }
@@ -777,7 +782,12 @@ export function frasiAssemblea(r: Relazione): string[] {
   const top = [...r.negozi].filter(n => n.pezzi.ora > 0).sort((a, b) => b.pezzi.ora - a.pezzi.ora)[0]
   if (top) out.push(`Il negozio che vende più capi è ${top.nome}, con ${nf0.format(top.pezzi.ora)} capi ${pf}.`)
   const ra = risultatoAnno(r), p = r.primaNumeri
-  if (ra && p) {
+  const cs = r.contoSpiegato
+  if (cs) {
+    // con il risultato della contabilità scritto vale quello: due cifre diverse confonderebbero i soci
+    const ris = (v: number) => (v >= 0 ? `un utile di ${euro(v)}` : `una perdita di ${euro(-v)}`)
+    out.push(`${cs.fonte === 'bilancio' ? `Il bilancio ${r.anno} chiude con` : `Per il ${r.anno} la contabilità prevede`} ${ris(cs.risultato)}${cs.risultatoPrima != null ? `, contro ${ris(cs.risultatoPrima)} del ${r.anno - 1}` : ''}.${cs.voci.length ? ` Senza i costi straordinari la gestione dà ${ris(cs.gestione)}.` : ''}`)
+  } else if (ra && p) {
     const ris = (v: number) => (v >= 0 ? `un utile di ${euro(v)}` : `una perdita di ${euro(-v)}`)
     const pctOra = ra.risultato / (ra.ricavi || 1) * 100, pctPrima = p.risultato / p.ricavi * 100
     const crescita = variazione({ ora: ra.ricavi, prima: p.ricavi })

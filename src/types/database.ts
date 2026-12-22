@@ -27135,6 +27135,47 @@ export type Database = {
           },
         ]
       }
+      relazione_soci_risultato: {
+        Row: {
+          anno: number
+          company_id: string
+          created_at: string
+          ricavi_previsti: number | null
+          risultato_previsto: number | null
+          updated_at: string
+          updated_by: string | null
+          voci: Json
+        }
+        Insert: {
+          anno: number
+          company_id: string
+          created_at?: string
+          ricavi_previsti?: number | null
+          risultato_previsto?: number | null
+          updated_at?: string
+          updated_by?: string | null
+          voci?: Json
+        }
+        Update: {
+          anno?: number
+          company_id?: string
+          created_at?: string
+          ricavi_previsti?: number | null
+          risultato_previsto?: number | null
+          updated_at?: string
+          updated_by?: string | null
+          voci?: Json
+        }
+        Relationships: [
+          {
+            foreignKeyName: "relazione_soci_risultato_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "companies"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       riba_distinta_lines: {
         Row: {
           company_id: string
