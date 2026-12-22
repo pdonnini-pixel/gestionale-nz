@@ -1820,3 +1820,23 @@ Con peso 800 lo squilibrio scendeva a 22 ma le preferenze accolte a 408: scelto 
 
 Debito noto (revisore, 22/12/2026): ricalcolando una sola settimana, il conto delle settimane prima dello
 stesso mese viene dal mese rifatto in memoria, non dai turni salvati. Vale già per coppie, lunedì e chiavi.
+
+### Il lunedì vincono le preferenze (Patrizio, 22/12/2026)
+
+«Se possibile, per esempio 5 dipendenti e 3 chiedono il lunedì e MODA e le regole lo permettono, glielo deve
+dare.» Fino ad allora la rotazione della coppia del lunedì (12/11/2026) pesava più del preferito (100, 50 e 25
+contro 20): a Valmontone, con tre richieste e due persone libere di lavorare, su quattro lunedì tre volte
+rinunciava una delle tre. Scelta di Patrizio: «vincono le preferenze».
+
+- `PREFERITO_LUNEDI` = 1.000 in `scegliLunedi`: se due persone che non lo chiedono possono fare i turni,
+  lavorano loro, anche tutti i lunedì. A parità di richieste accolte la coppia ruota come prima.
+- Restano vincoli duri: responsabile o vice, chiavi, accordi, ore, chi ha chiuso la domenica non apre.
+- «Da guardare» dice «lavorano le stesse due persone del lunedì prima (le altre hanno chiesto il lunedì
+  libero)» quando la coppia si ripete per questo motivo. L'avviso c'è solo dove è accesa «lunedì in due».
+- Il conto della settimana (`PESI.lunediStessaCoppia`) non cambia: vale solo se il lunedì fisso non si può fare.
+
+Misura (stessi mesi e negozi della sezione sopra), prima e dopo: preferenze accolte 412 → 448 su 508,
+squilibrio 25 → 11, ore sotto MODA 8,61 → 8,02, fasce, straordinario, ore vuote e riposi di legge invariati a 0.
+La coppia si ripete quasi ogni lunedì a Valmontone, Palmanova e Torino, dove solo due persone non chiedono il
+lunedì. A Torino il venerdì di Da Fonseca e Langella scende (marzo da 3 e 4 a 2 e 2 su 4) mentre salgono
+lunedì e martedì: il totale del negozio cresce comunque (82 → 89 su 103).

@@ -79,4 +79,20 @@ describe('chi chiede lo stesso giorno gira', () => {
       expect(due.map((x) => x.employeeId)).not.toContain(indietro);
     }
   });
+
+  it('il lunedì vincono le preferenze: in 5 con 3 richieste lavorano sempre le altre due', () => {
+    const g: GiornoPiano = { ...giorno('2027-02-01', 1), chiude: 1200, fabbisogno: new Array(20).fill(1) };
+    const persone = ['resp', 'vice', 'c', 'd', 'e'].map((id) => persona(id));
+    const riposi = { preferiti: new Map([['vice', [1]], ['d', [1]], ['e', [1]]]) };
+    const stessa = ['c|resp', 'c|resp', 'c|resp'];
+    const base = { g, persone, regole: R, riposi, guida: { responsabile: 'resp', vice: 'vice' }, lunediPrima: stessa };
+    // la stessa coppia da tre lunedì, e chi chiede il lunedì lo ha sempre avuto: lo ha ancora
+    const prefSaldo = new Map(['vice', 'd'].map((id) => [chiaveSaldo(id, 1), 9]));
+    expect(scegliLunedi({ ...base, prefSaldo })!.map((x) => x.employeeId).sort()).toEqual(['c', 'resp']);
+    // senza richieste la coppia cambia come prima
+    expect(scegliLunedi({ ...base, riposi: {} })!.map((x) => x.employeeId).sort()).not.toEqual(['c', 'resp']);
+    // le regole restano sopra: con la referente assente una fra referente e vice deve esserci, e tocca alla vice
+    const senzaResp = persone.map((p) => (p.id === 'resp' ? { ...p, nonDisponibile: new Set([g.data]) } : p));
+    expect(scegliLunedi({ ...base, persone: senzaResp })!.map((x) => x.employeeId).sort()).toEqual(['c', 'vice']);
+  });
 });

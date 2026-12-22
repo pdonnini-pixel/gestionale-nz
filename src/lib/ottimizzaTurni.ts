@@ -1603,7 +1603,12 @@ export function derogheSettimana(args: {
     if (g.lunediDue) {
       const chi = [...new Set(del.map((t) => t.employeeId))];
       if (chi.length > LUNEDI_MAX_PERSONE) out.push({ regola: 'lunedi_troppi', data: g.data, employeeId: null, testo: `${giornoTesto(g.data)}: ${chi.length} persone in turno, il lunedì dopo il weekend al massimo ${LUNEDI_MAX_PERSONE}` });
-      else if (chi.length === 2 && args.lunediPrima?.[0] === coppia(chi[0], chi[1])) out.push({ regola: 'lunedi_coppia', data: g.data, employeeId: null, testo: `${giornoTesto(g.data)}: lavorano le stesse due persone del lunedì prima` });
+      else if (chi.length === 2 && args.lunediPrima?.[0] === coppia(chi[0], chi[1])) {
+        // le preferenze vincono sulla rotazione della coppia (Patrizio, 22/12/2026): se le altre lo hanno chiesto, si dice
+        const altre = args.persone.filter((p) => !chi.includes(p.id) && p.ore >= regole.turnoMinOre && !p.nonDisponibile.has(g.data));
+        const chiesto = altre.length > 0 && altre.every((p) => args.riposi?.preferiti?.get(p.id)?.includes(1));
+        out.push({ regola: 'lunedi_coppia', data: g.data, employeeId: null, testo: `${giornoTesto(g.data)}: lavorano le stesse due persone del lunedì prima${chiesto ? ' (le altre hanno chiesto il lunedì libero)' : ''}` });
+      }
       // responsabile e vice possono lavorare insieme il lunedì (Patrizio, 27/11/2026: tolta la regola del 12/11)
       if (g.lunediFasceOltre) out.push({ regola: 'lunedi_fasce', data: g.data, employeeId: null, testo: `${giornoTesto(g.data)}: le fasce salvate chiedono più di ${LUNEDI_MAX_PERSONE} persone, ma il lunedì comanda il tetto di ${LUNEDI_MAX_PERSONE}` });
     }
