@@ -163,7 +163,7 @@ function SchedeNegoziSezione({ r, sn }: { r: Relazione; sn: NonNullable<Relazion
   ] : []
   return (
     <Scheda titolo="Schede dei negozi, anno su anno" sotto={chiude
-      ? `Da gennaio a ${mC}, ${r.anno - 1} contro ${r.anno}, stessi mesi, poi la quota di ogni negozio dei costi generali e della fine dell'anno: sommate, le schede danno il risultato dell'anno. Importi senza IVA.`
+      ? `Da gennaio a ${mC}, ${r.anno - 1} contro ${r.anno}, stessi mesi, poi la quota di ogni negozio dei costi generali e della fine dell'anno: sommate, le schede danno il risultato dell'anno${sn.chiusi.length ? ` (nel ${r.anno - 1} senza i negozi chiusi)` : ''}. Importi senza IVA.`
       : `Da gennaio a ${mC}, ${r.anno - 1} contro ${r.anno}, stessi mesi. Importi senza IVA, prima di allestimenti, ammortamenti, interessi e imposte.`}>
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
         {sn.schede.map(s => <SchedaNegozioCard key={s.nome} s={s} anno={r.anno} conPrima={sn.conPrima} chiude={chiude} />)}

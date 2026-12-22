@@ -343,6 +343,17 @@ describe('schedeNegozi', () => {
     expect(s3.chiusura.prima!.risultato).toBeCloseTo(a3.finale.prima!)
     expect(s3.totale.risultato.prima - s3.chiusura.prima!.imposte + s3.chiusura.prima!.generali).toBeCloseTo(s3.chiusura.prima!.risultato)
   })
+  it('negozio chiuso senza MODA dell\'anno prima: esce lo stesso con la sua parte', () => {
+    const c3 = costruisciCruscotto({
+      ...raw,
+      negozi: [...raw.negozi, { ...neg('d', 'DELTA', '2023-01-01'), attivo: false, chiusura: '2025-03-01' }],
+      ricavi: [...raw.ricavi, { o: 'd', y: 2025, m: 1, netto: 400, lordo: 0, ultimo: '2025-01-28' }],
+    })
+    const s3 = schedeNegozi(c3, costruisciRelazione(c3, rel).contoNegozi, { totale_personale: 4800 }, { ora: { risultato: -2000, fonte: 'budget' }, prima: -500 })!
+    expect(s3.chiusi).toEqual(['Delta'])
+    expect(s3.chiusura.prima!.risultato).not.toBeCloseTo(-500)
+    expect(s3.chiusura.prima!.risultato).toBeCloseTo(s3.schede[0].finale.prima!)
+  })
   it('negozio chiuso prima dell\'anno ma con costi quest\'anno: resta, quei costi sono veri', () => {
     const raw3: DatiCruscottoRaw = {
       ...raw,

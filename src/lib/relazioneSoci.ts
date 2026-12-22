@@ -474,10 +474,15 @@ export function schedeNegozi(
   const sedePrima = sedeOra * k
   // merce di ogni anno al costo MODA; senza MODA il negozio resta fuori da ricavi e sede del totale,
   // ma i suoi costi contano, come nel conto ad oggi della Dashboard (contoAdOggi)
+  // un negozio chiuso senza MODA dell'anno prima vale come la media degli altri: senza un risultato suo
+  // non si potrebbe togliere e la sua parte finirebbe sugli altri negozi
+  const chiusi = new Set(chiusiPrimaDellAnno(c).map(n => n.nome))
+  const m0 = c.negozi.map(n => n.moda0).filter(m => m && m.vendite > 0)
+  const pctMedia = m0.length ? somma(m0.map(m => m!.costo)) / somma(m0.map(m => m!.vendite)) : null
   const conMerce = base.map(x => {
     const r = x.r
     const pOra = r.ricavi > 0 && r.merce != null ? r.merce / r.ricavi : null
-    const pPrima = r.pctPrima ?? pOra
+    const pPrima = r.pctPrima ?? pOra ?? (chiusi.has(r.nome) ? pctMedia : null)
     return { ...x, pOra, pPrima, merceOra: r.merce, mercePrima: x.ric0 > 0 && pPrima != null ? x.ric0 * pPrima : null }
   })
   const ricOra = somma(conMerce.filter(x => x.merceOra != null).map(x => x.r.ricavi))
@@ -540,7 +545,6 @@ export function schedeNegozi(
     }
   }
   // i negozi chiusi prima dell'anno escono dalle schede e dai totali con la loro parte dell'anno prima
-  const chiusi = new Set(chiusiPrimaDellAnno(c).map(n => n.nome))
   const via = schede.filter(s => chiusi.has(s.nome)), restano = schede.filter(s => !chiusi.has(s.nome))
   if (!restano.length) return null
   let ricPrimaResta = ricPrima

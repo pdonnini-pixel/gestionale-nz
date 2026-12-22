@@ -321,7 +321,7 @@ export async function creaPdfRelazione(r: Relazione, frasi: string[], o: Opzioni
     const mC = MESI[sn.meseConto - 1]
     const ch = sn.chiusura, chiude = !!ch.ora
     y = titolo('Schede dei negozi, anno su anno', chiude
-      ? `Gennaio-${mC}, ${anno0} contro ${anno}, stessi mesi, poi la quota di ogni negozio dei costi generali e della fine dell'anno: sommate, le schede danno il risultato dell'anno. Importi senza IVA.`
+      ? `Gennaio-${mC}, ${anno0} contro ${anno}, stessi mesi, poi la quota di ogni negozio dei costi generali e della fine dell'anno: sommate, le schede danno il risultato dell'anno${sn.chiusi.length ? ` (nel ${anno0} senza i negozi chiusi)` : ''}. Importi senza IVA.`
       : `Gennaio-${mC}, ${anno0} contro ${anno}, stessi mesi. Importi senza IVA, prima di allestimenti, ammortamenti, interessi e imposte.`, 30)
     const W = (L - 2 * M - 6) / 2, HC = chiude ? 65 : 48
     const eO = (v: number | null) => (v == null ? '-' : euroPdf(v))
@@ -394,7 +394,7 @@ export async function creaPdfRelazione(r: Relazione, frasi: string[], o: Opzioni
         columnStyles: { 1: { cellWidth: 32 }, 2: { cellWidth: 32 } },
         didParseCell: (d: { section: string; row: { index: number }; column: { index: number }; cell: { text: string[]; styles: { textColor: unknown; halign: string; fontStyle: string } } }) => {
           if (d.column.index > 0) d.cell.styles.halign = 'right'
-          if (d.section === 'body' && d.row.index === 3) {
+          if (d.section === 'body' && d.row.index === passaggi.length - 1) {
             d.cell.styles.fontStyle = 'bold'
             const tx = d.cell.text.join('')
             if (d.column.index > 0 && tx !== '-') d.cell.styles.textColor = tx.startsWith('-') ? ROSSO : VERDE
