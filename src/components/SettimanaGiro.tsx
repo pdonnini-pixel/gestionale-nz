@@ -10,7 +10,7 @@ import type { ReactNode } from 'react'
 import { festivitaItaliane } from '../lib/ferieRichiesta'
 import { giornoIso, giorniDellaSettimana, NOMI_GIORNO_BREVI, oreEMinuti, oreLavorate } from '../lib/turni'
 import {
-  chiaveGiorno, giornoInParole, livelloDi, oreMancantiSettimana, oreSettimanaIntera, versoTurno,
+  chiaveGiorno, giornoInParole, livelloDi, oreMancantiSettimana, oreSettimanaIntera, straordinarioAMezzore, versoTurno,
   type AvvisoGiro, type ContestoGiro, type LivelloAvviso, type TurnoGiro,
 } from '../lib/giroTurni'
 import type { FerieGiro } from '../lib/giroTurniDb'
@@ -106,7 +106,12 @@ export default function SettimanaGiro(props: SettimanaGiroProps) {
               // ore della settimana intera, con gli stessi conti del piano del mese dell'HR (22/12/2026)
               const ore = oreSettimanaIntera(ctx, turni, lunedi, p.id)
               const manca = oreMancantiSettimana(p, tutti, lunedi, dateMese, ctx)
-              const oltre = p.oreSett != null && ore.fatte > ore.dovute + 0.25
+              // come il piano del mese dell'HR: lo straordinario a mezz'ore fuori dal totale, i minuti che
+              // avanzano «in più» se superano il quarto d'ora (Patrizio, 22/12/2026: «allinea i minuti»)
+              const straord = p.oreSett != null ? straordinarioAMezzore(ore.fatte - ore.dovute) : 0
+              const totale = ore.fatte - straord
+              const scarto = totale - ore.dovute
+              const oltre = straord > 0 || (p.oreSett != null && scarto > 0.25)
               const preferiti = ctx.riposi?.preferiti?.[p.id] ?? []
               // senza il PIN il negozio ha solo nomi e turni: niente ore, ferie e giorni non disponibili
               const nonDisp = p.nonDisponibile ?? []
@@ -156,7 +161,8 @@ export default function SettimanaGiro(props: SettimanaGiroProps) {
                   })}
                   <td className={`px-2 py-2 text-right whitespace-nowrap ${manca > 0 ? 'bg-red-50 text-red-700 font-semibold' : oltre ? 'text-amber-700 font-semibold' : 'text-slate-600'}`}>
                     {/* lo straordinario resta fuori dal totale e si legge nel segno sotto, come nel piano del mese dell'HR (22/12/2026) */}
-                    {oreEMinuti(p.oreSett != null && oltre ? ore.dovute : ore.fatte)}{p.oreSett != null ? ` di ${oreEMinuti(ore.contratto ?? 0)}` : ''}
+                    {oreEMinuti(totale)}{p.oreSett != null ? ` di ${oreEMinuti(ore.contratto ?? 0)}` : ''}
+                    {p.oreSett != null && scarto > 0.25 && <span className="block text-[10px]">{oreEMinuti(scarto)} in più</span>}
                     {ore.assenze > 0.01 && <span className="block text-[10px] font-normal text-slate-500">di cui {oreEMinuti(ore.assenze)} di ferie, permessi o trasferte</span>}
                     {ore.fuori > 0.01 && <span className="block text-[10px] font-normal text-slate-500">di cui {oreEMinuti(ore.fuori)} nell'altro mese</span>}
                     {ore.chiuse > 0.01 && <span className="block text-[10px] font-normal text-slate-500">{oreEMinuti(ore.chiuse)} di festivo o chiusura, già pagate</span>}
