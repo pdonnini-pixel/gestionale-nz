@@ -117,6 +117,7 @@ export interface ContoAdOggi {
 }
 
 export interface Relazione {
+  avvisoMerce?: string | null // sconti non letti: va scritto anche nel PDF
   correzioneMerce?: CorrezioneMerce | null // sconti del fornitore tolti dal costo MODA (costoMerce.ts)
   anno: number; oggi: string; riferimento: string
   meseUltimo: number; giornoUltimo: number; meseModa: number; meseParziale: boolean

@@ -327,7 +327,7 @@ export default function RelazioneSoci() {
       if (err) { setErrore(err.message); setRel(null) }
       else if (a.data && b.data) {
         const raw = a.data as unknown as DatiCruscottoRaw, corr = correzioneMerce(sc.dati, raw)
-        setRel(costruisciRelazione({ ...costruisciCruscotto(cruscottoCorretto(raw, corr)), correzioneMerce: corr }, relazioneCorretta(b.data as unknown as DatiRelazioneRaw, corr), bu.p))
+        setRel({ ...costruisciRelazione({ ...costruisciCruscotto(cruscottoCorretto(raw, corr)), correzioneMerce: corr }, relazioneCorretta(b.data as unknown as DatiRelazioneRaw, corr), bu.p), avvisoMerce: sc.avviso })
       }
       setAvvisoMerce(sc.avviso)
       if (bu.errore) setAvvisoBudget(`Non riesco a leggere Budget & Controllo (${bu.errore}): il risultato dell'anno è la stima dai costi delle fatture.`)

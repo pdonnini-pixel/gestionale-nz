@@ -5,9 +5,9 @@
 --   * ogni documento conta una volta sola (fornitore, numero, data, tipo);
 --   * fattura: listino in più, sconto in più;
 --   * nota di credito di reso: listino in meno e lo sconto della merce resa in meno (non è uno sconto);
---   * nota di credito di solo sconto (testo «sconto/abbuono/premio/bonus», nessun capo reso): solo sconto;
---   * controllo: listino - sconti = quanto si paga davvero (net_amount). I documenti che non tornano restano
---     fuori e si contano a parte.
+--   * nota di credito di solo sconto (testo «sconto/abbuono/premio/bonus», nessun capo fra le righe): solo sconto;
+--   * controllo: la somma delle righe deve dare quanto si paga (net_amount). I documenti che non tornano o
+--     non si leggono restano fuori e si contano a parte.
 -- L'interruttore è per azienda e parte spento: dove è spento non cambia nessun numero.
 BEGIN;
 
@@ -31,50 +31,82 @@ BEGIN
   END IF;
 
   RETURN (
-    WITH doc AS MATERIALIZED (
-      SELECT DISTINCT ON (coalesce(e.supplier_vat, e.supplier_name), e.invoice_number, e.invoice_date, e.tipo_documento)
-             e.id, extract(year FROM e.invoice_date)::int y, extract(month FROM e.invoice_date)::int m,
-             e.tipo_documento IN ('TD04', 'TD08') nc, abs(e.net_amount) netto, e.xml_content xc,
-             left(ltrim(e.xml_content, E' \n\r\t\uFEFF'), 1) f
+    WITH fornitori AS MATERIALIZED (
+      SELECT s.id, regexp_replace(upper(v.piva), '^IT|[^A-Z0-9]', '', 'g') piva
+      FROM public.suppliers s
+      JOIN public.cost_categories c ON c.id = s.default_cost_category_id
+      CROSS JOIN LATERAL (VALUES (coalesce(s.partita_iva, '')), (coalesce(s.vat_number, ''))) v(piva)
+      WHERE s.company_id = v_cid AND c.macro_group::text = 'costo_venduto'
+    ),
+    fatture AS MATERIALIZED (
+      SELECT e.id, e.invoice_date, e.tipo_documento, abs(e.net_amount) netto,
+             -- stessa fattura scritta in due modi (IT davanti, spazi, minuscole): la chiave è la stessa
+             coalesce(nullif(regexp_replace(upper(coalesce(e.supplier_vat, '')), '^IT|[^A-Z0-9]', '', 'g'), ''), upper(btrim(e.supplier_name))) piva,
+             regexp_replace(upper(coalesce(e.invoice_number, '')), '\s', '', 'g') numero,
+             ltrim(e.xml_content, E' \n\r\t\uFEFF') xc
       FROM public.electronic_invoices e
       WHERE e.company_id = v_cid
         AND e.invoice_date >= make_date(p_anno - 1, 1, 1) AND e.invoice_date < make_date(p_anno + 1, 1, 1)
-        AND e.tipo_documento IN ('TD01', 'TD02', 'TD06', 'TD24', 'TD25', 'TD04', 'TD08')
-        AND EXISTS (SELECT 1 FROM public.payables p
-                    JOIN public.suppliers s ON s.id = p.supplier_id
-                    JOIN public.cost_categories c ON c.id = s.default_cost_category_id
-                    WHERE p.electronic_invoice_id = e.id AND p.company_id = v_cid AND c.macro_group::text = 'costo_venduto')
-      ORDER BY coalesce(e.supplier_vat, e.supplier_name), e.invoice_number, e.invoice_date, e.tipo_documento, e.id
+        AND e.tipo_documento IN ('TD01', 'TD24', 'TD25', 'TD04', 'TD08')
     ),
-    righe AS MATERIALIZED (
-      SELECT j.id, g->>'descrizione' d, (g->>'quantita')::numeric q, (g->>'prezzo_totale')::numeric t
-      FROM (SELECT id, xc FROM doc WHERE f = '{') j, LATERAL jsonb_path_query(j.xc::jsonb, 'strict $.**.dettaglio_linee[*]') g
+    -- fornitore di merce dallo scadenzario oppure dalla P.IVA: una nota di credito appena arrivata, non
+    -- ancora in scadenzario, conta lo stesso (e una volta sola)
+    doc AS MATERIALIZED (
+      SELECT DISTINCT ON (f.piva, f.numero, f.invoice_date, f.tipo_documento)
+             f.id, extract(year FROM f.invoice_date)::int y, extract(month FROM f.invoice_date)::int m,
+             f.tipo_documento IN ('TD04', 'TD08') nc, f.netto, f.xc,
+             CASE WHEN f.xc LIKE '{%' AND pg_input_is_valid(f.xc, 'jsonb') THEN 'j'
+                  WHEN f.xc LIKE '<%' AND xml_is_well_formed_document(f.xc) THEN 'x' END formato
+      FROM fatture f
+      WHERE f.piva IN (SELECT piva FROM fornitori WHERE piva <> '')
+         OR EXISTS (SELECT 1 FROM public.payables p WHERE p.electronic_invoice_id = f.id AND p.company_id = v_cid
+                      AND p.supplier_id IN (SELECT id FROM fornitori))
+      ORDER BY f.piva, f.numero, f.invoice_date, f.tipo_documento, (f.xc IS NOT NULL) DESC, f.id
+    ),
+    testo AS MATERIALIZED (
+      SELECT j.id, g->>'descrizione' d, g->>'quantita' q, g->>'prezzo_totale' t
+      FROM (SELECT id, xc FROM doc WHERE formato = 'j') j, LATERAL jsonb_path_query(j.xc::jsonb, 'strict $.**.dettaglio_linee[*]') g
       UNION ALL
       SELECT z.id, (xpath('string(//*[local-name()="Descrizione"])', n))[1]::text,
-             nullif((xpath('string(//*[local-name()="Quantita"])', n))[1]::text, '')::numeric,
-             nullif((xpath('string(//*[local-name()="PrezzoTotale"])', n))[1]::text, '')::numeric
-      FROM (SELECT id, xc FROM doc WHERE f = '<') z, LATERAL unnest(xpath('//*[local-name()="DettaglioLinee"]', z.xc::xml)) n
+             (xpath('string(//*[local-name()="Quantita"])', n))[1]::text,
+             (xpath('string(//*[local-name()="PrezzoTotale"])', n))[1]::text
+      FROM (SELECT id, xc FROM doc WHERE formato = 'x') z, LATERAL unnest(xpath('//*[local-name()="DettaglioLinee"]', z.xc::xml)) n
+    ),
+    righe AS MATERIALIZED (
+      SELECT id, coalesce(d, '') d,
+             CASE WHEN pg_input_is_valid(q, 'numeric') THEN q::numeric END q,
+             CASE WHEN pg_input_is_valid(t, 'numeric') THEN t::numeric END t
+      FROM testo
+    ),
+    -- sconto è solo la riga negativa che dice di esserlo: storni d'acconto e resi scritti in fattura no
+    tipi AS (
+      SELECT *, coalesce(t < 0 AND coalesce(q, 0) >= 0 AND d ~* '(sconto|sconti|abbuono|premio|bonus)', false) di_sconto FROM righe
     ),
     conto AS (
       SELECT d.y, d.m, d.nc, d.netto, coalesce(sum(r.t), 0) totale,
-             coalesce(sum(r.t) FILTER (WHERE r.t > 0 AND r.q IS NOT NULL), 0) merce,
-             coalesce(-sum(r.t) FILTER (WHERE r.t < 0), 0) sconto,
-             -- nota di credito di solo sconto: lo dice una riga di testo e non ci sono capi resi né righe di sconto
-             d.nc AND coalesce(bool_or(r.t = 0 AND r.d ~* '(sconto|abbuono|premio|bonus)'), false)
-                  AND coalesce(max(r.q), 0) <= 1 AND count(*) FILTER (WHERE r.t < 0) = 0 solo_sconto
-      FROM doc d LEFT JOIN righe r ON r.id = d.id
+             coalesce(sum(r.t) FILTER (WHERE NOT r.di_sconto AND r.q IS NOT NULL), 0) merce,
+             coalesce(-sum(r.t) FILTER (WHERE r.di_sconto), 0) sconto,
+             coalesce(sum(r.t) FILTER (WHERE r.t > 0), 0) positivo,
+             -- nota di credito di solo sconto: lo dice il testo, non parla di resi e ogni riga con un importo
+             -- è lo sconto stesso o la voce generica «VARIE»: se c'è anche un solo capo è un reso
+             d.nc AND coalesce(bool_or(NOT r.di_sconto AND r.d ~* '(sconto|sconti|abbuono|premio|bonus)'), false)
+                  AND NOT coalesce(bool_or(r.d ~* '\mres[oi]\M'), false)
+                  AND count(*) FILTER (WHERE r.t < 0) = 0
+                  AND count(*) FILTER (WHERE r.t > 0 AND r.d !~* '(sconto|sconti|abbuono|premio|bonus|^\s*varie\s*$)') = 0 solo_sconto,
+             coalesce(abs(d.netto - coalesce(sum(r.t), 0)) <= 1, false) torna
+      FROM doc d LEFT JOIN tipi r ON r.id = d.id
       GROUP BY d.id, d.y, d.m, d.nc, d.netto
     )
     SELECT jsonb_build_object(
       'attivo', true,
       'anni', coalesce((
-        SELECT jsonb_agg(jsonb_build_object('y', x.y, 'ultimo_mese', x.ultimo_mese, 'documenti', x.documenti, 'esclusi', x.esclusi,
+        SELECT jsonb_agg(jsonb_build_object('y', x.y, 'primo_mese', x.primo_mese, 'ultimo_mese', x.ultimo_mese, 'documenti', x.documenti, 'esclusi', x.esclusi,
                  'listino', x.listino, 'sconti_fattura', x.sconti_fattura, 'note_sconto', x.note_sconto) ORDER BY x.y)
-        FROM (SELECT y, max(m) ultimo_mese, count(*) documenti,
-                     count(*) FILTER (WHERE abs(netto - totale) > 1) esclusi,
-                     round(coalesce(sum(CASE WHEN solo_sconto THEN 0 WHEN nc THEN -merce ELSE merce END) FILTER (WHERE abs(netto - totale) <= 1), 0), 2) listino,
-                     round(coalesce(sum(CASE WHEN solo_sconto THEN 0 WHEN nc THEN -sconto ELSE sconto END) FILTER (WHERE abs(netto - totale) <= 1), 0), 2) sconti_fattura,
-                     round(coalesce(sum(CASE WHEN solo_sconto THEN merce ELSE 0 END) FILTER (WHERE abs(netto - totale) <= 1), 0), 2) note_sconto
+        FROM (SELECT y, min(m) primo_mese, max(m) ultimo_mese, count(*) documenti,
+                     count(*) FILTER (WHERE NOT torna) esclusi,
+                     round(coalesce(sum(CASE WHEN solo_sconto THEN 0 WHEN nc THEN -merce ELSE merce END) FILTER (WHERE torna), 0), 2) listino,
+                     round(coalesce(sum(CASE WHEN solo_sconto THEN 0 WHEN nc THEN -sconto ELSE sconto END) FILTER (WHERE torna), 0), 2) sconti_fattura,
+                     round(coalesce(sum(CASE WHEN solo_sconto THEN positivo ELSE 0 END) FILTER (WHERE torna), 0), 2) note_sconto
               FROM conto GROUP BY y) x), '[]'::jsonb),
       'bilancio', coalesce((
         SELECT jsonb_agg(jsonb_build_object('y', b.y, 'ricavi', b.ricavi, 'merce', b.merce))

@@ -7,7 +7,7 @@
 import type { DatiCruscottoRaw } from './cruscotto'
 import type { DatiRelazioneRaw } from './relazioneSoci'
 
-export interface AnnoScontiRaw { y: number; ultimo_mese: number; documenti: number; esclusi: number; listino: number; sconti_fattura: number; note_sconto: number }
+export interface AnnoScontiRaw { y: number; primo_mese: number; ultimo_mese: number; documenti: number; esclusi: number; listino: number; sconti_fattura: number; note_sconto: number }
 export interface ScontiMerceRaw { attivo: boolean; anni?: AnnoScontiRaw[]; bilancio?: { y: number; ricavi: number; merce: number }[] }
 
 export interface CorrezioneAnno {
@@ -15,7 +15,7 @@ export interface CorrezioneAnno {
   fonte: 'sconti' | 'bilancio'
   fattore: number // per cui si moltiplica il costo MODA
   pct: number // quanto si toglie dal costo MODA, in percentuale
-  scontiFattura: number; noteSconto: number; listino: number // solo fonte 'sconti'
+  scontiFattura: number; noteSconto: number; listino: number; esclusi: number // solo fonte 'sconti'
 }
 export interface CorrezioneMerce { ora: CorrezioneAnno | null; prima: CorrezioneAnno | null }
 
@@ -26,19 +26,21 @@ function correzioneAnno(s: ScontiMerceRaw, y: number, moda: DatiCruscottoRaw['mo
   const vendite = righe.reduce((t, r) => t + n(r.vendite), 0), costo = righe.reduce((t, r) => t + n(r.costo), 0)
   if (!(vendite > 0) || !(costo > 0)) return null
   const a = (s.anni || []).find(x => x.y === y), p = (s.anni || []).find(x => x.y === y - 1)
-  if (a && n(a.listino) > 0) {
+  const b = (s.bilancio || []).find(x => x.y === y)
+  const bilancioBuono = !!b && n(b.ricavi) > 0 && n(b.merce) > 0
+  // fatture che partono ad anno avanzato (il gestionale è arrivato dopo): se c'è il bilancio vale quello
+  if (a && n(a.listino) > 0 && !(bilancioBuono && a.primo_mese > 3)) {
     // fino a marzo i documenti dell'anno sono pochi: si guarda anche l'anno prima
     const fonti = a.ultimo_mese <= 3 && p && n(p.listino) > 0 ? [a, p] : [a]
-    const t = (k: 'listino' | 'sconti_fattura' | 'note_sconto') => fonti.reduce((x, f) => x + n(f[k]), 0)
+    const t = (k: 'listino' | 'sconti_fattura' | 'note_sconto' | 'esclusi') => fonti.reduce((x, f) => x + n(f[k]), 0)
     const listino = t('listino'), scontiFattura = t('sconti_fattura'), noteSconto = t('note_sconto')
     const quota = (scontiFattura + noteSconto) / listino
-    if (quota >= 0 && quota < 1) return { anno: y, fonte: 'sconti', fattore: 1 - quota, pct: quota * 100, scontiFattura, noteSconto, listino }
+    if (quota >= 0 && quota < 1) return { anno: y, fonte: 'sconti', fattore: 1 - quota, pct: quota * 100, scontiFattura, noteSconto, listino, esclusi: t('esclusi') }
     return null
   }
-  const b = (s.bilancio || []).find(x => x.y === y)
-  if (b && n(b.ricavi) > 0 && n(b.merce) > 0) {
+  if (b && bilancioBuono) {
     const fattore = (n(b.merce) / n(b.ricavi)) / (costo / vendite)
-    return { anno: y, fonte: 'bilancio', fattore, pct: (1 - fattore) * 100, scontiFattura: 0, noteSconto: 0, listino: 0 }
+    return { anno: y, fonte: 'bilancio', fattore, pct: (1 - fattore) * 100, scontiFattura: 0, noteSconto: 0, listino: 0, esclusi: 0 }
   }
   return null
 }
@@ -72,6 +74,6 @@ export const nomeCosto = (c: CorrezioneMerce | null | undefined): string => (c?.
 export function noteCostoMerce(c: CorrezioneMerce | null | undefined): string[] {
   if (!c) return []
   return [c.ora, c.prima].filter((a): a is CorrezioneAnno => !!a).map(a => a.fonte === 'sconti'
-    ? `Costo della merce ${a.anno}: MODA conta il listino del fornitore, qui si toglie il ${nf1.format(a.pct)}% di sconti letti dalle fatture (${euro(a.scontiFattura)} in fondo alle fatture, al netto dei resi, e ${euro(a.noteSconto)} di note di credito di solo sconto, su ${euro(a.listino)} di merce a listino). Ogni documento conta una volta sola. La percentuale è la stessa per tutti i negozi.`
+    ? `Costo della merce ${a.anno}: MODA conta il listino del fornitore, qui si toglie il ${nf1.format(a.pct)}% di sconti letti dalle fatture (${euro(a.scontiFattura)} in fondo alle fatture, al netto dei resi, e ${euro(a.noteSconto)} di note di credito di solo sconto, su ${euro(a.listino)} di merce a listino). Ogni documento conta una volta sola${a.esclusi ? `; ${a.esclusi} documenti non quadrano o non si leggono e restano fuori` : ''}. La percentuale è la stessa per tutti i negozi.`
     : `Costo della merce ${a.anno}: le fatture di quell'anno non sono nel gestionale, quindi vale la merce del bilancio (acquisti più variazione delle rimanenze), divisa fra i negozi come il costo MODA.`)
 }
