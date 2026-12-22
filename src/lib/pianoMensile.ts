@@ -25,7 +25,7 @@ import { festivitaItaliane } from './ferieRichiesta';
 import {
   SLOT_MINUTI, REGOLE_DEFAULT, LUNEDI_MAX_PERSONE, RIPOSO_LEGALE, eFestivo, giornoIso, giornoPieno, lunediDi, giorniDellaSettimana, pausaPer, pausaMinimaPerPresenza, proponiSettimana,
   ritoccaScoperture, oreLavorate, lavoroMassimoGiorno, limitiPersona, rispettaFasce, oreScoperte, oreSottoModa, scopertureDelGiorno, coperturaLorda, copertura, minuti, hhmm,
-  azzeraChiusura, finestraLavoro, pausaDelTurno, applicaChiusure, oreDovuteConChiusura,
+  azzeraChiusura, finestraLavoro, pausaDelTurno, applicaChiusure, oreDaLavorare,
   type GiornoPiano, type PersonaTurni, type RegoleTurni, type Turno, type Scopertura, type Fascia,
 } from './turni';
 import { weekendOFestivo, ottimizzaSettimana, riequilibraRiposi, nienteRiposoInFerie, senzaRiposoDiLegge, coppieFeriali, coppiaDelGiorno, sceltePerLaSettimana, ripartisciStraordinari, type RegoleNuove, type ContoChiavi } from './ottimizzaTurni';
@@ -1220,6 +1220,12 @@ export function giorniLavorativiSettimana(date: string[], valide: (d: string) =>
   return Math.max(0, n - (intera && n > 0 ? 1 : 0));
 }
 
+/** Le ore di contratto che i giorni a negozio chiuso tolgono alla settimana, esatte: stesso conto di `contrattoIntero` nel motore. */
+export function oreGiorniChiusi(oreSettimana: number, settimana: string[], chiusi: Set<string>, regole: RegoleTurni = REGOLE_DEFAULT): number {
+  const giorni = giorniLavorativiSettimana(settimana, (d) => !chiusi.has(d), !regole.ufficio);
+  return oreSettimana * (1 - Math.min(1, giorni / (regole.giorniLavoroMax || 6)));
+}
+
 /** Una settimana del mese (solo i giorni del mese): ore necessarie, disponibili, pianificate, scoperte. */
 export type SettimanaPiano = {
   lunedi: string; dal: string; al: string;
@@ -1419,15 +1425,7 @@ function pianificaMeseConRegola(args: {
     // un festivo chiuso toglie la sua quota, come un giorno di ferie (Patrizio, 18/12/2026)
     const intera = !regole.ufficio && date.every(conContratto);
     const giorni = giorniLavorativiSettimana(date, (d) => aperto(d) && conContratto(d), intera);
-    const oreCon = (n: number) => (p.oreSettimana ?? 0) * Math.min(1, n / regole.giorniLavoroMax);
-    const ore = oreCon(giorni);
-    // Con un giorno a negozio chiuso le ore dovute vanno alla mezz'ora superiore (Patrizio, 22/12/2026).
-    // Il giorno chiuso con una ferie registrata lo toglie la ferie, esatta: non si arrotonda, come
-    // nella pagina dell'HR e nel giro (revisore, 22/12/2026).
-    const conFerie = (d: string) => !aperto(d) && (p.oreFerie.get(d) ?? 0) > 0;
-    if (!date.some((d) => !aperto(d) && !conFerie(d))) return ore;
-    const senzaFerie = oreCon(giorniLavorativiSettimana(date, (d) => (aperto(d) || conFerie(d)) && conContratto(d), intera));
-    return Math.max(0, oreDovuteConChiusura(senzaFerie, regole) - (senzaFerie - ore));
+    return (p.oreSettimana ?? 0) * Math.min(1, giorni / regole.giorniLavoroMax);
   };
   // La parte di questo mese. Se l'altro mese ha gia' i suoi turni: le ore della
   // settimana meno quelle gia' lavorate o in ferie nei suoi giorni. Se non ne ha
@@ -1455,7 +1453,9 @@ function pianificaMeseConRegola(args: {
     const date = giorniDellaSettimana(lun);
     const fuori = date.filter((d) => !nelMese(d));
     if (!fuori.length) return contrattoIntero(p, lun);
-    const ferieFuori = fuori.reduce((a, d) => a + (p.oreFerie.get(d) ?? 0), 0);
+    // un giorno chiuso l'ha gia' tolto contrattoIntero: la ferie registrata li' non si toglie due volte
+    const chiuso = (d: string) => !!args.giorni.find((g) => g.data === d)?.chiuso;
+    const ferieFuori = fuori.reduce((a, d) => a + (chiuso(d) ? 0 : p.oreFerie.get(d) ?? 0), 0);
     if (altroMesePianificato(lun)) {
       const lavorate = fuori.reduce((a, d) => a + (args.oreFuoriMese?.get(p.id)?.get(d) ?? 0), 0);
       return Math.max(0, contrattoIntero(p, lun) - lavorate - ferieFuori);
@@ -1494,7 +1494,11 @@ function pianificaMeseConRegola(args: {
       const grezze = lunedi.map((l) => contrattoSett(p, l) - ferieSett(p, l) - trasfSett(p, l));
       const deficit = grezze.filter((x) => x < 0).reduce((a, x) => a - x, 0);
       const positive = grezze.filter((x) => x > 0).reduce((a, x) => a + x, 0);
-      q = new Map(lunedi.map((l, i) => [l, grezze[i] <= 0 ? 0 : Math.max(0, grezze[i] - (positive ? deficit * grezze[i] / positive : 0))]));
+      // la quota di un pezzo di settimana gia' pianificato e' quello che c'e' nei turni: non si arrotonda
+      q = new Map(lunedi.map((l, i) => {
+        const ore = grezze[i] <= 0 ? 0 : Math.max(0, grezze[i] - (positive ? deficit * grezze[i] / positive : 0));
+        return [l, quotaPezzi.has(l) ? ore : oreDaLavorare(ore, regole)];
+      }));
       quote.set(p.id, q);
     }
     return q.get(lun) ?? 0;

@@ -1841,16 +1841,23 @@ La coppia si ripete quasi ogni lunedì a Valmontone, Palmanova e Torino, dove so
 lunedì. A Torino il venerdì di Da Fonseca e Langella scende (marzo da 3 e 4 a 2 e 2 su 4) mentre salgono
 lunedì e martedì: il totale del negozio cresce comunque (82 → 89 su 103).
 
-### Settimana con un giorno chiuso: ore dovute alla mezz'ora superiore (Patrizio, 22/12/2026)
+### Il conto delle ore della settimana, uno solo per tutte le pagine (Patrizio, 22/12/2026)
 
-Il giorno a negozio chiuso toglie un sesto del contratto e quel sesto non cade sulle mezz'ore dei turni: 35 ore
-diventavano 29 h 10', e restavano 10 o 20 minuti «in più» che nessun turno poteva chiudere (Barberino, 28/12-3/1).
-Ora le ore dovute della settimana vanno alla mezz'ora superiore: 35 h = 29,5; 40 h = 33,5; 20 h = 17.
+Festivi chiusi e ferie valgono sesti di contratto e non cadono sulle mezz'ore dei turni: 35 ore diventavano 29 h 10',
+e restavano 10 o 20 minuti «in più» che nessun turno poteva chiudere (Barberino, 28/12-3/1). Quello che resta da
+lavorare va alla mezz'ora superiore: 35 h = 29,5; 40 h = 33,5; 20 h = 17. Patrizio: «tutte le versioni», quindi vale
+anche con le ferie, da sole o insieme al festivo.
 
-- Una funzione sola, `oreDovuteConChiusura` in `turni.ts`, usata da `contrattoIntero` (motore), `oreChiuseSettimana`
-  in `PianiMensili.tsx` (pagina dell'HR) e `oreChiuseSettimana` in `giroTurni.ts` (giro). Chi tocca l'una tocca le altre.
-- Senza ferie nella settimana lo straordinario non cambia: era già contato per difetto. Con ferie a sesti può calare di mezz'ora.
-- Il giorno chiuso con una ferie registrata lo toglie la ferie, senza arrotondare, in tutti e tre i conti.
-- Le quote salvate nei piani creati prima (29,17) si riconoscono e si leggono come 29,5, senza ricalcolare il mese.
-- Solo nelle settimane con un giorno chiuso. La Sede resta al conto esatto (diviso 5, mai oltre il contratto).
-- Una giornata di ferie vale ancora ore settimanali / 6 senza arrotondare: lì i minuti possono restare.
+- **Si arrotonda una volta sola, alla fine**: contratto meno giorni chiusi, ferie, permessi, trasferte e ore già fatte
+  nell'altro mese, poi `oreDaLavorare` (`turni.ts`). Così lo straordinario, a mezz'ore per difetto, non cambia mai.
+  Tolleranza di 3 minuti, perché le ferie sono salvate con due decimali (3 x 5,83 = 17,49).
+- `contoSettimana` (`turni.ts`) lo usano il giro (`giroTurni.ts`), la pagina dell'HR (`contrattoEChiuse`), il piano
+  settimanale e le stampe (`contoContratto.ts`); il motore usa `oreDaLavorare` in `orePersona`. **Chi cambia un conto
+  cambia tutti**: il test «festivo chiuso e ferie: motore, giro…» in `pianoMensile.test.ts` li confronta fra loro.
+- L'arrotondamento lo assorbe la riga «festivo o chiusura»; senza giorni chiusi si scrive «compresi … di arrotondamento».
+- Le ore di ferie scalate dal saldo non cambiano. Una ferie in un giorno chiuso non si toglie una seconda volta.
+- Il piano salva le ore esatte e le pagine arrotondano: i piani creati prima si leggono giusti senza ricalcolarli.
+- Il pezzo di settimana con l'altro mese ancora da fare vale quello che c'è nei turni, senza arrotondare.
+- La Sede resta al conto esatto (diviso 5, mai oltre il contratto). Sotto il quarto d'ora ogni pagina dice «in linea».
+- **Piano settimanale e stampe**: fino al 22/12/2026 non toglievano i festivi chiusi né, nella colonna Ore, le ferie
+  (Clementi 35 ore invece di 29,5): la proposta poteva mettere ore di troppo e lo straordinario non si vedeva.

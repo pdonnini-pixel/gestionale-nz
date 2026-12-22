@@ -719,14 +719,34 @@ export function giornoPieno(g: Pick<GiornoPiano, 'data' | 'evento'> & Pick<Parti
 }
 
 /**
- * Le ore dovute in una settimana con un giorno a negozio chiuso, portate alla mezz'ora superiore
- * (Patrizio, 22/12/2026: «Arrotonda ore dovute»). Il giorno chiuso toglie un sesto del contratto,
- * che non cade sulle mezz'ore dei turni (35 ore = 29 h 10'): restavano 10 o 20 minuti che nessun
- * turno poteva chiudere. Senza ferie nella settimana lo straordinario, a mezz'ore per difetto, non cambia.
- * Vale per i negozi; in Sede (`ufficio`) resta il conto esatto (18/12/2026, mai oltre il contratto).
+ * Il conto delle ore di contratto di una settimana, uguale in tutte le pagine (motore, piano del mese,
+ * giro della referente, piano settimanale, stampe). Festivi chiusi e ferie valgono sesti di contratto
+ * (35 ore: 5 h 50') e non cadono sulle mezz'ore, i turni si': quello che resta da lavorare, tolto tutto,
+ * va alla mezz'ora superiore (Patrizio, 22/12/2026, «Arrotonda ore dovute»). Si arrotonda una volta sola,
+ * alla fine: cosi' lo straordinario, a mezz'ore per difetto, non cambia mai. Le ore di ferie scalate dal
+ * saldo non si toccano. In Sede (ufficio) il conto resta esatto (18/12/2026, mai oltre il contratto).
  */
-export function oreDovuteConChiusura(ore: number, regole?: Pick<RegoleTurni, 'ufficio'>): number {
-  return regole?.ufficio ? ore : Math.max(0, Math.ceil(ore * 2 - 1e-6) / 2);
+export function oreDaLavorare(ore: number, regole?: Pick<RegoleTurni, 'ufficio'>): number {
+  if (!(ore > 0)) return 0;
+  // tolleranza di 3 minuti: le ferie sono salvate con due decimali (3 giorni da 5,83 = 17,49, non 17,5)
+  return regole?.ufficio ? ore : Math.max(0, Math.ceil((ore - 0.05) * 2) / 2);
+}
+
+export interface ContoSettimana {
+  /** ore ancora da lavorare qui, gia' alla mezz'ora */
+  resto: number;
+  /** ore di festivo o chiusura da mostrare: assorbono l'arrotondamento, cosi' la somma fa il contratto */
+  chiuse: number;
+  /** arrotondamento che resta quando nella settimana non ci sono giorni chiusi (solo ferie o permessi) */
+  arrotondamento: number;
+}
+
+/** `tolte` = ferie, permessi, trasferte e ore gia' fatte nell'altro mese. */
+export function contoSettimana(contratto: number, chiuse: number, tolte: number, regole?: Pick<RegoleTurni, 'ufficio'>): ContoSettimana {
+  const grezze = Math.max(0, contratto - chiuse - tolte);
+  const resto = oreDaLavorare(grezze, regole);
+  const mostrate = Math.max(0, Math.min(contratto, chiuse - (resto - grezze)));
+  return { resto, chiuse: chiuse > 0 ? mostrate : 0, arrotondamento: chiuse > 0 ? resto - grezze - (chiuse - mostrate) : resto - grezze };
 }
 
 export function oreInChiaro(ore: number): string {

@@ -166,6 +166,7 @@ export default function SettimanaGiro(props: SettimanaGiroProps) {
                     {ore.assenze > 0.01 && <span className="block text-[10px] font-normal text-slate-500">di cui {oreEMinuti(ore.assenze)} di ferie, permessi o trasferte</span>}
                     {ore.fuori > 0.01 && <span className="block text-[10px] font-normal text-slate-500">di cui {oreEMinuti(ore.fuori)} nell'altro mese</span>}
                     {ore.chiuse > 0.01 && <span className="block text-[10px] font-normal text-slate-500">{oreEMinuti(ore.chiuse)} di festivo o chiusura, già pagate</span>}
+                    {ore.arrotondamento > 0.01 && <span className="block text-[10px] font-normal text-slate-500">compresi {oreEMinuti(ore.arrotondamento)} di arrotondamento alla mezz'ora</span>}
                     {manca > 0 && <span className="block text-[10px]">mancano {oreEMinuti(manca)}</span>}
                     {dellaPersona(p.id).map((a, i) => <Segno key={i} a={a} />)}
                   </td>

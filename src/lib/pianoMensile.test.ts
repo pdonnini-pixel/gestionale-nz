@@ -3,6 +3,8 @@ import {
   blackFriday, tipoDelGiorno, storicoTraffico, trafficoAtteso, fabbisognoDaTraffico, sogliaDelGiorno, assegnaWeekendLiberi,
   personeMinime, pianificaMese, negozioMaiScoperto, spostaEAllunga, usaOreResidue, proponiFerie, suggerisciFinestre, oreGiornata, oreFerieGiorno, giorniLavorativiSettimana, type RigaTraffico,
 } from './pianoMensile';
+import { contoContratto } from './contoContratto';
+import { oreDisponibiliSettimana } from './giroTurni';
 import { type Turno, oreScoperte, REGOLE_DEFAULT, costruisciGiorni, giorniDellaSettimana, lunediDi, personeInPiu, lavoroMassimoGiorno, oreLavorate, coperturaLorda, copertura } from './turni';
 
 // Queste prove sono nate prima del 27/11/2026: tetto di 10 ore lavorate e lunedì pianificato come gli altri
@@ -191,15 +193,30 @@ describe('il piano del mese', () => {
     expect(con.oreScoperte).toBeLessThan(senza.oreScoperte);
     for (const p of poche) expect(con.persone[p.id].straordinario).toBe(0);
   });
-  it('un giorno a negozio chiuso: le ore dovute vanno alla mezz\'ora superiore (Patrizio, 22/12/2026)', () => {
+  it('festivo chiuso e ferie: motore, giro della referente e piano settimanale danno le stesse ore (Patrizio, 22/12/2026)', () => {
     const conChiuso = costruisciGiorni(tutte, orari, [], [{ data: '2026-11-11', chiuso: true, apre: null, chiude: null, persone_extra: 0, nota: 'chiuso' }]);
-    const una = [{ id: 'p0', oreSettimana: 35, nonDisponibile: new Set<string>(), oreFerie: new Map<string, number>() }];
-    const e = pianificaMese({ mese, giorni: conChiuso, persone: una, regola: 'nessuno', storicoWeekend: new Map(), atteso });
-    expect(e.persone.p0.settimane?.['2026-11-09']).toBe(29.5); // 35 x 5/6 = 29,17
-    expect(e.persone.p0.settimane?.['2026-11-16']).toBe(35); // settimana tutta aperta: come prima
-    // una ferie registrata nel giorno chiuso: la toglie la ferie, esatta, come nelle pagine
-    const ferie = pianificaMese({ mese, giorni: conChiuso, persone: [{ ...una[0], oreFerie: new Map([['2026-11-11', 35 / 6]]) }], regola: 'nessuno', storicoWeekend: new Map(), atteso });
-    expect(ferie.persone.p0.settimane?.['2026-11-09']).toBeCloseTo(35 * 5 / 6, 6);
+    // [contratto, ferie, ore dovute nella settimana con l'11/11 chiuso]
+    const casi: [number, [string, number][], number][] = [
+      [35, [], 29.5], [40, [], 33.5], [20, [], 17], [36, [], 30],
+      [35, [['2026-11-12', 5.83]], 23.5], // festivo e ferie insieme: 23 h 20'
+      [35, [['2026-11-11', 5.83]], 29.5], // la ferie nel giorno chiuso non si toglie due volte
+      [35, [['2026-11-09', 5.83], ['2026-11-10', 5.83], ['2026-11-12', 5.83]], 12], // 11,67: i decimali salvati non contano
+    ];
+    const gente = casi.map(([ore, ferie], i) => ({ id: `p${i}`, oreSettimana: ore, nonDisponibile: new Set(ferie.map(([d]) => d)), oreFerie: new Map(ferie) }));
+    const e = pianificaMese({ mese, giorni: conChiuso, persone: gente, regola: 'nessuno', storicoWeekend: new Map(), atteso });
+    const dateMese = conChiuso.map((g) => g.data).filter((d) => d.startsWith('2026-11'));
+    const chiusi = new Set(conChiuso.filter((g) => g.chiuso).map((g) => g.data));
+    const interi = [...new Set(dateMese.map(lunediDi))].filter((l) => giorniDellaSettimana(l).every((d) => dateMese.includes(d)));
+    casi.forEach(([ore, ferie, dovute], i) => {
+      const suo = (l: string) => contoContratto(`p${i}`, ore, giorniDellaSettimana(l), chiusi, ferie.map(([data, h]) => ({ employee_id: `p${i}`, data, ore: h, tipo: 'giornata' })), [], 0, REGOLE_DEFAULT).dovute;
+      const giro = (l: string) => oreDisponibiliSettimana({ id: `p${i}`, nome: '', oreSett: ore, nonDisponibile: [], ferieOre: Object.fromEntries(ferie), trasfOre: {}, oreFuori: {} }, l, dateMese, { giorni: conChiuso.filter((g) => dateMese.includes(g.data)), regole: REGOLE_DEFAULT });
+      expect(suo('2026-11-09')).toBe(dovute);
+      expect(giro('2026-11-09')).toBe(dovute);
+      // il motore dice il totale del mese: si tolgono i pezzi di settimana, dove la quota e' quello che ha messo
+      const pezzi = Object.entries(e.persone[`p${i}`].settimane ?? {}).filter(([l]) => !interi.includes(l)).reduce((a, [, h]) => a + h, 0);
+      expect(e.persone[`p${i}`].contratto - pezzi).toBeCloseTo(interi.reduce((a, l) => a + suo(l), 0), 6);
+      expect(interi.reduce((a, l) => a + giro(l), 0)).toBeCloseTo(interi.reduce((a, l) => a + suo(l), 0), 6);
+    });
   }, 30_000);
   it('settimana intera anche a cavallo dei mesi: le ore di ottobre si tolgono dalle 40', () => {
     const una = [{ id: 'p0', oreSettimana: 40, nonDisponibile: new Set<string>(), oreFerie: new Map<string, number>() }];

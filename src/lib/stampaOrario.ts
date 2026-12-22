@@ -55,6 +55,8 @@ export interface PersonaStampa {
   ruolo?: 'responsabile' | 'vice' | null;
   /** Ore di contratto a settimana. */
   oreSettimana: number | null;
+  /** Ore di turno dovute nella settimana (contratto meno festivi chiusi, ferie e trasferte, alla mezz'ora); se manca vale il contratto. */
+  oreDovute?: number | null;
   /** Turni per data (YYYY-MM-DD). Di solito uno al giorno. */
   turni: Record<string, TurnoStampa[]>;
   /** Motivo dell'assenza per data (es. 'ferie'): sostituisce «riposo». */
@@ -223,8 +225,8 @@ function giornoContato(g: GiornoStampa): boolean {
  * in rosso). Lo straordinario già scritto sui turni resta e conta nel totale.
  */
 export function conStraordinarioDellaSettimana(persona: PersonaStampa, giorni: GiornoStampa[]): PersonaStampa {
-  const contratto = persona.oreSettimana;
-  if (contratto === null || contratto === undefined || !(contratto > 0)) return persona;
+  if (!((persona.oreSettimana ?? 0) > 0)) return persona;
+  const contratto = persona.oreDovute ?? persona.oreSettimana ?? 0;
   const validi = giorni.filter((g) => !(g.chiuso && g.nelMese));
   const tutti = validi.flatMap((g) => persona.turni[g.data] ?? []);
   // Quello già scritto sui turni resta; si aggiunge solo quanto manca per arrivare alle ore oltre il
