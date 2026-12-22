@@ -121,7 +121,7 @@ export default function TurniNegozio() {
 
   const avvisi: AvvisoGiro[] = useMemo(() => {
     if (!ctx || !completo) return []
-    return [...avvisiSaldo(ctx, inAttesa, saldi), ...avvisiFerie(ctx, turniContati, ferieMese, n?.ferie_entrate ?? []), ...avvisiDelGiro(ctx, turniContati)]
+    return [...avvisiSaldo(ctx, inAttesa, saldi), ...avvisiFerie(ctx, turniContati, ferieMese, n?.ferie_entrate ?? []), ...avvisiDelGiro(ctx, turniContati, { sottoModaPersoneIntere: true })]
   }, [ctx, completo, turniContati, ferieMese, n?.ferie_entrate, inAttesa, saldi])
 
   const modifiche = useMemo(() => (giro ? differenze(giro.turni_azienda ?? [], giro.copia ?? []) : []), [giro])

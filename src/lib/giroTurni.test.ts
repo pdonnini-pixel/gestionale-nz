@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { REGOLE_DEFAULT, oreDaLavorare, type GiornoPiano } from './turni';
 import {
   avvisiDelGiro, avvisiFerie, avvisiSaldo, conModifiche, contestoConProposte, costruisciContesto, oreProposte, propostaInParole, senzaTurniInFerie, differenze, inOrdine, livelloDi, oreDisponibiliSettimana,
-  oreMancantiSettimana, oreSettimanaIntera, pausaDelTurno, straordinarioAMezzore, sottoModaDelGiorno, versoTurno, type ContestoGiro, type TurnoGiro,
+  oreMancantiSettimana, oreSettimanaIntera, pausaDelTurno, straordinarioAMezzore, personeMancanti, sottoModaDelGiorno, versoTurno, type ContestoGiro, type TurnoGiro,
 } from './giroTurni';
 
 // Il giro del piano turni (03/12/2026): il contesto fotografato all'invio deve bastare alla pagina
@@ -136,6 +136,29 @@ describe('settimana con un festivo chiuso: ore dovute alla mezz\'ora superiore (
     expect(oreDaLavorare(28 * 4 / 6)).toBe(19); // 18 h 40', due giorni chiusi
     expect(oreDaLavorare(0)).toBe(0);
     expect(oreDaLavorare(22.4, { ufficio: true })).toBe(22.4);
+  });
+});
+
+describe('il sotto MODA della referente: solo persone intere (22/12/2026)', () => {
+  it('le frazioni non si segnalano, una persona o piu\' si', () => {
+    // 10-20, un turno 10-20; MODA chiede 1,3 persone tutto il giorno e 2,2 dalle 17 alle 18
+    const esatto = Array.from({ length: 20 }, (_, i) => (i === 14 || i === 15 ? 2.2 : 1.3));
+    const g = giorno('2026-12-05', { fabbisogno: esatto.map((x) => Math.round(x)), esatto });
+    const turni = [versoTurno(t('anna', '2026-12-05', '10:00', '20:00'))];
+    expect(personeMancanti(g, turni)).toEqual({ quanto: 'manca 1 persona', fasce: ['17-18'] });
+    // con 3,1 persone chieste dalle 17 alle 18 ne mancano 2
+    const g2 = giorno('2026-12-05', { esatto: esatto.map((x) => (x > 2 ? 3.1 : x)), fabbisogno: esatto.map((x) => (x > 2 ? 3 : 1)) });
+    expect(personeMancanti(g2, turni)).toEqual({ quanto: 'mancano fino a 2 persone', fasce: ['17-18'] });
+    // nel giro della referente solo l'ora dove manca una persona; per l'HR anche le frazioni
+    const ctx = contesto({ giorni: [g] } as Partial<ContestoGiro>);
+    const conInteri = { ...ctx, giorni: [g] };
+    const ref = avvisiDelGiro(conInteri, [t('anna', '2026-12-05', '10:00', '20:00')], { sottoModaPersoneIntere: true }).filter((a) => a.regola === 'sotto_moda');
+    expect(ref.map((a) => a.testo)).toEqual(['sabato 5: sotto MODA, manca 1 persona 17-18']);
+    const hr = avvisiDelGiro(conInteri, [t('anna', '2026-12-05', '10:00', '20:00')]).filter((a) => a.regola === 'sotto_moda');
+    expect(hr[0].testo).toContain('10-20');
+    // solo frazioni: alla referente niente
+    const g3 = giorno('2026-12-05', { esatto: new Array(20).fill(1.3), fabbisogno: new Array(20).fill(1) });
+    expect(avvisiDelGiro({ ...ctx, giorni: [g3] }, [t('anna', '2026-12-05', '10:00', '20:00')], { sottoModaPersoneIntere: true }).some((a) => a.regola === 'sotto_moda')).toBe(false);
   });
 });
 
