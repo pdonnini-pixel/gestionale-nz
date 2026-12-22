@@ -148,6 +148,7 @@ export async function inviaGiro(planId: string, contesto: ContestoGiro, nota: st
 export async function ritiraGiro(giroId: string): Promise<void> {
   const { error } = await db.rpc('turni_giro_ritira', { p_giro: giroId });
   if (error) throw new ErroreGiro(messaggio(error, 'Non riesco a ritirare il piano.'));
+  avvisaCambioGiro();
 }
 
 /** Le decisioni valgono per le modifiche e per le ferie e i permessi proposti (stesso elenco di id). */
@@ -170,6 +171,23 @@ export async function giriDaGuardare(): Promise<{ outlet: string; mese: string; 
   const { data, error } = await db.rpc('turni_giro_da_guardare');
   if (error) return [];
   return (data ?? []) as { outlet: string; mese: string; stato: StatoGiro; prova?: boolean }[];
+}
+
+export type GiroDaFareAzienda = { outlet: string; outlet_id: string; mese: string; prova?: boolean; rinviato_da?: string | null; rinviato_il?: string | null };
+export type GiroDaFareReferente = { outlet: string; mese: string; stato: StatoGiro; prova?: boolean };
+export type GiriDaFare = { azienda: GiroDaFareAzienda[]; referente: GiroDaFareReferente[] };
+
+/**
+ * I piani che aspettano chi e' entrato (Patrizio, 22/12/2026, migration 601): `azienda` = rinviati
+ * dalla referente, per chi e' nell'elenco HR; `referente` = da guardare o da pubblicare, per la
+ * referente, la vice o l'account di cassa del negozio. Servono al banner e ai pallini della barra.
+ * Dove la 601 manca resta il solo banner della referente (581).
+ */
+export async function giriDaFare(): Promise<GiriDaFare> {
+  const { data, error } = await db.rpc('turni_giro_da_fare');
+  if (error) return { azienda: [], referente: await giriDaGuardare() };
+  const r = (data ?? {}) as Partial<GiriDaFare>;
+  return { azienda: r.azienda ?? [], referente: r.referente ?? [] };
 }
 
 type Esito<T> = (T & { errore: null }) | { errore: string };
@@ -223,8 +241,16 @@ export const pubblicaDalNegozio = (giro: string, employee: string, pin: string, 
     p_giro: giro, p_employee: employee, p_pin: pin, p_dal: dal, p_al: al,
   }, 'Non riesco a pubblicare i turni.');
 
+/** Dopo ogni passaggio del giro banner e pallini si rileggono subito (Layout ascolta l'evento). */
+export const EVENTO_GIRO = 'giro-turni-aggiornato';
+function avvisaCambioGiro() {
+  if (typeof window !== 'undefined') window.dispatchEvent(new Event(EVENTO_GIRO));
+}
+
 /** La mail che accompagna ogni passaggio del giro (Edge Function turni-giro-mail). Non blocca mai il giro. */
 export async function avvisaPerMail(giroId: string, evento: 'inviato' | 'rinviato' | 'deciso' | 'pubblicato'): Promise<'inviata' | 'saltata' | 'errore'> {
+  // si chiama dopo ogni passaggio (invio, rinvio, decisione, pubblicazione)
+  avvisaCambioGiro();
   try {
     const { data, error } = await db.functions.invoke('turni-giro-mail', { body: { giro_id: giroId, evento } });
     if (error) return 'errore';

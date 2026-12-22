@@ -336,6 +336,50 @@ describe('le ore di contratto che avanzano', () => {
     expect(new Set(p.map((x) => lunediDi(x.data))).size).toBe(3);
     expect(proponiFerie({ ore: 0.2, oreSettimana: 30, date, possibile: () => true })).toEqual([]);
   });
+  it('mai sul riposo: chi lavora 6 giorni non riceve ferie nel suo unico giorno libero', () => {
+    // Lilian, 22/12/2026: Suzzi, settimana dal 4/1, lunedì libero e gli altri sei giorni al lavoro
+    const date = Array.from({ length: 14 }, (_, i) => `2027-01-${String(i + 4).padStart(2, '0')}`);
+    const lavora = new Set(date.filter((d) => d !== '2027-01-04' && d !== '2027-01-12' && d !== '2027-01-13'));
+    const args = {
+      oreSettimana: 35, date, possibile: (d: string) => !lavora.has(d), liberoIl: (d: string) => !lavora.has(d), lavoraIl: (d: string) => lavora.has(d),
+    };
+    // 4,5 ore nella prima settimana: il lunedì 4 è il riposo, il permesso va in un giorno di lavoro
+    const p = proponiFerie({ ...args, ore: 4.5, perSettimana: { '2027-01-04': 4.5 } });
+    expect(p).toEqual([{ data: '2027-01-05', voce: 'F02', tipo: 'ore', ore: 4.5 }]);
+    expect(p.some((x) => x.data === '2027-01-04')).toBe(false);
+    // seconda settimana con due giorni liberi: la giornata va in uno, l'altro resta il riposo;
+    // il martedì 12 è il riposo preferito, quindi la ferie va il mercoledì 13
+    const q = proponiFerie({ ...args, ore: 6, perSettimana: { '2027-01-11': 6 }, preferito: (d) => d === '2027-01-12' });
+    expect(q.filter((x) => x.tipo === 'giornata').map((x) => x.data)).toEqual(['2027-01-13']);
+    expect(q.every((x) => lunediDi(x.data) === '2027-01-11')).toBe(true);
+    // anche senza il conto per settimana il riposo non si tocca
+    const r = proponiFerie({ ...args, ore: 12 });
+    expect(r.filter((x) => x.tipo === 'giornata').map((x) => x.data)).toEqual(['2027-01-12']);
+  });
+  it('il permesso non supera una giornata: il resto va in altri giorni della settimana', () => {
+    // revisore, 22/12/2026: 35 ore, sei giorni di lavoro, mancano 11 ore
+    const date = Array.from({ length: 7 }, (_, i) => `2026-12-${String(i + 21).padStart(2, '0')}`);
+    const lavora = new Set(['2026-12-21', '2026-12-22', '2026-12-23', '2026-12-24', '2026-12-26', '2026-12-27']);
+    const p = proponiFerie({
+      ore: 11, oreSettimana: 35, date, perSettimana: { '2026-12-21': 11 },
+      possibile: (d) => !lavora.has(d) && d !== '2026-12-25', liberoIl: (d) => !lavora.has(d) && d !== '2026-12-25', lavoraIl: (d) => lavora.has(d),
+    });
+    expect(p.every((x) => x.tipo === 'ore' && x.ore <= 5.5)).toBe(true);
+    expect(p.reduce((a, x) => a + x.ore, 0)).toBe(11);
+    expect(new Set(p.map((x) => x.data)).size).toBe(p.length);
+  });
+  it('un giorno chiuso non vale come riposo: la ferie non va sull\'unico giorno libero vero', () => {
+    // settimana 21-27/12, il 25 chiuso, libera il 22: il 22 è il suo riposo
+    const date = Array.from({ length: 7 }, (_, i) => `2026-12-${String(i + 21).padStart(2, '0')}`);
+    const lavora = new Set(['2026-12-21', '2026-12-23', '2026-12-24', '2026-12-26', '2026-12-27']);
+    const p = proponiFerie({
+      ore: 6, oreSettimana: 35, date, perSettimana: { '2026-12-21': 6 },
+      possibile: (d) => !lavora.has(d) && d !== '2026-12-25',
+      liberoIl: (d) => !lavora.has(d) && d !== '2026-12-25', lavoraIl: (d) => lavora.has(d),
+    });
+    expect(p.some((x) => x.data === '2026-12-22')).toBe(false);
+    expect(p.every((x) => x.tipo === 'ore')).toBe(true);
+  });
 });
 describe('ore di contratto a giornata', () => {
   it('novembre 2026: 26 giorni lavorativi, 40 ore = 173,3; una giornata di ferie proposta vale 6,67', () => {

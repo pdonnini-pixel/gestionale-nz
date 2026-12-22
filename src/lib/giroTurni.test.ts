@@ -54,6 +54,29 @@ describe('il contesto del giro', () => {
     expect(oreDisponibiliSettimana(anna, '2026-11-30', DICEMBRE)).toBe(32); // 40 - 8 del lunedì 30/11
     expect(oreDisponibiliSettimana(anna, '2026-12-07', DICEMBRE)).toBeCloseTo(33.33, 2); // 40 - 6,67 di ferie
   });
+
+  it('un giorno a negozio chiuso toglie la sua quota (ore settimanali / 6), come nel piano del mese', () => {
+    // Barberino, 1° gennaio 2027 chiuso (Lilian, 22/12/2026): la pagina chiedeva 35 ore invece di 29,17
+    const ctx = contesto({ giorniBase: DICEMBRE.map((d) => giorno(d, d === '2026-12-25' ? { chiuso: true } : {})) } as Partial<ContestoGiro>);
+    const bea = ctx.persone[1];
+    expect(oreDisponibiliSettimana(bea, '2026-12-21', DICEMBRE)).toBe(24); // senza il contesto, come prima
+    expect(oreDisponibiliSettimana(bea, '2026-12-21', DICEMBRE, ctx)).toBe(20); // 24 - 24/6
+    expect(oreDisponibiliSettimana(bea, '2026-12-14', DICEMBRE, ctx)).toBe(24); // settimana tutta aperta
+    // con 20 ore di turni la settimana di Natale e' in linea: niente «mancano»
+    const turni = ['2026-12-21', '2026-12-22', '2026-12-23', '2026-12-24'].map((d) => ({ ...versoTurno(t('bea', d, '10:00', '15:00')) }));
+    expect(oreMancantiSettimana(bea, turni, '2026-12-21', DICEMBRE, ctx)).toBe(0);
+    expect(oreMancantiSettimana(bea, turni, '2026-12-21', DICEMBRE)).toBe(4);
+    // una ferie gia' registrata nel giorno chiuso non si toglie due volte
+    const conFerie = { ...bea, ferieOre: { '2026-12-25': 4 } };
+    expect(oreDisponibiliSettimana(conFerie, '2026-12-21', DICEMBRE, ctx)).toBe(20);
+    // il giorno chiuso dell'altro mese nella settimana a cavallo (giro di dicembre, 1° gennaio chiuso)
+    const dic = contesto({ giorniBase: [...DICEMBRE, '2027-01-01', '2027-01-02', '2027-01-03']
+      .map((d) => giorno(d, d === '2027-01-01' ? { chiuso: true } : {})) } as Partial<ContestoGiro>);
+    expect(dic.chiusiFuori).toEqual(['2027-01-01']);
+    expect(oreDisponibiliSettimana(dic.persone[1], '2026-12-28', DICEMBRE, dic)).toBe(20); // 24 - 24/6
+    // in Sede vale la regola sua (festeOre, /5), non questa
+    expect(oreDisponibiliSettimana(bea, '2026-12-21', DICEMBRE, { ...ctx, regole: { ...ctx.regole, ufficio: true } })).toBe(24);
+  });
 });
 
 describe('gli avvisi del giro', () => {

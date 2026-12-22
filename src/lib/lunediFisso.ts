@@ -7,6 +7,7 @@
 // Libreria pura: sceglie le due persone e i due turni; il motore li tratta poi come turni fissi.
 
 import { eFestivo, giornoIso, hhmm, lavoroMassimoGiorno, limitiPersona, minuti, pausaMinimaPerPresenza, pausaPer, type GiornoPiano, type PersonaTurni, type RegoleTurni, type Turno } from './turni';
+import { vantaggi } from './preferenzeTurni';
 
 /** La chiave di una coppia di persone, uguale in tutti e due gli ordini (come `coppia` di ottimizzaTurni). */
 function coppia(a: string, b: string): string {
@@ -72,6 +73,14 @@ export function chiHaChiuso(turni: Pick<Turno, 'employeeId' | 'data' | 'fine'>[]
   return new Set(del.filter((t) => minuti(t.fine) === ultima).map((t) => t.employeeId));
 }
 
+/**
+ * Peso di chi lavora il lunedì che ha chiesto libero (Patrizio, 22/12/2026: «vincono le preferenze»):
+ * sopra tutta la rotazione delle coppie (al massimo 100 + 50 + 25) e il giorno libero fisso. Se due
+ * persone che non lo chiedono possono farlo, il lunedì lo hanno libero tutte quelle che lo chiedono,
+ * anche se la coppia è la stessa della settimana prima.
+ */
+const PREFERITO_LUNEDI = 1000;
+
 export interface SceltaLunedi {
   g: GiornoPiano;
   /** chi può lavorare il lunedì, con le ore che ha ancora nella settimana */
@@ -83,10 +92,12 @@ export interface SceltaLunedi {
   chiavi?: { apre: Set<string>; chiude: Set<string> };
   /** chi ha fatto la chiusura la domenica prima: non apre il lunedì */
   chiusoDomenica?: Set<string>;
-  /** le coppie dei lunedì prima, dalla più recente: la stessa coppia di fila si evita */
+  /** le coppie dei lunedì prima, dalla più recente: la stessa coppia di fila si evita, se non toglie il lunedì a chi lo chiede */
   lunediPrima?: string[];
   /** giorni di riposo preferiti e vietati (1 = lunedì) */
   riposi?: { preferiti?: Map<string, number[]>; mai?: Map<string, number[]> };
+  /** il conto dei giorni preferiti già avuti: fra chi chiede il lunedì libero lavora prima chi l'ha già avuto di più (22/12/2026) */
+  prefSaldo?: Map<string, number>;
   /** giorno libero fisso di ognuno (1 = lunedì) */
   giornoLibero?: Map<string, number>;
   /** giorni già lavorati nella settimana fuori da questo lunedì (turni fissi, altro mese): niente oltre il massimo */
@@ -97,8 +108,8 @@ export interface SceltaLunedi {
  * I due turni del lunedì fisso, oppure null se non ci sono due persone che li possano fare (allora il
  * motore pianifica il lunedì come gli altri giorni). Vincoli: orari dentro gli accordi della persona,
  * ore della settimana sufficienti, chiavi, chi apre non ha chiuso la domenica, almeno una fra
- * responsabile e vice. Preferenze: niente coppia del lunedì prima, rispetto di riposi e giorno libero,
- * più ore libere nella settimana.
+ * responsabile e vice. Preferenze, in quest'ordine: chi ha chiesto il lunedì libero lo ha, niente
+ * coppia del lunedì prima, giorno libero, più ore libere nella settimana.
  */
 export function scegliLunedi(a: SceltaLunedi): Turno[] | null {
   const { g, regole } = a;
@@ -115,6 +126,7 @@ export function scegliLunedi(a: SceltaLunedi): Turno[] | null {
     return l.apre <= da && l.chiude >= al && lavoroMassimoGiorno(l, regole) >= ore([da, al]) * 60 - 1e-9;
   };
   const guide = a.guida?.responsabile && a.guida?.vice ? [a.guida.responsabile, a.guida.vice] : [];
+  const vantaggio = vantaggi(a.persone.filter((p) => a.riposi?.preferiti?.get(p.id)?.includes(1) && (puo(p, orari.apre) || puo(p, orari.chiude))).map((p) => p.id), 1, a.prefSaldo);
   let meglio: { t: Turno[]; punti: number } | null = null;
   for (const pa of a.persone) {
     if (!puo(pa, orari.apre)) continue;
@@ -128,7 +140,7 @@ export function scegliLunedi(a: SceltaLunedi): Turno[] | null {
       const k = coppia(pa.id, pc.id);
       (a.lunediPrima ?? []).slice(0, 3).forEach((x, i) => { if (x === k) punti += [100, 50, 25][i]; });
       for (const id of [pa.id, pc.id]) {
-        if (a.riposi?.preferiti?.get(id)?.includes(1)) punti += 20;
+        if (a.riposi?.preferiti?.get(id)?.includes(1)) punti += PREFERITO_LUNEDI - 5 * (vantaggio.get(id) ?? 0);
         if (a.giornoLibero?.get(id) === 1) punti += 20;
         if (a.riposi?.mai?.get(id)?.includes(1)) punti -= 10;
       }

@@ -1784,3 +1784,59 @@ Difetto di tutti i negozi: dopo un cambio d'orario o di calendario la riga «In 
 (`bisognoDelMese`). Inoltre un giorno chiuso non è mai «scoperto» né «riposo»: piano del mese, piano
 settimanale, stampa e settimana del giro scrivono «festivo» se è una festa di legge, altrimenti «chiuso»
 («è una festa nazionale, non è un riposo aziendale»).
+
+### Giorno preferito: richiesta, non obbligo, e rotazione (Patrizio, 22/12/2026)
+
+«Se è preferito non significa che è obbligatorio, quindi può andare bene anche più persone nello stesso
+giorno come richiesta, ma dovranno girare tra loro se i turni non permettono di farle prendere il giorno
+scelto.» Il motore trattava già il preferito come una preferenza, ma senza memoria: a parità dava il giorno
+sempre alla stessa.
+
+- `src/lib/preferenzeTurni.ts` tiene il conto per persona e giorno feriale: +1 se lo ha avuto libero, -1 se
+  lo ha lavorato (`aggiornaSaldo`). Ferie, accordi e giorni fuori servizio non contano. Parte dalle quattro
+  settimane prima (`caricaSaldoPreferiti`, con `turniCheValgono`) e nel piano del mese si
+  aggiorna settimana per settimana. Dai turni del database le ferie non si vedono: lì non conta chi in
+  quella settimana non ha nessun turno, mentre un giorno singolo di ferie vale come avuto.
+- In `costo`, solo quando almeno due persone disponibili chiedono lo stesso giorno, lavorarlo pesa 500 in
+  meno per ogni volta di vantaggio (al massimo 3) sulla più indietro (`PESI.preferitoGiaAvuto`): da 3.000 a
+  1.500. Non sale mai, quindi la preferenza non diventa più forte delle altre regole.
+- Il lunedì fisso (`scegliLunedi`) fa lo stesso: fra chi lo chiede libero lavora prima chi lo ha già avuto.
+- Nessuna tabella nuova. L'avviso «lavora ..., il suo riposo preferito» ora dice che è una richiesta.
+
+Misura del 22/12/2026 su febbraio, marzo e maggio 2027, 7 negozi con preferenze, persone, contratti, fasce e
+regole veri, traffico MODA medio di febbraio 2026 (Torino con le sole fasce), senza ferie, eventi, festivi e
+chiavi. Squilibrio = somma, sui giorni chiesti da più persone, della differenza fra chi lo ha avuto di più e
+di meno nel mese.
+
+| | prima | dopo |
+|---|---|---|
+| squilibrio | 48 | 25 |
+| preferenze accolte | 416 su 508 | 412 su 508 |
+| ore sotto le fasce | 0,5 | 0 |
+| ore sotto MODA | 9,74 | 8,61 |
+| straordinario, ore vuote, giorni con una sola, senza riposo | 0 | 0 |
+
+Con peso 800 lo squilibrio scendeva a 22 ma le preferenze accolte a 408: scelto 500.
+
+Debito noto (revisore, 22/12/2026): ricalcolando una sola settimana, il conto delle settimane prima dello
+stesso mese viene dal mese rifatto in memoria, non dai turni salvati. Vale già per coppie, lunedì e chiavi.
+
+### Il lunedì vincono le preferenze (Patrizio, 22/12/2026)
+
+«Se possibile, per esempio 5 dipendenti e 3 chiedono il lunedì e MODA e le regole lo permettono, glielo deve
+dare.» Fino ad allora la rotazione della coppia del lunedì (12/11/2026) pesava più del preferito (100, 50 e 25
+contro 20): a Valmontone, con tre richieste e due persone libere di lavorare, su quattro lunedì tre volte
+rinunciava una delle tre. Scelta di Patrizio: «vincono le preferenze».
+
+- `PREFERITO_LUNEDI` = 1.000 in `scegliLunedi`: se due persone che non lo chiedono possono fare i turni,
+  lavorano loro, anche tutti i lunedì. A parità di richieste accolte la coppia ruota come prima.
+- Restano vincoli duri: responsabile o vice, chiavi, accordi, ore, chi ha chiuso la domenica non apre.
+- «Da guardare» dice «lavorano le stesse due persone del lunedì prima (le altre hanno chiesto il lunedì
+  libero)» quando la coppia si ripete per questo motivo. L'avviso c'è solo dove è accesa «lunedì in due».
+- Il conto della settimana (`PESI.lunediStessaCoppia`) non cambia: vale solo se il lunedì fisso non si può fare.
+
+Misura (stessi mesi e negozi della sezione sopra), prima e dopo: preferenze accolte 412 → 448 su 508,
+squilibrio 25 → 11, ore sotto MODA 8,61 → 8,02, fasce, straordinario, ore vuote e riposi di legge invariati a 0.
+La coppia si ripete quasi ogni lunedì a Valmontone, Palmanova e Torino, dove solo due persone non chiedono il
+lunedì. A Torino il venerdì di Da Fonseca e Langella scende (marzo da 3 e 4 a 2 e 2 su 4) mentre salgono
+lunedì e martedì: il totale del negozio cresce comunque (82 → 89 su 103).

@@ -254,7 +254,7 @@ export default function QuandoLavoraRiposi({ companyId, employeeId, outletId, or
       </Blocco>
 
       {conRiposi && (
-        <Blocco colore="nero" n={2} titolo="Giorno libero preferito" sotto={puoRiposi ? 'clicca il giorno che la persona chiede libero; l’azienda lo rispetta quando può' : 'lo cambia chi tiene l’organico'}>
+        <Blocco colore="nero" n={2} titolo="Giorno libero preferito" sotto={puoRiposi ? 'clicca il giorno che la persona chiede libero; l’azienda lo rispetta quando può, e se lo chiedono in più persone girano fra loro' : 'lo cambia chi tiene l’organico'}>
           <div className="text-sm font-medium text-slate-800 mb-2">Preferisce essere libera il:</div>
           <div className="flex flex-wrap gap-2">
             {GIORNI_SETTIMANA.map((g) => {

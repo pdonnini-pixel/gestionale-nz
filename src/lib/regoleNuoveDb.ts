@@ -7,6 +7,8 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { supabase } from './supabase';
 import { aggiungiGiorni } from './organico';
 import { coppieFeriali, coppieDeiLunedi } from './ottimizzaTurni';
+import { aggiornaSaldo } from './preferenzeTurni';
+import { turniCheValgono, type PianoDelMese } from './turniFuoriMese';
 import type { Turno } from './turni';
 import { caricaTraffico, storicoProprioBasta, eSede } from './organicoDati';
 import { ingressiPerGiorno } from './eventiTurni';
@@ -80,6 +82,27 @@ export async function caricaCoppiePrima(companyId: string, outletId: string, pri
 export async function caricaLunediPrima(companyId: string, outletId: string, primaDi: string, giorni = 21): Promise<string[]> {
   const turni = await turniVeriPrima(companyId, outletId, primaDi, giorni);
   return turni ? coppieDeiLunedi(turni) : [];
+}
+
+/**
+ * Il conto dei giorni liberi feriali delle quattro settimane prima di `primaDi`: chi chiede lo stesso
+ * giorno preferito gira (Patrizio, 22/12/2026). Se i turni non si leggono si parte da zero.
+ */
+export async function caricaSaldoPreferiti(companyId: string, outletId: string, primaDi: string, giorni = 28): Promise<Map<string, number>> {
+  const saldo = new Map<string, number>();
+  const dal = aggiungiGiorni(primaDi, -giorni);
+  const [t, p] = await Promise.all([
+    supabase.from('shifts').select('employee_id, data, plan_id, outlet_id, origine, stato')
+      .eq('company_id', companyId).eq('outlet_id', outletId).gte('data', dal).lt('data', primaDi).neq('stato', 'annullato'),
+    supabase.from('shift_plans').select('id, outlet_id, mese, stato, simulazione, created_at')
+      .eq('company_id', companyId).eq('outlet_id', outletId).gte('mese', `${dal.slice(0, 7)}-01`).lt('mese', primaDi),
+  ]);
+  if (t.error || p.error) return saldo;
+  // solo i turni che valgono: con un piano scelto le vecchie proposte settimanali non si contano una seconda volta
+  const turni = turniCheValgono((t.data as unknown as { employee_id: string; data: string; plan_id: string | null; outlet_id: string; origine: string | null; stato: string | null }[]) ?? [],
+    (p.data as unknown as PianoDelMese[]) ?? []).map((x) => ({ employeeId: x.employee_id, data: x.data }));
+  aggiornaSaldo(saldo, turni, [...new Set(turni.map((x) => x.employeeId))]);
+  return saldo;
 }
 
 /** Responsabile e vice del negozio per la regola del lunedi': vuoto se manca una delle due. */
