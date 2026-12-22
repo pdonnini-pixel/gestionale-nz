@@ -1759,11 +1759,15 @@ export default function PianiMensili({ companyId, outletId, nomeNegozio, dati, p
     <div className="space-y-5">
       {/* Testata: mese, stato del mese e le due azioni. */}
       <section className="bg-white border border-slate-200 rounded-xl p-4 flex flex-wrap items-center justify-between gap-4">
-        <div className="flex items-center gap-4 min-w-0">
-          <div className="flex items-center rounded-lg border border-slate-200 bg-slate-50">
-            <button type="button" aria-label="Mese prima" onClick={() => setMese((m) => meseSuccessivo(m, -1))} className="p-2 rounded-l-lg hover:bg-white"><ChevronLeft size={16} /></button>
-            <span className="px-2 text-sm font-semibold text-slate-800 min-w-[120px] text-center capitalize">{NOMI_MESE[Number(mese.slice(5))]} {mese.slice(0, 4)}</span>
-            <button type="button" aria-label="Mese dopo" onClick={() => setMese((m) => meseSuccessivo(m, 1))} className="p-2 rounded-r-lg hover:bg-white"><ChevronRight size={16} /></button>
+        <div className="flex flex-wrap items-center gap-4 min-w-0">
+          {/* Il mese si vede bene (Patrizio, 22/12/2026: aprendo il giro non era chiaro che fosse dicembre e non gennaio) */}
+          <div className={`flex items-center rounded-xl border-2 ${chiuso ? 'border-slate-400 bg-slate-100' : 'border-blue-500 bg-blue-50'}`}>
+            <button type="button" aria-label="Mese prima" onClick={() => setMese((m) => meseSuccessivo(m, -1))} className="p-2.5 rounded-l-xl hover:bg-white"><ChevronLeft size={20} /></button>
+            <span className={`flex items-center gap-2 px-3 py-1.5 text-xl font-bold min-w-[190px] justify-center capitalize ${chiuso ? 'text-slate-700' : 'text-blue-900'}`}>
+              <CalendarDays size={22} className="shrink-0" />{NOMI_MESE[Number(mese.slice(5))]} {mese.slice(0, 4)}
+              {chiuso && <Lock size={16} className="shrink-0" aria-label="mese chiuso" />}
+            </span>
+            <button type="button" aria-label="Mese dopo" onClick={() => setMese((m) => meseSuccessivo(m, 1))} className="p-2.5 rounded-r-xl hover:bg-white"><ChevronRight size={20} /></button>
           </div>
           <div className="min-w-0">
             <h2 className="text-lg font-semibold text-slate-900 leading-tight">Turni di {nomeNegozio.charAt(0) + nomeNegozio.slice(1).toLowerCase()}</h2>
@@ -2213,6 +2217,7 @@ export default function PianiMensili({ companyId, outletId, nomeNegozio, dati, p
             <GiroReferente outletId={outletId} planId={pianoAperto.id} giro={giroPiano?.giro ?? null}
               turniPiano={turniPiano.map((t) => ({ employee_id: t.employee_id, data: t.data, inizio: t.inizio, fine: t.fine, pausa_minuti: t.pausa_minuti, stato: t.stato }))} modifiche={giroPiano?.modifiche ?? []} assenze={giroPiano?.assenze ?? []} pianoScelto={pianoAperto.stato === 'scelto'}
               puoAgire={eHr && puoScrivere && !chiuso} occupato={!!lavoro}
+              meseChiuso={chiuso} puoRitirare={eHr && puoScrivere} nomeMese={`${NOMI_MESE[Number(mese.slice(5))]} ${mese.slice(0, 4)}`}
               contesto={async () => {
                 try { return await contestoDelGiro(); }
                 catch (e) { toast({ type: 'error', message: e instanceof Error ? e.message : 'Non riesco a preparare i dati del mese.' }); return null; }

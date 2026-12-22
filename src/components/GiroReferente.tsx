@@ -28,6 +28,11 @@ export default function GiroReferente(props: {
   pianoScelto: boolean
   /** chi e' nell'elenco HR, puo' scrivere i turni e il mese e' aperto */
   puoAgire: boolean
+  /** Mese chiuso dai cedolini: niente si decide, la pagina dice perché (Patrizio, 22/12/2026). */
+  meseChiuso?: boolean
+  /** Ritirare un giro resta possibile anche a mese chiuso: non cambia nessun turno. */
+  puoRitirare?: boolean
+  nomeMese?: string
   occupato: boolean
   /** i turni del piano (non annullati): prima di mandarlo si controllano le ore della settimana */
   turniPiano: TurnoGiro[]
@@ -110,7 +115,7 @@ export default function GiroReferente(props: {
   const ritira = () => esegui(async () => {
     if (!giro) return
     await ritiraGiro(giro.id)
-    toast({ type: 'success', message: giro.prova ? 'Prova ritirata.' : 'Giro ritirato: i turni del piano si cambiano di nuovo da qui.' })
+    toast({ type: 'success', message: giro.prova ? 'Prova ritirata.' : props.meseChiuso ? 'Giro ritirato. Il mese resta chiuso: i turni non cambiano.' : 'Giro ritirato: i turni del piano si cambiano di nuovo da qui.' })
     props.onCambiato()
   })
 
@@ -139,12 +144,18 @@ export default function GiroReferente(props: {
   return (
     <div className="px-4 py-3 border-b border-slate-100 text-sm bg-slate-50/60 space-y-2">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h4 className="font-semibold text-slate-800">Giro con la referente{aperto && giro?.prova ? ' (prova)' : ''}</h4>
-        {aperto && props.puoAgire && (
-          <button type="button" onClick={() => void ritira()} disabled={fermo}
+        <h4 className="font-semibold text-slate-800">Giro con la referente{props.nomeMese ? <> di <span className="capitalize">{props.nomeMese}</span></> : ''}{aperto && giro?.prova ? ' (prova)' : ''}</h4>
+        {aperto && (props.puoAgire || props.puoRitirare) && (
+          <button type="button" onClick={() => void ritira()} disabled={lavoro || props.occupato}
             className="inline-flex items-center gap-1.5 text-xs px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-slate-700 disabled:opacity-50"><Undo2 size={13} /> Ritira il giro</button>
         )}
       </div>
+
+      {props.meseChiuso && (
+        <p className="rounded-lg border border-slate-300 bg-slate-100 px-3 py-2 text-slate-800">
+          <strong>Mese chiuso.</strong> Le buste paga di questo mese sono già arrivate: i turni non si cambiano più, quindi qui non si approva, non si rifiuta e non si manda niente. Se cercavi un altro mese, cambialo con le frecce in alto.
+        </p>
+      )}
 
       {aperto && giro?.prova && (
         <p className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-amber-900">
@@ -156,7 +167,7 @@ export default function GiroReferente(props: {
         <p className="text-red-800">Questo piano non è più quello che vale per il mese, ma ha ancora un giro aperto con la referente: ritira il giro.</p>
       )}
 
-      {!aperto && props.pianoScelto && (
+      {!aperto && props.pianoScelto && !props.meseChiuso && (
         <>
           {giro?.stato === 'chiuso' && <p className="text-emerald-800">Ultimo giro chiuso: pubblicato da {giro.pubblicato_da_nome ?? 'la referente'} il {quando(giro.pubblicato_il)}.</p>}
           <p className="text-slate-600">Manda il piano al negozio: la referente o la vice lo guarda dal suo profilo del gestionale (senza PIN) oppure dal computer del negozio con il suo PIN, cambia quello che serve e lo rinvia. Finché il giro è aperto i turni qui non si cambiano.</p>
@@ -224,7 +235,7 @@ export default function GiroReferente(props: {
         <p className="text-blue-900">Mandato da {giro.inviato_da_nome ?? 'HR'} il {quando(giro.inviato_il)}: è dalla referente. {giro.prova ? 'È una prova: i turni del piano restano modificabili.' : 'I turni del piano restano fermi finché non lo rinvia (o finché non ritiri il giro).'}</p>
       )}
 
-      {giro?.stato === 'da_pubblicare' && (
+      {giro?.stato === 'da_pubblicare' && !props.meseChiuso && (
         <p className="text-blue-900">Deciso da {giro.deciso_da_nome ?? 'HR'} il {quando(giro.deciso_il)}: tocca alla referente pubblicare dal computer del negozio{giro.pubblicato_il ? ` (ha già pubblicato una parte il ${quando(giro.pubblicato_il)})` : ''}.</p>
       )}
 
