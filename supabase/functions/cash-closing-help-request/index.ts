@@ -72,6 +72,9 @@ Deno.serve(async (req: Request) => {
     const body = await req.json().catch(() => ({}));
     const closingId = String(body.closing_id ?? "");
     const message = String(body.message ?? "").slice(0, 500).trim();
+    // «Chiudi ugualmente sotto la mia responsabilità» (22/12/2026): la cassiera conferma
+    // con soldi incassati senza scontrino fiscale; l'amministrazione lo sa subito.
+    const forzata = body.tipo === "chiusura_forzata";
     if (!/^[0-9a-f-]{36}$/i.test(closingId)) return jsonError(400, "closing_id mancante", "BAD_REQUEST");
 
     // 1. Permessi: la chiusura deve essere visibile a chi chiede, con la sua RLS.
@@ -148,9 +151,14 @@ Deno.serve(async (req: Request) => {
     ].filter(Boolean) as string[];
 
     const chi = (closing.closed_by_name as string | null) || user.email || "la cassiera";
-    const subject = `Aiuto chiusura ${outletName} del ${dateLabel}`;
+    const subject = forzata
+      ? `CHIUSURA SOTTO RESPONSABILITÀ ${outletName} del ${dateLabel}: incassato senza scontrino`
+      : `Aiuto chiusura ${outletName} del ${dateLabel}`;
+    const apertura = forzata
+      ? `${chi} (${outletName}) sta confermando la chiusura del ${dateLabel} SOTTO LA SUA RESPONSABILITÀ: l'incassato supera lo scontrino fiscale e lo scontrino non è stato battuto.`
+      : `${chi} (${outletName}) non riesce a far tornare la chiusura del ${dateLabel} e chiede aiuto. La chiusura è salvata in bozza.`;
     const text = [
-      `${chi} (${outletName}) non riesce a far tornare la chiusura del ${dateLabel} e chiede aiuto. La chiusura è salvata in bozza.`,
+      apertura,
       message ? `Messaggio: «${message}»` : "Messaggio: nessuno.",
       closing.notes ? `Nota della chiusura: «${closing.notes}»` : "",
       "",
@@ -162,7 +170,7 @@ Deno.serve(async (req: Request) => {
       link ? `Apri la chiusura: ${link}` : "",
     ].filter((r) => r !== "").join("\n");
     const html = `<!doctype html><html lang="it"><body style="margin:0;padding:16px;font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;font-size:14px;color:#0f172a">
-<p style="margin:0 0 8px"><strong>${esc(chi)}</strong> (${esc(outletName)}) non riesce a far tornare la chiusura del <strong>${esc(dateLabel)}</strong> e chiede aiuto. La chiusura è salvata in bozza.</p>
+<p style="margin:0 0 8px${forzata ? ";color:#991b1b;font-weight:700" : ""}">${esc(apertura)}</p>
 <p style="margin:0 0 8px">Messaggio: ${message ? `«${esc(message)}»` : "nessuno."}</p>
 ${closing.notes ? `<p style="margin:0 0 12px">Nota della chiusura: «${esc(closing.notes)}»</p>` : ""}
 <p style="margin:0 0 4px"><strong>Scritto nella chiusura</strong></p>
