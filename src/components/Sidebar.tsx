@@ -35,6 +35,8 @@ interface NavItem {
   label: string
   roles: string[]
   badgeKey?: string
+  /** La voce compare anche fuori da `roles` quando il suo pallino e' acceso (giro dei turni, 601). */
+  ancheConBadge?: boolean
   /**
    * Numero minimo di outlet operativi richiesto perché la voce sia
    * visibile. Esempi:
@@ -93,7 +95,8 @@ function buildSections(labels: CompanyLabels): NavSection[] {
         // chi amministra vede il riepilogo mensile e configura i canali.
         { to: '/chiusura-cassa', icon: Wallet, label: 'Chiusura cassa', roles: ['super_advisor', 'contabile', 'operatore_cassa'] },
         // Giro del piano turni (03/12/2026): la referente lo guarda dal telefono del negozio, con il suo PIN
-        { to: '/turni-negozio', icon: CalendarDays, label: 'Turni del negozio', roles: ['operatore_cassa'] },
+        // con il pallino la vede anche la referente o la vice che entra con il suo profilo (Patrizio, 22/12/2026)
+        { to: '/turni-negozio', icon: CalendarDays, label: 'Turni del negozio', roles: ['operatore_cassa'], badgeKey: 'giro-referente', ancheConBadge: true },
         { to: '/incassi-giornalieri', icon: Receipt, label: 'Incassi giornalieri', roles: ['super_advisor', 'ceo', 'cfo', 'contabile'] },
         // Report MODA (Patrizio, 24/11/2026): carica chi tiene l'organico, la responsabile vede solo il suo negozio.
         { to: '/vendite-ingressi', icon: DoorOpen, label: 'Vendite e ingressi', roles: ['super_advisor', 'ceo', 'cfo', 'coo', 'contabile', 'responsabile'] },
@@ -115,7 +118,7 @@ function buildSections(labels: CompanyLabels): NavSection[] {
       key: 'risorse',
       label: 'Risorse',
       items: [
-        { to: '/dipendenti', icon: UserCheck, label: 'Dipendenti', roles: ['super_advisor', 'ceo', 'cfo', 'coo', 'contabile'] },
+        { to: '/dipendenti', icon: UserCheck, label: 'Dipendenti', badgeKey: 'giro-azienda', roles: ['super_advisor', 'ceo', 'cfo', 'coo', 'contabile'] },
         // Responsabile di negozio o area manager: solo la sua pagina (migration 378)
         { to: '/responsabile', icon: UserCheck, label: 'Presenze e ferie', roles: ['responsabile'] },
       ],
@@ -291,17 +294,20 @@ export default function Sidebar({ mobileOpen, setMobileOpen, badges = {} }: Side
   // Filter sections by role + minOutlets; sezioni rifatte ad ogni cambio
   // terminologia o count outlet.
   const allSections = useMemo(() => buildSections(labels), [labels])
+  // cambia solo quando un pallino si accende o si spegne, non a ogni nuovo oggetto badges
+  const badgeAccesi = Object.entries(badges).filter(([, v]) => v > 0).map(([k]) => k).sort().join(',')
   const sections = useMemo(() => {
     return allSections
       .map(section => ({
         ...section,
         items: section.items.filter(item =>
-          (item.roles.includes(role) || (role === 'viewer' && VIEWER_ROUTES.has(item.to)))
+          (item.roles.includes(role) || (role === 'viewer' && VIEWER_ROUTES.has(item.to))
+            || (item.ancheConBadge && !!item.badgeKey && (badges[item.badgeKey] ?? 0) > 0))
             && (item.minOutlets == null || outletCount >= item.minOutlets),
         ),
       }))
       .filter(section => section.items.length > 0)
-  }, [role, allSections, outletCount])
+  }, [role, allSections, outletCount, badgeAccesi])
 
   // Determine which section contains the active route
   const activeSectionKey = useMemo(() => {
