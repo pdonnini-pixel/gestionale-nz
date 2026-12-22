@@ -105,6 +105,15 @@ describe('le ore della settimana intera (22/12/2026, stessi numeri della pagina 
     expect(ore.contratto).toBe(35);
     expect(ore.chiuse).toBeCloseTo(35 / 6, 5);
     expect(ore.dovute).toBeCloseTo(35 - 35 / 6, 5); // 29 h 10': 20' di straordinario, niente da assegnare
+    // il computer del negozio senza PIN ha solo id e nome: nessun errore, niente ore
+    const ridotto = { ...ctx, persone: ctx.persone.map((p) => ({ id: p.id, nome: p.nome })) } as unknown as ContestoGiro;
+    expect(oreSettimanaIntera(ridotto, turni, '2026-12-28', 'cla')).toEqual({ fatte: 16, fuori: 0, assenze: 0, dovute: 0, chiuse: 0, contratto: null });
+    // una ferie il 31/12 (altro mese) entra nel totale e nelle ore dovute, come nella pagina dell'HR
+    const conFerie = { ...ctx, persone: ctx.persone.map((p) => ({ ...p, ferieOre: { '2026-12-31': 5 } })) };
+    const f = oreSettimanaIntera(conFerie, turni, '2026-12-28', 'cla');
+    expect(f.fatte).toBe(34.5);
+    expect(f.assenze).toBe(5);
+    expect(f.dovute).toBeCloseTo(35 - 35 / 6, 5);
   });
 });
 

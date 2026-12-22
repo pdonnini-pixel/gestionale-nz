@@ -1161,13 +1161,22 @@ export default function PianiMensili({ companyId, outletId, nomeNegozio, dati, p
   // Le ore che i giorni a negozio chiuso della settimana tolgono al contratto (il festivo e' gia'
   // pagato): stesso conto di contrattoIntero nel motore e di oreChiuse nel giro (Patrizio, 22/12/2026:
   // la referente e l'HR vedevano numeri diversi per la settimana di Capodanno).
-  const oreChiuseSettimana = (lun: string, oreSett: number): number => {
+  // Un giorno chiuso in cui la persona ha gia' una ferie registrata non si toglie due volte: lo toglie
+  // la ferie (come oreChiuse nel giro; revisore, 22/12/2026).
+  const oreChiuseSettimana = (lun: string, oreSett: number, employeeId: string): number => {
     const settimana = giorniDellaSettimana(lun);
-    if (!settimana.some((d) => chiusiSettimane.has(d))) return 0;
-    const giorni = giorniLavorativiSettimana(settimana, (d) => !chiusiSettimane.has(d), !regolePiano.ufficio);
+    const conFerie = new Set([...ferieMese, ...ferieAltroMese].filter((x) => x.employee_id === employeeId).map((x) => x.data));
+    const chiusi = new Set(settimana.filter((d) => chiusiSettimane.has(d) && !conFerie.has(d)));
+    if (!chiusi.size) return 0;
+    const giorni = giorniLavorativiSettimana(settimana, (d) => !chiusi.has(d), !regolePiano.ufficio);
     return oreSett - oreSett * Math.min(1, giorni / (regolePiano.giorniLavoroMax || 6));
   };
-  const contrattoSettimanaOra = (employeeId: string, lun: string, oreSett: number | null): number | null => {
+  const contrattoSettimanaOra = (employeeId: string, lun: string, oreSett: number | null): number | null =>
+    contrattoEChiuse(employeeId, lun, oreSett)?.quota ?? null;
+  // La quota della settimana e le ore di festivo o chiusura che ha gia' tolto: si mostrano solo quando
+  // sono davvero dentro la quota (rifatta dal vivo, o salvata dal motore con lo stesso sconto), cosi'
+  // «da contratto» non cresce quando vale una quota salvata diversa (revisore, 22/12/2026).
+  const contrattoEChiuse = (employeeId: string, lun: string, oreSett: number | null): { quota: number; chiuse: number } | null => {
     const r = pianoAperto?.riepilogo.persone?.[employeeId];
     if (oreSett == null || r?.riserva) return null;
     const settimana = giorniDellaSettimana(lun);
@@ -1175,10 +1184,16 @@ export default function PianiMensili({ companyId, outletId, nomeNegozio, dati, p
     // Nelle settimane a cavallo la quota si rifà dal vivo con i turni e le ferie dei giorni
     // dell'altro mese (30/11/2026): quella salvata nel piano può essere vecchia.
     const fuori = settimana.filter((d) => !d.startsWith(mese));
+    const chiuse = oreChiuseSettimana(lun, oreSett, employeeId);
+    const salvata = r?.settimane?.[lun];
+    // le trasferte dei giorni dell'altro mese contano come lavoro gia' fatto, come nel motore (conTrasferteFuori)
+    const altroMeseHaTurni = altroMeseLetto && (turniAltroMese.some((x) => fuori.includes(x.data)) || trasferte.some((x) => fuori.includes(x.data)));
+    const dentro = chiuse > 0 && (giorni.length >= 7
+      ? salvata == null || Math.abs(salvata - (oreSett - chiuse)) < 0.05
+      : altroMeseHaTurni);
     const lorde = quotaSettimanaDelMese({
-      oreSett: oreSett - oreChiuseSettimana(lun, oreSett), salvata: r?.settimane?.[lun], giorniNelMese: giorni.length,
-      // le trasferte dei giorni dell'altro mese contano come lavoro gia' fatto, come nel motore (conTrasferteFuori)
-      altroMeseHaTurni: altroMeseLetto && (turniAltroMese.some((x) => fuori.includes(x.data)) || trasferte.some((x) => fuori.includes(x.data))),
+      oreSett: oreSett - chiuse, salvata, giorniNelMese: giorni.length,
+      altroMeseHaTurni,
       oreTurniFuori: turniAltroMese.filter((x) => x.employee_id === employeeId && fuori.includes(x.data))
         .reduce((a, x) => a + oreLavorate({ inizio: x.inizio, fine: x.fine, pausaMinuti: x.pausa_minuti }), 0)
         + trasferte.filter((x) => x.employeeId === employeeId && fuori.includes(x.data)).reduce((a, x) => a + oreTrasferta(x), 0),
@@ -1187,7 +1202,7 @@ export default function PianiMensili({ companyId, outletId, nomeNegozio, dati, p
     });
     const via = ferieMese.filter((x) => x.employee_id === employeeId && giorni.includes(x.data)).reduce((a, x) => a + x.ore, 0)
       + trasferte.filter((x) => x.employeeId === employeeId && giorni.includes(x.data)).reduce((a, x) => a + oreTrasferta(x), 0);
-    return Math.max(0, lorde - via);
+    return { quota: Math.max(0, lorde - via), chiuse: dentro ? chiuse : 0 };
   };
 
   // Ferie, permessi e trasferte della settimana nei giorni di questo mese (Patrizio, 01/12/2026: «devi partire
@@ -1229,7 +1244,7 @@ export default function PianiMensili({ companyId, outletId, nomeNegozio, dati, p
         if (quota == null || oreSett == null) continue;
         const via = ferieMese.filter((x) => x.employee_id === p.scheda.id && date.includes(x.data)).reduce((a, x) => a + x.ore, 0)
           + trasferte.filter((x) => x.employeeId === p.scheda.id && date.includes(x.data)).reduce((a, x) => a + oreTrasferta(x), 0);
-        contratto.set(p.scheda.id, inCoda ? Math.max(quota, oreSett - via) : quota);
+        contratto.set(p.scheda.id, inCoda ? Math.max(quota, oreSett - oreChiuseSettimana(lun, oreSett, p.scheda.id) - via) : quota);
       }
       try {
         const esito = await riallineaStraordinariForti({ companyId, outletId, date, persone: [...inAttesa], planDi: () => pianoAperto.id, contratto, giorniForti });
@@ -2350,7 +2365,7 @@ export default function PianiMensili({ companyId, outletId, nomeNegozio, dati, p
               if (altroMeseLetto && (turniAltroMese.some((x) => fuori.includes(x.data)) || trasferte.some((x) => fuori.includes(x.data)))) return 0;
               const giaFuori = turniAltroMese.filter((x) => x.employee_id === id && fuori.includes(x.data))
                 .reduce((a, x) => a + oreDi(x), 0);
-              return Math.max(0, Math.min(prog - quota, oreSett - quota - giaFuori));
+              return Math.max(0, Math.min(prog - quota, oreSett - oreChiuseSettimana(lun, oreSett, id) - quota - giaFuori));
             };
             const giornoCorto = (d: string) => `${Number(d.slice(8))}/${Number(d.slice(5, 7))}`;
             const settimane = [...new Set(dateMese.map(lunediDi))];
@@ -2567,7 +2582,7 @@ export default function PianiMensili({ companyId, outletId, nomeNegozio, dati, p
                                 const anticipate = riga.nuova ? 0 : anticipoSettimana(riga.id, lun, riga.turni, riga.oreSett);
                                 const fuoriSett = riga.nuova || daContratto == null ? 0 : oreFuoriMese(riga.id, lun);
                                 const assenze = riga.nuova || daContratto == null ? 0 : assenzeSettimanaOra(riga.id, lun);
-                                const chiuseSett = riga.nuova || daContratto == null || riga.oreSett == null ? 0 : oreChiuseSettimana(lun, riga.oreSett);
+                                const chiuseSett = riga.nuova || daContratto == null ? 0 : contrattoEChiuse(riga.id, lun, riga.oreSett)?.chiuse ?? 0;
                                 const scarto = daContratto == null ? 0 : programmate - daContratto - anticipate;
                                 return (
                                   <tr key={riga.id} className={riga.nuova ? 'bg-violet-50/40' : ''}>
