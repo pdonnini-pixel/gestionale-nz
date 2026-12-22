@@ -151,7 +151,7 @@ export default function CostiDaFattureOutlet({ companyId, year, months, periodLa
           addebitate in banca, sul negozio letto dal codice nella causale (Amex e Nexi) oppure dal conto corrente, quando il conto è di un solo negozio.
         </p>
         <p>
-          <span className="font-medium text-slate-600">Cosa non c'è:</span> F24, spese di conto e commissioni sui bonifici, spese delle
+          <span className="font-medium text-slate-600">Cosa non c'è:</span> F24, spese di conto e commissioni sui bonifici, commissioni delle carte trattenute direttamente sull'accredito, spese delle
           carte senza fattura, e tutto ciò che non arriva come fattura, dal Prospetto paghe o dalle chiusure di cassa; caparre e depositi a garanzia; autofatture di integrazione IVA. Per questo il totale
           non coincide con il conto economico.
         </p>

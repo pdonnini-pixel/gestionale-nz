@@ -10,7 +10,8 @@
 --    una fattura e sono gia' nei costi: restano fuori.
 --  * Amex: gli addebiti dell'estratto commissioni, anche con la causale ridotta a «AMERICAN EXPRESS».
 --    Lo storno di una vendita («American express 15.07.2026 ...») non e' una commissione e resta fuori.
---  * I movimenti «pending» non contano: la banca li riscrive quando li contabilizza.
+--  * Dal conto i movimenti «pending» non contano: la banca li riscrive quando li contabilizza. Il ramo
+--    del contratto resta com'era (li conta), per non cambiare i numeri di New Zago.
 --
 -- Dove i conti non hanno un negozio (New Zago) non cambia nessun numero. acquirer_contracts non si tocca:
 -- lo legge anche la Prima Nota, che resta com'e'.
@@ -85,7 +86,7 @@ CREATE OR REPLACE VIEW public.v_costi_outlet_da_fatture WITH (security_invoker =
            FROM (bank_transactions b
              JOIN bank_accounts a ON (((a.id = b.bank_account_id) AND (a.company_id = b.company_id))))
           WHERE ((b.amount < (0)::numeric) AND (a.outlet_id IS NOT NULL) AND (COALESCE(b.status, ''::text) <> 'pending'::text)
-             AND (b.description ~* 'NEXI PAYMENTS.*COMM NEXI|AMERICAN EXPRESS PAYMENTS|^\s*AMERICAN EXPRESS\s*$|COMMISS\. ESERC\. CARTE|COMMIS\. ESERCENTI PAGOBAN'::text))
+             AND (b.description ~* 'NEXI PAYMENTS.*COMM NEXI|AMERICAN EXPRESS PAYMENTS|^\s*AMERICAN EXPRESS\s*$|COMMISS\.\s+ESERC\.\s+CARTE|COMMIS\.\s+ESERCENTI\s+PAGOBAN'::text))
         ), contratti AS MATERIALIZED (
          SELECT c.company_id,
             c.outlet_id,
