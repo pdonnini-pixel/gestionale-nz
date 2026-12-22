@@ -197,6 +197,9 @@ describe('il piano del mese', () => {
     const e = pianificaMese({ mese, giorni: conChiuso, persone: una, regola: 'nessuno', storicoWeekend: new Map(), atteso });
     expect(e.persone.p0.settimane?.['2026-11-09']).toBe(29.5); // 35 x 5/6 = 29,17
     expect(e.persone.p0.settimane?.['2026-11-16']).toBe(35); // settimana tutta aperta: come prima
+    // una ferie registrata nel giorno chiuso: la toglie la ferie, esatta, come nelle pagine
+    const ferie = pianificaMese({ mese, giorni: conChiuso, persone: [{ ...una[0], oreFerie: new Map([['2026-11-11', 35 / 6]]) }], regola: 'nessuno', storicoWeekend: new Map(), atteso });
+    expect(ferie.persone.p0.settimane?.['2026-11-09']).toBeCloseTo(35 * 5 / 6, 6);
   }, 30_000);
   it('settimana intera anche a cavallo dei mesi: le ore di ottobre si tolgono dalle 40', () => {
     const una = [{ id: 'p0', oreSettimana: 40, nonDisponibile: new Set<string>(), oreFerie: new Map<string, number>() }];

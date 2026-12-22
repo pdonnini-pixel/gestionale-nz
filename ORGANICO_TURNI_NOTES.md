@@ -1849,7 +1849,8 @@ Ora le ore dovute della settimana vanno alla mezz'ora superiore: 35 h = 29,5; 40
 
 - Una funzione sola, `oreDovuteConChiusura` in `turni.ts`, usata da `contrattoIntero` (motore), `oreChiuseSettimana`
   in `PianiMensili.tsx` (pagina dell'HR) e `oreChiuseSettimana` in `giroTurni.ts` (giro). Chi tocca l'una tocca le altre.
-- Lo straordinario dei turni a mezz'ore non cambia: era già contato per difetto.
+- Senza ferie nella settimana lo straordinario non cambia: era già contato per difetto. Con ferie a sesti può calare di mezz'ora.
+- Il giorno chiuso con una ferie registrata lo toglie la ferie, senza arrotondare, in tutti e tre i conti.
 - Le quote salvate nei piani creati prima (29,17) si riconoscono e si leggono come 29,5, senza ricalcolare il mese.
 - Solo nelle settimane con un giorno chiuso. La Sede resta al conto esatto (diviso 5, mai oltre il contratto).
 - Una giornata di ferie vale ancora ore settimanali / 6 senza arrotondare: lì i minuti possono restare.

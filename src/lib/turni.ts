@@ -722,7 +722,7 @@ export function giornoPieno(g: Pick<GiornoPiano, 'data' | 'evento'> & Pick<Parti
  * Le ore dovute in una settimana con un giorno a negozio chiuso, portate alla mezz'ora superiore
  * (Patrizio, 22/12/2026: «Arrotonda ore dovute»). Il giorno chiuso toglie un sesto del contratto,
  * che non cade sulle mezz'ore dei turni (35 ore = 29 h 10'): restavano 10 o 20 minuti che nessun
- * turno poteva chiudere. Lo straordinario, contato a mezz'ore per difetto, non cambia.
+ * turno poteva chiudere. Senza ferie nella settimana lo straordinario, a mezz'ore per difetto, non cambia.
  * Vale per i negozi; in Sede (`ufficio`) resta il conto esatto (18/12/2026, mai oltre il contratto).
  */
 export function oreDovuteConChiusura(ore: number, regole?: Pick<RegoleTurni, 'ufficio'>): number {

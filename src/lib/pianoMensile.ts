@@ -1419,9 +1419,15 @@ function pianificaMeseConRegola(args: {
     // un festivo chiuso toglie la sua quota, come un giorno di ferie (Patrizio, 18/12/2026)
     const intera = !regole.ufficio && date.every(conContratto);
     const giorni = giorniLavorativiSettimana(date, (d) => aperto(d) && conContratto(d), intera);
-    const ore = (p.oreSettimana ?? 0) * Math.min(1, giorni / regole.giorniLavoroMax);
-    // con un giorno a negozio chiuso le ore dovute vanno alla mezz'ora superiore (Patrizio, 22/12/2026)
-    return date.every(aperto) ? ore : oreDovuteConChiusura(ore, regole);
+    const oreCon = (n: number) => (p.oreSettimana ?? 0) * Math.min(1, n / regole.giorniLavoroMax);
+    const ore = oreCon(giorni);
+    // Con un giorno a negozio chiuso le ore dovute vanno alla mezz'ora superiore (Patrizio, 22/12/2026).
+    // Il giorno chiuso con una ferie registrata lo toglie la ferie, esatta: non si arrotonda, come
+    // nella pagina dell'HR e nel giro (revisore, 22/12/2026).
+    const conFerie = (d: string) => !aperto(d) && (p.oreFerie.get(d) ?? 0) > 0;
+    if (!date.some((d) => !aperto(d) && !conFerie(d))) return ore;
+    const senzaFerie = oreCon(giorniLavorativiSettimana(date, (d) => (aperto(d) || conFerie(d)) && conContratto(d), intera));
+    return Math.max(0, oreDovuteConChiusura(senzaFerie, regole) - (senzaFerie - ore));
   };
   // La parte di questo mese. Se l'altro mese ha gia' i suoi turni: le ore della
   // settimana meno quelle gia' lavorate o in ferie nei suoi giorni. Se non ne ha
