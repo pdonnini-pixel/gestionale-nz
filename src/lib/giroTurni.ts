@@ -336,9 +336,11 @@ export function avvisiDelGiro(ctx: ContestoGiro, turniGiro: TurnoGiro[]): Avviso
     for (const p of ctx.persone) {
       if (p.oreSett == null) continue;
       const fatte = delle.filter((t) => t.employeeId === p.id).reduce((a, t) => a + oreLavorate(t), 0);
-      const oltre = fatte - oreDisponibiliSettimana(p, lunedi, dateMese, ctx);
-      if (fatte > 0 && oltre > 0.25 + 1e-9) {
-        out.push({ regola: 'straordinario', data: null, employeeId: p.id, settimana: lunedi, testo: `${p.nome}: settimana del ${Number(lunedi.slice(8))}/${Number(lunedi.slice(5, 7))}, ${oreEMinuti(oltre)} di straordinario` });
+      // lo straordinario si conta a mezz'ore per difetto, come quello salvato sui turni e mostrato
+      // nel piano del mese dell'HR; i minuti che avanzano sono «in più» (Patrizio, 22/12/2026)
+      const straord = straordinarioAMezzore(fatte - oreDisponibiliSettimana(p, lunedi, dateMese, ctx));
+      if (fatte > 0 && straord > 0) {
+        out.push({ regola: 'straordinario', data: null, employeeId: p.id, settimana: lunedi, testo: `${p.nome}: settimana del ${Number(lunedi.slice(8))}/${Number(lunedi.slice(5, 7))}, ${oreEMinuti(straord)} di straordinario` });
       }
       const manca = oreMancantiSettimana(p, delle, lunedi, dateMese, ctx);
       // i conti si scrivono sulla settimana intera, come nel piano del mese dell'HR (22/12/2026)
@@ -407,6 +409,11 @@ export function oreSettimanaPersona(ctx: ContestoGiro, turni: TurnoGiro[], luned
   const fatte = turni.filter((t) => t.employee_id === employeeId && settimana.includes(t.data)).reduce((a, t) => a + oreLavorate(versoTurno(t)), 0);
   const dateMese = ctx.giorni.map((g) => g.data);
   return { fatte, disponibili: p ? oreDisponibiliSettimana(p, lunedi, dateMese, ctx) : 0, contratto: p?.oreSett ?? null };
+}
+
+/** Lo straordinario a mezz'ore per difetto (5 h 40' oltre il contratto = 5 h 30'), come nel piano del mese. */
+export function straordinarioAMezzore(oltre: number): number {
+  return oltre > 0 ? Math.floor(oltre * 2 + 1e-6) / 2 : 0;
 }
 
 /**
