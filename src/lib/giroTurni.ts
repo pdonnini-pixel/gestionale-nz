@@ -288,7 +288,8 @@ export function personeMancanti(g: GiornoPiano, turni: Turno[]): { quanto: strin
     fasce.push(`${oraCorta(g.apre + i * 30)}-${oraCorta(g.apre + j * 30)}`);
     i = j;
   }
-  const n = Math.max(1, Math.round(Math.max(0, ...manca)));
+  // solo persone intere: 1,5 persone che mancano sono 1 persona (revisore, 22/12/2026)
+  const n = Math.max(1, Math.floor(Math.max(0, ...manca) + 0.05));
   return { quanto: n === 1 ? 'manca 1 persona' : `mancano fino a ${n} persone`, fasce };
 }
 
