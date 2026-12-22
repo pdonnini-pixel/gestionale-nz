@@ -15,7 +15,7 @@ import { festivitaItaliane } from '../lib/ferieRichiesta';
 import { testoRiposi } from '../lib/quandoLavora';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AlertTriangle, CheckCircle2, ChevronLeft, ChevronRight, Copy, Info, Mail, MessageCircle, Printer, RefreshCw, Send, Trash2 } from 'lucide-react';
-import { allungaVersoModa, almenoDuePersone, attesoDelleDate, fabbisognoDaTraffico, tettoDelLunedi, type StoricoTraffico } from '../lib/pianoMensile';
+import { allungaVersoModa, almenoDuePersone, attesoDelleDate, fabbisognoDaTraffico, servizioNellaSettimana, tettoDelLunedi, type StoricoTraffico } from '../lib/pianoMensile';
 import EditorTurno from './EditorTurno';
 import TurniPubblicatiTolti from './TurniPubblicatiTolti';
 import { giornoDiPubblicazione, riallineaStraordinariForti } from '../lib/straordinariDb';
@@ -40,6 +40,7 @@ import { getCurrentTenant } from '../lib/tenants';
 import { fasceDelle, fasciaIl, type Accordo } from '../lib/accordiOrario';
 import { avvisiMossa as avvisiDellaMossa, esitoMossa, mossePossibili, type ContestoSpostamenti, type MossaTurno } from '../lib/spostaTurni';
 import { eseguiMossaSuShifts } from '../lib/spostaTurniDb';
+import { contoContratto } from '../lib/contoContratto';
 import { caricaTrasferte, copertureVerso, oreTrasferta, type Trasferta } from '../lib/trasferte';
 import {
   NOMI_GIORNO, NOMI_GIORNO_BREVI, hhmm, REGOLE_DEFAULT, costruisciGiorni, giornoPieno, opzioniGiorni, oreInChiaro, regoleDaRiga, regoleDellaSede, pausaPer, giorniDellaSettimana, lunediDi, oreLavorate,
@@ -76,6 +77,7 @@ const NOMI_MESE_LUNGHI = ['', 'gennaio', 'febbraio', 'marzo', 'aprile', 'maggio'
 // un giorno viene approvato su un turno già proposto il piano del mese ricalcola quella settimana.
 const STATI_FERIE_APPROVATE = ['approvata', 'approvata_parziale', 'chiusa'];
 const GIORNI_FERIE_VALIDI = ['approvato'];
+const ferieApprovata = (f: { stato_richiesta: string; stato_giorno: string }) => STATI_FERIE_APPROVATE.includes(f.stato_richiesta) && GIORNI_FERIE_VALIDI.includes(f.stato_giorno);
 
 export default function PianoTurni({ companyId, outletId, nomeNegozio, dati, puoScrivere, onVaiOrari, passo = 2 }: Props) {
   const { toast } = useToast();
@@ -139,6 +141,9 @@ export default function PianoTurni({ companyId, outletId, nomeNegozio, dati, puo
   const [pianiScelti, setPianiScelti] = useState<Map<string, string>>(new Map());
   const [disponibilita, setDisponibilita] = useState<Map<string, Accordo>>(new Map());
   const [trasferte, setTrasferte] = useState<Trasferta[]>([]);
+  // trasferte dei giorni dell'altro mese e giorni a negozio chiuso di tutta la settimana: servono al conto del contratto
+  const [trasferteFuori, setTrasferteFuori] = useState<Trasferta[]>([]);
+  const [chiusi, setChiusi] = useState<Set<string>>(new Set());
   const [editor, setEditor] = useState<{ employeeId: string; data: string; turno: TurnoDb | null } | null>(null);
   // Il motivo dello straordinario (migration 399): dove la colonna manca non si legge e non si scrive.
   const [haMotivo, setHaMotivo] = useState(false);
@@ -207,9 +212,9 @@ export default function PianoTurni({ companyId, outletId, nomeNegozio, dati, puo
       const [o, f, s, r, fe, sl, ev, pi, disp, tr] = await Promise.all([
         supabase.from('outlet_opening_hours').select('*').eq('outlet_id', outletId),
         supabase.from('outlet_staffing_needs').select('giorno, dalle, alle, persone, origine').eq('outlet_id', outletId),
-        supabase.from('outlet_special_days').select('*').eq('outlet_id', outletId).gte('data', date[0]).lte('data', ultimo),
+        supabase.from('outlet_special_days').select('*').eq('outlet_id', outletId).gte('data', settimana[0]).lte('data', settimana[6]),
         supabase.from('outlet_shift_rules').select('*').eq('outlet_id', outletId).maybeSingle(),
-        caricaGiorniFerie(companyId, date[0], ultimo),
+        caricaGiorniFerie(companyId, settimana[0], settimana[6]),
         supabase.from('v_leave_disponibilita').select('employee_id, residuo_disponibile').eq('company_id', companyId),
         // Eventi della settimana (Black Friday, feste, saldi): piu' persone e straordinari se mancano
         // (con le regole dei periodi speciali dove ci sono: migration 405)
@@ -218,7 +223,7 @@ export default function PianoTurni({ companyId, outletId, nomeNegozio, dati, puo
         supabase.from('shift_plans').select('id, mese').eq('outlet_id', outletId).eq('stato', 'scelto')
           .in('mese', [...new Set([date[0], ultimo].map((d) => `${d.slice(0, 7)}-01`))]),
         caricaDisponibilita(companyId).catch(() => new Map<string, Accordo>()),
-        caricaTrasferte(companyId, date[0], ultimo).catch(() => [] as Trasferta[]),
+        caricaTrasferte(companyId, settimana[0], settimana[6]).catch(() => [] as Trasferta[]),
       ]);
       // Giorno libero fisso di ognuno e ore gia' nei turni dei giorni dell'altro mese
       // (in qualunque negozio; le bozze dei piani non scelti non contano).
@@ -256,7 +261,8 @@ export default function PianoTurni({ companyId, outletId, nomeNegozio, dati, puo
       setOreFuori(portate);
       setGiorniFuori(new Map([...giorniPortati].map(([id, g]) => [id, g.size])));
       setDisponibilita(disp);
-      setTrasferte(tr);
+      setTrasferte(tr.filter((x) => date.includes(x.data)));
+      setTrasferteFuori(tr.filter((x) => fuori.includes(x.data)));
       const pianoDelMese = new Map(((pi.data as { id: string; mese: string }[]) ?? []).map((x) => [x.mese.slice(0, 7), x.id]));
       setPianiScelti(pianoDelMese);
       const turniLetti = await leggiTurni(pianoDelMese);
@@ -274,6 +280,8 @@ export default function PianoTurni({ companyId, outletId, nomeNegozio, dati, puo
       setHaFasce(fasce.some((x) => x.persone > 0));
       // le scelte del negozio sui giorni caldi (12/11/2026): dove sono spente i giorni restano quelli di prima
       setGiorniBase(costruisciGiorni(date, orari, fasce, speciali, eventi, dati.negozi.find((n) => n.id === outletId)?.opening_date ?? null, opzioniGiorni(regoleLette)));
+      // senza orari ogni giorno risulterebbe chiuso: il contratto resta intero
+      setChiusi(!orari.length ? new Set() : new Set(costruisciGiorni(settimana, orari, [], speciali, [], dati.negozi.find((n) => n.id === outletId)?.opening_date ?? null, opzioniGiorni(regoleLette)).filter((g) => g.chiuso).map((g) => g.data)));
       setExtra(personeInPiu(date, speciali, eventi));
       setRegole(regoleLette);
       setTurni(turniLetti);
@@ -305,7 +313,7 @@ export default function PianoTurni({ companyId, outletId, nomeNegozio, dati, puo
     } finally {
       setCaricamento(false);
     }
-  }, [companyId, outletId, date, ultimo, fuori, toast, leggiTurni]);
+  }, [companyId, outletId, settimana, date, ultimo, fuori, toast, leggiTurni]);
 
   useEffect(() => { carica(); }, [carica]);
 
@@ -343,22 +351,27 @@ export default function PianoTurni({ companyId, outletId, nomeNegozio, dati, puo
     return null;
   }, [outletId, inFerie, disponibilita, trasferte, specialeIl]);
 
+  // Il contratto della settimana intera, con lo stesso conto del piano del mese e del giro (22/12/2026: fino
+  // ad allora questa pagina non toglieva i festivi chiusi, e a Capodanno contava 35 ore invece di 29 e mezza).
+  // `resto` = ore ancora da mettere nei giorni di questo mese; `dovute` = ore di turno di tutta la settimana.
+  const conti = useMemo(() => new Map(persone.filter((p) => p.ore != null && p.ore > 0).map((p) => [p.scheda.id,
+    contoContratto(p.scheda.id, p.ore as number, settimana, chiusi, ferie.filter(ferieApprovata), [...trasferte, ...trasferteFuori], turniAltroMese.filter((x) => x.employee_id === p.scheda.id).map((x) => ({ data: x.data, ore: oreLavorate({ inizio: x.inizio, fine: x.fine, pausaMinuti: x.pausa_minuti }) })), regole,
+      servizioNellaSettimana(date, (d) => { const pg = p.perGiorno[date.indexOf(d)]; return pg?.outletId === outletId && pg.stato === 'in_servizio'; }))])),
+  [persone, date, outletId, settimana, chiusi, ferie, trasferte, trasferteFuori, turniAltroMese, regole]);
+  const dovuteDi = (p: { scheda: { id: string }; ore: number | null }) => conti.get(p.scheda.id)?.dovute ?? p.ore ?? 0;
+
   // Chi entra nella proposta, con le ore che puo' lavorare in settimana.
   const candidati = useMemo(() => persone
     .filter((p) => p.ore != null && p.ore > 0)
     .map((p) => ({
       id: p.scheda.id,
-      // le ore gia' coperte da ferie e permessi approvati in settimana non si lavorano
-      ore: Math.max(0, (p.ore as number) - date.reduce((a, d) => a + Number(inFerie(p.scheda.id, d)?.ore ?? 0), 0)
-        // le ore di trasferta sono lavoro gia' fatto fuori dal negozio
-        - trasferte.filter((x) => x.employeeId === p.scheda.id).reduce((a, x) => a + oreTrasferta(x), 0)
-        // le ore gia' nei turni dei giorni dell'altro mese della stessa settimana
-        - (oreFuori.get(p.scheda.id) ?? 0)),
+      // contratto meno festivi chiusi, ferie, permessi, trasferte e ore gia' nei turni dell'altro mese
+      ore: conti.get(p.scheda.id)?.resto ?? 0,
       nonDisponibile: new Set(date.filter((d, i) => motivoNonDisponibile(p.perGiorno[i], p.scheda.id, d) != null)),
       saldoOre: saldi.get(p.scheda.id) ?? 0,
       // accordi della scheda: le fasce orarie in cui puo' lavorare
       fasce: fasceDelle(disponibilita, p.scheda.id, date),
-    })), [persone, date, inFerie, trasferte, motivoNonDisponibile, saldi, disponibilita, oreFuori]);
+    })), [persone, date, conti, motivoNonDisponibile, saldi, disponibilita]);
 
   // Il fabbisogno dal traffico MODA, come nel piano del mese: ingressi attesi
   // diviso la soglia di ingressi per addetto, almeno una persona, al massimo le
@@ -468,6 +481,7 @@ export default function PianoTurni({ companyId, outletId, nomeNegozio, dati, puo
           nome: nomePersona(p.scheda),
           ruolo: ruoloGuida(p.scheda.id, negozio?.referente_employee_id ?? null, negozio?.vice_referente_employee_id ?? null),
           oreSettimana: p.ore,
+          oreDovute: p.ore != null ? dovuteDi(p) : null,
           turni: {
             ...turniStampaAltroMese(turniAltroMese, p.scheda.id, fuori),
             ...Object.fromEntries(date.map((d) => [d, attivi.filter((t) => t.employee_id === p.scheda.id && t.data === d)
@@ -535,6 +549,9 @@ export default function PianoTurni({ companyId, outletId, nomeNegozio, dati, puo
         eventiDelNegozio(evM.righe.map(eventoDaRiga) as EventoNegozio[], outletId),
         dati.negozi.find((n) => n.id === outletId)?.opening_date ?? null, opzioniGiorni(regole))
         .map((g) => applicaServizi(g, servM));
+      // le stesse ore da contratto della pagina, settimana per settimana: festivi chiusi, ferie e trasferte tolti
+      const chiusiMese = new Set(giorniDelMese.filter((g) => g.chiuso && !!oh.data?.length).map((g) => g.data));
+      const [ferieStampa, trasferteStampa] = await Promise.all([caricaGiorniFerie(companyId, dalS, alS), caricaTrasferte(companyId, dalS, alS).catch(() => [] as Trasferta[])]);
       const giornoDi = (d: string) => giorniDelMese.find((x) => x.data === d);
       const visibili = persone.filter((p) => delMese.some((t) => t.employee_id === p.scheda.id) || p.perGiorno.some((pg) => pg.outletId === outletId && pg.stato === 'in_servizio'));
       // I giorni dell'altro mese della prima e dell'ultima settimana: i turni che valgono (turniCheValgono),
@@ -566,6 +583,10 @@ export default function PianoTurni({ companyId, outletId, nomeNegozio, dati, puo
             nome: nomePersona(p.scheda),
             ruolo: ruoloGuida(p.scheda.id, negozio?.referente_employee_id ?? null, negozio?.vice_referente_employee_id ?? null),
             oreSettimana: p.ore,
+            oreDovute: p.ore != null ? contoContratto(p.scheda.id, p.ore, sett, chiusiMese, ferieStampa.filter(ferieApprovata), trasferteStampa,
+              // le ore gia' fatte nell'altro mese, come nella pagina
+              altroMese.filter((x) => x.employee_id === p.scheda.id && sett.includes(x.data)).map((x) => ({ data: x.data, ore: oreLavorate({ inizio: x.inizio, fine: x.fine, pausaMinuti: x.pausa_minuti }) })),
+              regole, servizioNellaSettimana(sett.filter((d) => d.startsWith(mese)), (d) => { const pg = personaAllaData(p.scheda, dati.eventi, d); return pg.outletId === outletId && pg.stato === 'in_servizio'; })).dovute : null,
             turni: {
               ...turniStampaAltroMese(altroMese, p.scheda.id, sett.filter((d) => !dentro.includes(d))),
               ...Object.fromEntries(dentro.map((d) => [d, suoi.filter((t) => t.employee_id === p.scheda.id && t.data === d)
@@ -877,12 +898,12 @@ export default function PianoTurni({ companyId, outletId, nomeNegozio, dati, puo
   const annullatiPubblicati = turni.filter((t) => t.stato === 'annullato').length;
   const scoperture = giorni.flatMap((g) => scopertureDelGiorno(g, turniPerCalcolo));
   const totaleOre = persone.reduce((s, p) => s + (oreFuori.get(p.scheda.id) ?? 0) + attivi.filter((t) => t.employee_id === p.scheda.id).reduce((a, t) => a + oreLavorate({ inizio: t.inizio, fine: t.fine, pausaMinuti: t.pausa_minuti }), 0), 0);
-  const totaleContratto = persone.reduce((s, p) => s + (p.ore ?? 0), 0);
+  const totaleContratto = persone.reduce((s, p) => s + dovuteDi(p), 0);
   // «Come sta la settimana», in parole semplici (Patrizio, 12/11/2026).
   const oreDi = (id: string) => (oreFuori.get(id) ?? 0) + attivi.filter((t) => t.employee_id === id).reduce((a, t) => a + oreLavorate({ inizio: t.inizio, fine: t.fine, pausaMinuti: t.pausa_minuti }), 0);
   const conTurni = persone.filter((p) => attivi.some((t) => t.employee_id === p.scheda.id));
   const riposiMinimi = date.length === 7 && conTurni.length ? Math.min(...conTurni.map((p) => date.filter((d) => !attivi.some((t) => t.employee_id === p.scheda.id && t.data === d)).length)) : null;
-  const straordSettimana = conTurni.reduce((s, p) => s + Math.max(0, oreDi(p.scheda.id) - (p.ore ?? 0)), 0);
+  const straordSettimana = conTurni.reduce((s, p) => s + Math.max(0, oreDi(p.scheda.id) - dovuteDi(p)), 0);
   const haLunedi = giorni.some((g) => g.giorno === 1 && !g.chiuso);
   const statoSettimana: { ok: boolean; testo: string }[] = [
     scoperture.length === 0 ? { ok: true, testo: 'Negozio sempre coperto' } : { ok: false, testo: `Mancano persone in ${scoperture.length} ${scoperture.length === 1 ? 'fascia' : 'fasce'}` },
@@ -1057,6 +1078,8 @@ export default function PianoTurni({ companyId, outletId, nomeNegozio, dati, puo
               const suoi = attivi.filter((t) => t.employee_id === p.scheda.id);
               const qui = suoi.reduce((a, t) => a + oreLavorate({ inizio: t.inizio, fine: t.fine, pausaMinuti: t.pausa_minuti }), 0);
               const portate = oreFuori.get(p.scheda.id) ?? 0;
+              const conto = conti.get(p.scheda.id);
+              const dovute = dovuteDi(p);
               const pianificate = qui + portate;
               return (
                 <tr key={p.scheda.id} className="border-b border-slate-100">
@@ -1127,18 +1150,21 @@ export default function PianoTurni({ companyId, outletId, nomeNegozio, dati, puo
                     );
                   })}
                   {fuoriDopo.map((d) => <TdAltroMese key={d} turni={turniAltroMese.filter((t) => t.employee_id === p.scheda.id && t.data === d)} outletId={outletId} nomeDi={nomeNegozioDi} />)}
-                  <td className={`px-3 py-2 text-right tabular-nums ${p.ore != null && pianificate > p.ore + 0.01 ? 'text-amber-800 font-semibold' : 'text-emerald-800'}`}>
-                    {oreInChiaro(pianificate)}{p.ore != null ? ` / ${p.ore}` : ''}
+                  <td className={`px-3 py-2 text-right tabular-nums ${p.ore != null && pianificate > dovute + 0.01 ? 'text-amber-800 font-semibold' : 'text-emerald-800'}`}>
+                    {oreInChiaro(pianificate)}{p.ore != null ? ` / ${oreInChiaro(dovute)}` : ''}
+                    {conto && conto.chiuse > 0.01 && <span className="block text-[11px] font-normal text-slate-500 whitespace-nowrap">{oreEMinuti(conto.chiuse)} di festivo o chiusura, già pagate</span>}
+                    {conto && conto.fuoriServizio > 0.01 && <span className="block text-[11px] font-normal text-slate-500 whitespace-nowrap">{oreEMinuti(conto.fuoriServizio)} di giorni non in servizio</span>}
+                    {conto && conto.assenze > 0.01 && <span className="block text-[11px] font-normal text-slate-500 whitespace-nowrap">{oreEMinuti(conto.assenze)} di ferie, permessi o trasferte</span>}
                     {portate > 0.01 && fuori.length > 0 && (
                       <span className="block text-[11px] font-normal text-slate-500 whitespace-nowrap">di cui {oreInChiaro(portate)} in {meseFuori}</span>
                     )}
-                    {p.ore != null && pianificate - p.ore > 0.25 && (
-                      <span className="block text-[11px] font-normal text-amber-800 whitespace-nowrap">{oreEMinuti(pianificate - p.ore)} straordinario</span>
+                    {p.ore != null && pianificate - dovute > 0.25 && (
+                      <span className="block text-[11px] font-normal text-amber-800 whitespace-nowrap">{oreEMinuti(pianificate - dovute)} straordinario</span>
                     )}
-                    {p.inForza && p.ore != null && p.ore - pianificate > 0.25 && (
+                    {p.inForza && p.ore != null && dovute - pianificate > 0.25 && (
                       <span className="block text-[11px] font-normal text-slate-500 whitespace-nowrap"
                         title={fuori.length && !portate ? 'Ore di contratto della settimana ancora libere: il resto della settimana è nell\'altro mese' : 'Ore di contratto che il negozio non usa questa settimana: si coprono con ferie o permessi'}>
-                        {oreInChiaro(p.ore - pianificate)}{Math.round((p.ore - pianificate) * 60) % 30 === 0 ? ' h' : ''} {fuori.length && !portate ? 'per il resto della settimana' : 'ferie/permessi'}{saldi.get(p.scheda.id) ? ` · maturate ${Math.round(saldi.get(p.scheda.id)!).toLocaleString('it-IT')} h` : ''}
+                        {oreInChiaro(dovute - pianificate)}{Math.round((dovute - pianificate) * 60) % 30 === 0 ? ' h' : ''} {fuori.length && !portate ? 'per il resto della settimana' : 'ferie/permessi'}{saldi.get(p.scheda.id) ? ` · maturate ${Math.round(saldi.get(p.scheda.id)!).toLocaleString('it-IT')} h` : ''}
                       </span>
                     )}
                   </td>

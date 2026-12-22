@@ -1,3 +1,4 @@
+import { contoSettimana } from './turni';
 import { describe, it, expect } from 'vitest';
 import {
   rispettaFasce,
@@ -360,5 +361,17 @@ describe('orario scritto a mano e pausa (Patrizio, 11/11/2026)', () => {
     expect(presenzaGiusta(m('12:10'), m('18:00'))).toMatchObject({ pausa: 0, lavoro: 350, allungato: false });
     // 13:30-20: sei ore e mezza di presenza tornano da sole (6 e 20 di lavoro, 10 minuti di pausa)
     expect(presenzaGiusta(m('13:30'), m('20:00'), REGOLE_DEFAULT, m('10:00'), m('20:00'))).toMatchObject({ inizio: m('13:30'), fine: m('20:00'), pausa: 10, allungato: false });
+  });
+});
+
+describe('contoSettimana: le ore tolte e quelle dovute fanno sempre il contratto (22/12/2026)', () => {
+  it.each([[35, 1, 0], [35, 0, 1], [35, 1, 2], [40, 2, 1], [20, 1, 3], [18, 1, 0], [38, 0, 1], [28, 1, 1]])('%s ore, %s chiusi, %s ferie', (ore, chiusi, ferie) => {
+    const [c, f] = [ore / 6 * chiusi, ore / 6 * ferie];
+    const k = contoSettimana(ore, c, f);
+    expect(k.resto * 2).toBe(Math.round(k.resto * 2));
+    expect(k.resto + k.chiuse + f - k.arrotondamento).toBeCloseTo(ore, 6);
+    // lo straordinario di turni a mezz'ore e' quello del conto esatto
+    for (let h = 0; h <= 60; h += 0.5) expect(Math.max(0, h - k.resto)).toBe(Math.max(0, Math.floor((h - (ore - c - f)) * 2 + 1e-6) / 2));
+    expect(contoSettimana(ore, c, f, { ufficio: true }).resto).toBeCloseTo(ore - c - f, 6);
   });
 });
