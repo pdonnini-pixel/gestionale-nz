@@ -1220,10 +1220,27 @@ export function giorniLavorativiSettimana(date: string[], valide: (d: string) =>
   return Math.max(0, n - (intera && n > 0 ? 1 : 0));
 }
 
-/** Le ore di contratto che i giorni a negozio chiuso tolgono alla settimana, esatte: stesso conto di `contrattoIntero` nel motore. */
-export function oreGiorniChiusi(oreSettimana: number, settimana: string[], chiusi: Set<string>, regole: RegoleTurni = REGOLE_DEFAULT): number {
-  const giorni = giorniLavorativiSettimana(settimana, (d) => !chiusi.has(d), !regole.ufficio);
-  return oreSettimana * (1 - Math.min(1, giorni / (regole.giorniLavoroMax || 6)));
+/**
+ * Il contratto di una settimana, esatto, uguale per motore, piano del mese, giro, piano settimanale
+ * e stampe (22/12/2026). `contratto` = la parte della settimana in cui la persona e' in servizio qui
+ * (assunta o cessata a meta' settimana: solo quei giorni); `chiuse` = quanto ne tolgono i giorni a
+ * negozio chiuso. Le ore da lavorare sono contratto - chiuse. In Sede il fine settimana non conta.
+ */
+export function contrattoDellaSettimana(
+  oreSettimana: number, settimana: string[], chiusi: Set<string>, regole: RegoleTurni = REGOLE_DEFAULT, inServizio: (d: string) => boolean = () => true,
+): { contratto: number; chiuse: number } {
+  const intera = !regole.ufficio && settimana.every(inServizio);
+  const ore = (valide: (d: string) => boolean) =>
+    oreSettimana * Math.min(1, giorniLavorativiSettimana(settimana, valide, intera) / (regole.giorniLavoroMax || 6));
+  const daFare = ore((d) => inServizio(d) && !chiusi.has(d));
+  const contratto = Math.max(daFare, ore((d) => inServizio(d) && !(regole.ufficio && giornoIso(d) > 5)));
+  return { contratto, chiuse: contratto - daFare };
+}
+
+/** In servizio anche nei giorni dell'altro mese di una settimana a cavallo: vale quello del primo o dell'ultimo giorno di `dateMese`. */
+export function servizioNellaSettimana(dateMese: string[], inServizio: (d: string) => boolean): (d: string) => boolean {
+  const primo = dateMese[0], ultimo = dateMese[dateMese.length - 1];
+  return (d) => inServizio(d < primo ? primo : d > ultimo ? ultimo : d);
 }
 
 /** Una settimana del mese (solo i giorni del mese): ore necessarie, disponibili, pianificate, scoperte. */
@@ -1416,16 +1433,13 @@ function pianificaMeseConRegola(args: {
   // lavoro, tolto il riposo delle settimane intere). Fuori dal mese il
   // contratto e' quello del primo o dell'ultimo giorno del mese.
   const dateDelMese = args.giorni.map((g) => g.data).filter(nelMese).sort();
+  // In Sede (ufficio) il riposo è il fine settimana chiuso: i giorni aperti contano tutti, su 5;
+  // un festivo chiuso toglie la sua quota, come un giorno di ferie (Patrizio, 18/12/2026)
+  const giorniChiusi = new Set(args.giorni.filter((g) => g.chiuso).map((g) => g.data));
   const contrattoIntero = (p: PersonaPiano, lun: string) => {
-    const date = giorniDellaSettimana(lun);
-    const aperto = (d: string) => { const g = args.giorni.find((x) => x.data === d); return g ? !g.chiuso : true; };
-    const conContratto = (d: string) => !p.inServizio || p.inServizio.has(d)
-      || (!nelMese(d) && p.inServizio.has(d < dateDelMese[0] ? dateDelMese[0] : dateDelMese[dateDelMese.length - 1]));
-    // In Sede (ufficio) il riposo è il fine settimana chiuso: i giorni aperti contano tutti, su 5;
-    // un festivo chiuso toglie la sua quota, come un giorno di ferie (Patrizio, 18/12/2026)
-    const intera = !regole.ufficio && date.every(conContratto);
-    const giorni = giorniLavorativiSettimana(date, (d) => aperto(d) && conContratto(d), intera);
-    return (p.oreSettimana ?? 0) * Math.min(1, giorni / regole.giorniLavoroMax);
+    const c = contrattoDellaSettimana(p.oreSettimana ?? 0, giorniDellaSettimana(lun), giorniChiusi, regole,
+      servizioNellaSettimana(dateDelMese, (d) => !p.inServizio || p.inServizio.has(d)));
+    return c.contratto - c.chiuse;
   };
   // La parte di questo mese. Se l'altro mese ha gia' i suoi turni: le ore della
   // settimana meno quelle gia' lavorate o in ferie nei suoi giorni. Se non ne ha

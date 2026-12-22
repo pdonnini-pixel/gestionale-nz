@@ -1854,6 +1854,11 @@ anche con le ferie, da sole o insieme al festivo.
 - `contoSettimana` (`turni.ts`) lo usano il giro (`giroTurni.ts`), la pagina dell'HR (`contrattoEChiuse`), il piano
   settimanale e le stampe (`contoContratto.ts`); il motore usa `oreDaLavorare` in `orePersona`. **Chi cambia un conto
   cambia tutti**: il test «festivo chiuso e ferie: motore, giro…» in `pianoMensile.test.ts` li confronta fra loro.
+- Il contratto di partenza lo dà `contrattoDellaSettimana` (`pianoMensile.ts`), uguale per tutti: giorni chiusi e
+  **giorni non in servizio** (assunta o cessata a metà settimana, assenza lunga, altro negozio). Assunta il mercoledì con
+  30 ore: 25 dovute in quella settimana, 0 in quelle prima. Fino al 22/12/2026 lo faceva solo il motore.
+- Il piano del mese che vale legge le settimane intere e la tabella «Ore del mese» dai dati di adesso (`contrattoEChiuse`);
+  varianti e simulazioni restano con le quote salvate.
 - L'arrotondamento lo assorbe la riga «festivo o chiusura»; senza giorni chiusi si scrive «compresi … di arrotondamento».
 - Le ore di ferie scalate dal saldo non cambiano. Una ferie in un giorno chiuso non si toglie una seconda volta.
 - Il piano salva le ore esatte e le pagine arrotondano: i piani creati prima si leggono giusti senza ricalcolarli.
