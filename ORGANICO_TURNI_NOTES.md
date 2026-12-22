@@ -1840,3 +1840,30 @@ squilibrio 25 → 11, ore sotto MODA 8,61 → 8,02, fasce, straordinario, ore vu
 La coppia si ripete quasi ogni lunedì a Valmontone, Palmanova e Torino, dove solo due persone non chiedono il
 lunedì. A Torino il venerdì di Da Fonseca e Langella scende (marzo da 3 e 4 a 2 e 2 su 4) mentre salgono
 lunedì e martedì: il totale del negozio cresce comunque (82 → 89 su 103).
+
+### Il conto delle ore della settimana, uno solo per tutte le pagine (Patrizio, 22/12/2026)
+
+Festivi chiusi e ferie valgono sesti di contratto e non cadono sulle mezz'ore dei turni: 35 ore diventavano 29 h 10',
+e restavano 10 o 20 minuti «in più» che nessun turno poteva chiudere (Barberino, 28/12-3/1). Quello che resta da
+lavorare va alla mezz'ora superiore: 35 h = 29,5; 40 h = 33,5; 20 h = 17. Patrizio: «tutte le versioni», quindi vale
+anche con le ferie, da sole o insieme al festivo.
+
+- **Si arrotonda una volta sola, alla fine**: contratto meno giorni chiusi, ferie, permessi, trasferte e ore già fatte
+  nell'altro mese, poi `oreDaLavorare` (`turni.ts`). Così lo straordinario, a mezz'ore per difetto, non cambia mai.
+  Tolleranza di 3 minuti, perché le ferie sono salvate con due decimali (3 x 5,83 = 17,49).
+- `contoSettimana` (`turni.ts`) lo usano il giro (`giroTurni.ts`), la pagina dell'HR (`contrattoEChiuse`), il piano
+  settimanale e le stampe (`contoContratto.ts`); il motore usa `oreDaLavorare` in `orePersona`. **Chi cambia un conto
+  cambia tutti**: il test «festivo chiuso e ferie: motore, giro…» in `pianoMensile.test.ts` li confronta fra loro.
+- Il contratto di partenza lo dà `contrattoDellaSettimana` (`pianoMensile.ts`), uguale per tutti: giorni chiusi e
+  **giorni non in servizio** (assunta o cessata a metà settimana, assenza lunga, altro negozio).
+  Ferie, trasferte e turni di quei giorni non si tolgono una seconda volta. Assunta il mercoledì con
+  30 ore: 25 dovute in quella settimana, 0 in quelle prima. Fino al 22/12/2026 lo faceva solo il motore.
+- Il piano del mese che vale legge le settimane intere e la tabella «Ore del mese» dai dati di adesso (`contrattoEChiuse`);
+  varianti e simulazioni restano con le quote salvate.
+- L'arrotondamento lo assorbe la riga «festivo o chiusura»; senza giorni chiusi si scrive «compresi … di arrotondamento».
+- Le ore di ferie scalate dal saldo non cambiano. Una ferie in un giorno chiuso non si toglie una seconda volta.
+- Il piano salva le ore esatte e le pagine arrotondano: i piani creati prima si leggono giusti senza ricalcolarli.
+- Il pezzo di settimana con l'altro mese ancora da fare vale quello che c'è nei turni, senza arrotondare.
+- La Sede resta al conto esatto (diviso 5, mai oltre il contratto). Sotto il quarto d'ora ogni pagina dice «in linea».
+- **Piano settimanale e stampe**: fino al 22/12/2026 non toglievano i festivi chiusi né, nella colonna Ore, le ferie
+  (Clementi 35 ore invece di 29,5): la proposta poteva mettere ore di troppo e lo straordinario non si vedeva.

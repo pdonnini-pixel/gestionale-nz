@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { REGOLE_DEFAULT, type GiornoPiano } from './turni';
+import { REGOLE_DEFAULT, oreDaLavorare, type GiornoPiano } from './turni';
 import {
   avvisiDelGiro, avvisiFerie, avvisiSaldo, conModifiche, contestoConProposte, costruisciContesto, oreProposte, propostaInParole, senzaTurniInFerie, differenze, inOrdine, livelloDi, oreDisponibiliSettimana,
   oreMancantiSettimana, oreSettimanaIntera, pausaDelTurno, straordinarioAMezzore, sottoModaDelGiorno, versoTurno, type ContestoGiro, type TurnoGiro,
@@ -52,7 +52,7 @@ describe('il contesto del giro', () => {
     const ctx = contesto();
     const anna = ctx.persone[0];
     expect(oreDisponibiliSettimana(anna, '2026-11-30', DICEMBRE)).toBe(32); // 40 - 8 del lunedì 30/11
-    expect(oreDisponibiliSettimana(anna, '2026-12-07', DICEMBRE)).toBeCloseTo(33.33, 2); // 40 - 6,67 di ferie
+    expect(oreDisponibiliSettimana(anna, '2026-12-07', DICEMBRE)).toBe(33.5); // 40 - 6,67 di ferie
   });
 
   it('un giorno a negozio chiuso toglie la sua quota (ore settimanali / 6), come nel piano del mese', () => {
@@ -103,17 +103,39 @@ describe('le ore della settimana intera (22/12/2026, stessi numeri della pagina 
     expect(ore.fatte).toBe(29.5);
     expect(ore.fuori).toBe(13.5);
     expect(ore.contratto).toBe(35);
-    expect(ore.chiuse).toBeCloseTo(35 / 6, 5);
-    expect(ore.dovute).toBeCloseTo(35 - 35 / 6, 5); // 29 h 10': 20' di straordinario, niente da assegnare
+    expect(ore.chiuse).toBeCloseTo(5.5, 5);
+    expect(ore.dovute).toBe(29.5); // 29 h 10' alla mezz'ora superiore: in linea, nessun minuto «in più»
     // il computer del negozio senza PIN ha solo id e nome: nessun errore, niente ore
     const ridotto = { ...ctx, persone: ctx.persone.map((p) => ({ id: p.id, nome: p.nome })) } as unknown as ContestoGiro;
-    expect(oreSettimanaIntera(ridotto, turni, '2026-12-28', 'cla')).toEqual({ fatte: 16, fuori: 0, assenze: 0, dovute: 0, chiuse: 0, contratto: null });
+    expect(oreSettimanaIntera(ridotto, turni, '2026-12-28', 'cla')).toEqual({ fatte: 16, fuori: 0, assenze: 0, dovute: 0, chiuse: 0, arrotondamento: 0, fuoriServizio: 0, contratto: null });
     // una ferie il 31/12 (altro mese) entra nel totale e nelle ore dovute, come nella pagina dell'HR
     const conFerie = { ...ctx, persone: ctx.persone.map((p) => ({ ...p, ferieOre: { '2026-12-31': 5 } })) };
     const f = oreSettimanaIntera(conFerie, turni, '2026-12-28', 'cla');
     expect(f.fatte).toBe(34.5);
     expect(f.assenze).toBe(5);
-    expect(f.dovute).toBeCloseTo(35 - 35 / 6, 5);
+    expect(f.dovute).toBe(29.5);
+  });
+});
+
+describe('settimana con un festivo chiuso: ore dovute alla mezz\'ora superiore (Patrizio, 22/12/2026)', () => {
+  // Barberino, 28/12-3/1, 1° gennaio chiuso: [contratto, ore in turno, dovute, straordinario]
+  it.each([
+    ['Clementi', 35, 29.5, 29.5, 0],
+    ['Manescalchi', 40, 39, 33.5, 5.5],
+    ['Pampaloni', 20, 23, 17, 6],
+    ['Suzzi', 35, 30, 29.5, 0.5],
+  ])('%s: nessun minuto avanza e lo straordinario resta quello di prima', (_nome, contratto, fatte, dovute, straord) => {
+    const esatte = contratto * 5 / 6;
+    expect(oreDaLavorare(esatte)).toBe(dovute);
+    expect(straordinarioAMezzore(fatte - dovute)).toBe(straord);
+    expect(straordinarioAMezzore(fatte - esatte)).toBe(straord);
+    expect(fatte - straord - dovute).toBe(0);
+  });
+  it('gia\' sulla mezz\'ora non cambia, e la Sede resta esatta', () => {
+    expect(oreDaLavorare(36 * 5 / 6)).toBe(30);
+    expect(oreDaLavorare(28 * 4 / 6)).toBe(19); // 18 h 40', due giorni chiusi
+    expect(oreDaLavorare(0)).toBe(0);
+    expect(oreDaLavorare(22.4, { ufficio: true })).toBe(22.4);
   });
 });
 
