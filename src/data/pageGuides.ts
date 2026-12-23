@@ -1763,7 +1763,7 @@ export const PAGE_GUIDES: PageGuide[] = [
       },
       {
         "heading": "Rinviare all'azienda",
-        "body": "«Rinvia all'azienda» mostra ogni giorno cambiato, con un campo per scrivere il perché, e una nota facoltativa. Se nel mese ci sono regole da guardare compaiono tutte prima dell'invio: sono solo avvisi, puoi tornare a sistemare oppure «Invia lo stesso». Anche senza nessun cambio il piano si può rinviare così com'è. Quando il piano è partito compare il riquadro verde di fine, arriva una mail all'azienda e da qui non si cambia più."
+        "body": "«Rinvia all'azienda» mostra ogni giorno cambiato, con un campo per scrivere il perché, e una nota facoltativa. Se nel mese ci sono regole da guardare la finestra dice quante sono (le trovi segnate nella griglia) e mostra le settimane che non tornano con le ore di contratto: sono solo avvisi, puoi tornare a sistemare oppure «Invia lo stesso». Anche senza nessun cambio il piano si può rinviare così com'è. Quando il piano è partito compare il riquadro verde di fine, arriva una mail all'azienda e da qui non si cambia più."
       },
       {
         "heading": "Pubblicare",
