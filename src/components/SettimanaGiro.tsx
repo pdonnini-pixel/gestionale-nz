@@ -8,12 +8,19 @@
 
 import type { ReactNode } from 'react'
 import { festivitaItaliane } from '../lib/ferieRichiesta'
-import { giornoIso, giorniDellaSettimana, NOMI_GIORNO_BREVI, oreEMinuti, oreLavorate } from '../lib/turni'
+import { giornoIso, giorniDellaSettimana, colonnaOreSettimana, NOMI_GIORNO_BREVI, oreEMinuti, oreLavorate } from '../lib/turni'
 import {
   chiaveGiorno, giornoInParole, livelloDi, oreMancantiSettimana, oreSettimanaIntera, straordinarioAMezzore, versoTurno,
   type AvvisoGiro, type ContestoGiro, type LivelloAvviso, type TurnoGiro,
 } from '../lib/giroTurni'
 import type { FerieGiro } from '../lib/giroTurniDb'
+
+// In ogni casella entrata e uscita, poi le ore lavorate e la pausa (Patrizio, 23/12/2026: «dovrò vedere
+// l'orario iniziale, l'orario finale, le ore totali che lavoro e anche quant'è la pausa»)
+function oreEPausa(t: TurnoGiro): string {
+  const ore = oreEMinuti(oreLavorate(versoTurno(t)))
+  return t.pausa_minuti ? `${ore} · pausa ${t.pausa_minuti}'` : ore
+}
 
 const COLORE: Record<LivelloAvviso, string> = {
   grave: 'bg-red-100 text-red-800 border-red-300',
@@ -109,9 +116,12 @@ export default function SettimanaGiro(props: SettimanaGiroProps) {
               // come il piano del mese dell'HR: lo straordinario a mezz'ore fuori dal totale, i minuti che
               // avanzano «in più» se superano il quarto d'ora (Patrizio, 22/12/2026: «allinea i minuti»)
               const straord = p.oreSett != null ? straordinarioAMezzore(ore.fatte - ore.dovute) : 0
-              const totale = ore.fatte - straord
-              const scarto = totale - ore.dovute
-              const oltre = straord > 0 || (p.oreSett != null && scarto > 0.25)
+              // Il totale della settimana (Patrizio, 23/12/2026): lavorate, anche nell'altro mese, piu' ferie e
+              // festivo gia' pagato, straordinario compreso, solo a mezz'ore («35 h di 35 h», «45 h 30' di 40 h»).
+              const col = colonnaOreSettimana({ lavorate: ore.fatte - ore.assenze, assenze: ore.assenze, chiuse: ore.chiuse, fuoriServizio: ore.fuoriServizio })
+              const totale = col.totale
+              const ferieMostrate = col.ferie
+              const oltre = straord > 0
               const preferiti = ctx.riposi?.preferiti?.[p.id] ?? []
               // senza il PIN il negozio ha solo nomi e turni: niente ore, ferie e giorni non disponibili
               const nonDisp = p.nonDisponibile ?? []
@@ -128,7 +138,7 @@ export default function SettimanaGiro(props: SettimanaGiroProps) {
                       return (
                         <td key={d} className="px-1 py-1 text-center">
                           {suoi.length
-                            ? <div className="rounded-md bg-slate-100 px-1 py-1.5 text-slate-500">{suoi.map((t) => <div key={t.inizio}>{t.inizio}-{t.fine}</div>)}<div className="text-[10px]">{oreEMinuti(suoi.reduce((a, t) => a + oreLavorate(versoTurno(t)), 0))}</div></div>
+                            ? <div className="rounded-md bg-slate-100 px-1 py-1.5 text-slate-500">{suoi.map((t) => <div key={t.inizio}>{t.inizio}-{t.fine}<div className="text-[10px]">{oreEPausa(t)}</div></div>)}</div>
                             : oreF > 0 ? <div className="rounded-md bg-slate-100 px-1 py-1.5 text-slate-500">{oreEMinuti(oreF)}</div>
                             : <span className="text-slate-300">·</span>}
                         </td>
@@ -139,7 +149,7 @@ export default function SettimanaGiro(props: SettimanaGiroProps) {
                     const cambiato = props.cambiati?.has(chiaveGiorno(p.id, d)) ?? false
                     const bozza = props.bozzeInCorsivo && del.some((t) => t.stato === 'bozza')
                     const contenuto = del.length
-                      ? del.map((t) => <div key={t.inizio} className="font-medium text-slate-800">{t.inizio.slice(0, 5)}-{t.fine.slice(0, 5)}{t.pausa_minuti ? <span className="text-slate-400 font-normal"> · {t.pausa_minuti}'</span> : null}</div>)
+                      ? del.map((t) => <div key={t.inizio} className="font-medium text-slate-800">{t.inizio.slice(0, 5)}-{t.fine.slice(0, 5)}<div className="text-[10px] font-normal text-slate-500">{oreEPausa(t)}</div></div>)
                       : ferie?.tipo === 'giornata' || (Number(p.ferieOre?.[d] ?? 0) > 0 && nonDisp.includes(d)) ? <span className="text-emerald-700">{ferie?.proposta ? 'ferie proposte' : 'ferie'}</span>
                       : nonDisp.includes(d) ? <span className="text-slate-400">non disp.</span>
                       : g.chiuso ? <span className="text-slate-300">·</span>
@@ -160,14 +170,12 @@ export default function SettimanaGiro(props: SettimanaGiroProps) {
                     )
                   })}
                   <td className={`px-2 py-2 text-right whitespace-nowrap ${manca > 0 ? 'bg-red-50 text-red-700 font-semibold' : oltre ? 'text-amber-700 font-semibold' : 'text-slate-600'}`}>
-                    {/* lo straordinario resta fuori dal totale e si legge nel segno sotto, come nel piano del mese dell'HR (22/12/2026) */}
+                    {/* totale con straordinario compreso; lo straordinario si legge anche nel segno sotto (23/12/2026) */}
                     {oreEMinuti(totale)}{p.oreSett != null ? ` di ${oreEMinuti(ore.contratto ?? 0)}` : ''}
-                    {p.oreSett != null && scarto > 0.25 && <span className="block text-[10px]">{oreEMinuti(scarto)} in più</span>}
-                    {ore.assenze > 0.01 && <span className="block text-[10px] font-normal text-slate-500">di cui {oreEMinuti(ore.assenze)} di ferie, permessi o trasferte</span>}
+                    {ferieMostrate > 0.01 && <span className="block text-[10px] font-normal text-slate-500">di cui {oreEMinuti(ferieMostrate)} di ferie, permessi o trasferte</span>}
                     {ore.fuori > 0.01 && <span className="block text-[10px] font-normal text-slate-500">di cui {oreEMinuti(ore.fuori)} nell'altro mese</span>}
-                    {ore.chiuse > 0.01 && <span className="block text-[10px] font-normal text-slate-500">{oreEMinuti(ore.chiuse)} di festivo o chiusura, già pagate</span>}
-                    {ore.fuoriServizio > 0.01 && <span className="block text-[10px] font-normal text-slate-500">{oreEMinuti(ore.fuoriServizio)} di giorni non in servizio</span>}
-                    {ore.arrotondamento > 0.01 && <span className="block text-[10px] font-normal text-slate-500">compresi {oreEMinuti(ore.arrotondamento)} di arrotondamento alla mezz'ora</span>}
+                    {col.festivo > 0.01 && <span className="block text-[10px] font-normal text-slate-500">di cui {oreEMinuti(col.festivo)} di festivo o chiusura, già pagate</span>}
+                    {col.nonInServizio > 0.01 && <span className="block text-[10px] font-normal text-slate-500">{oreEMinuti(col.nonInServizio)} di giorni non in servizio</span>}
                     {manca > 0 && <span className="block text-[10px]">mancano {oreEMinuti(manca)}</span>}
                     {dellaPersona(p.id).map((a, i) => <Segno key={i} a={a} />)}
                   </td>

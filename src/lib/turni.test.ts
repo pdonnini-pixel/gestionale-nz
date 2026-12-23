@@ -1,4 +1,4 @@
-import { contoSettimana } from './turni';
+import { contoSettimana, colonnaOreSettimana, mezzoraGiu } from './turni';
 import { describe, it, expect } from 'vitest';
 import {
   rispettaFasce,
@@ -373,5 +373,37 @@ describe('contoSettimana: le ore tolte e quelle dovute fanno sempre il contratto
     // lo straordinario di turni a mezz'ore e' quello del conto esatto
     for (let h = 0; h <= 60; h += 0.5) expect(Math.max(0, h - k.resto)).toBe(Math.max(0, Math.floor((h - (ore - c - f)) * 2 + 1e-6) / 2));
     expect(contoSettimana(ore, c, f, { ufficio: true }).resto).toBeCloseTo(ore - c - f, 6);
+  });
+});
+
+describe('colonna delle ore della settimana, solo mezz\'ore (23/12/2026)', () => {
+  it('mezzoraGiu', () => {
+    expect(mezzoraGiu(5.83)).toBe(5.5);
+    expect(mezzoraGiu(35.33)).toBe(35);
+    expect(mezzoraGiu(7.5)).toBe(7.5);
+  });
+  it('Barberino, settimana dal 28/12', () => {
+    expect(colonnaOreSettimana({ lavorate: 29.5, assenze: 0, chiuse: 5.5 })).toEqual({ totale: 35, ferie: 0, festivo: 5.5, nonInServizio: 0 });
+    expect(colonnaOreSettimana({ lavorate: 39, assenze: 0, chiuse: 6.5 }).totale).toBe(45.5);
+    expect(colonnaOreSettimana({ lavorate: 23, assenze: 0, chiuse: 3 }).totale).toBe(26);
+    expect(colonnaOreSettimana({ lavorate: 30, assenze: 0, chiuse: 5.5 }).totale).toBe(35.5);
+  });
+  it('ferie a sesti senza festivo: il totale torna al contratto', () => {
+    // 35 h, una giornata di ferie 5,83, 29,5 lavorate (dovute arrotondate alla mezz'ora)
+    expect(colonnaOreSettimana({ lavorate: 29.5, assenze: 35 / 6, chiuse: 0 })).toEqual({ totale: 35, ferie: 5.5, festivo: 0, nonInServizio: 0 });
+  });
+  it('festivo e ferie nella stessa settimana: solo mezz\'ore e le righe fanno il totale', () => {
+    const c = colonnaOreSettimana({ lavorate: 23.5, assenze: 35 / 6, chiuse: 35 / 6 - 1 / 6 });
+    expect(c.totale).toBe(35);
+    expect(c.ferie + c.festivo + 23.5).toBe(35);
+    for (const v of [c.ferie, c.festivo]) expect((v * 2) % 1).toBe(0);
+  });
+  it('ferie salvate con due decimali: niente mezz\'ora persa', () => {
+    expect(colonnaOreSettimana({ lavorate: 17.5, assenze: 17.49, chiuse: 0 }).totale).toBe(35);
+    expect(colonnaOreSettimana({ lavorate: 0, assenze: 19.98, chiuse: 0 }).totale).toBe(20);
+    expect(colonnaOreSettimana({ lavorate: 12, assenze: 17.49, chiuse: 5.5 }).ferie).toBe(17.5);
+  });
+  it('assunta a meta\' settimana: il totale non scende sotto le ore lavorate', () => {
+    expect(colonnaOreSettimana({ lavorate: 23.5, assenze: 0, chiuse: 0, fuoriServizio: 11.67 })).toEqual({ totale: 23.5, ferie: 0, festivo: 0, nonInServizio: 11.5 });
   });
 });
