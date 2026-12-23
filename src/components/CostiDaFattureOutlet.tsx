@@ -148,12 +148,13 @@ export default function CostiDaFattureOutlet({ companyId, year, months, periodLa
           elettroniche dei fornitori per data fattura, importi senza IVA, note di credito in meno. Merce, mezzi e carburante divisi come il preventivo
           acquisti; costi di struttura divisi in proporzione ai ricavi; affitti, bollette e trasferte {`su${labels.art.al.slice(1)}`} a cui si riferiscono.
           In «Altri costi» anche le spese pagate dalla cassa del negozio (chiusure di cassa) e le commissioni delle carte
-          addebitate in banca, sul negozio letto dal codice nella causale (Amex e Nexi) oppure dal conto corrente, quando il conto è di un solo negozio.
-          In quel caso ci sono anche le spese del conto: competenze, bolli, canoni e commissioni sui bonifici addebitate a parte.
+          addebitate in banca, sul negozio letto dal codice nella causale oppure dal conto corrente, e quelle trattenute da Nexi sull'accredito
+          (dagli estratti caricati in Banche, Commissioni). Le spese di conto (competenze, bolli, canoni, commissioni sui bonifici) vanno al negozio
+          se il conto è solo suo, altrimenti alla sede insieme alle fideiussioni.
         </p>
         <p>
-          <span className="font-medium text-slate-600">Cosa non c'è:</span> F24, spese dei conti usati da più negozi, commissioni delle carte trattenute direttamente sull'accredito, spese delle
-          carte senza fattura, e tutto ciò che non arriva come fattura, dal Prospetto paghe o dalle chiusure di cassa; caparre e depositi a garanzia; autofatture di integrazione IVA. Per questo il totale
+          <span className="font-medium text-slate-600">Cosa non c'è:</span> F24, spese pagate con carta
+          senza fattura, e tutto ciò che non arriva come fattura, dal Prospetto paghe o dalle chiusure di cassa; caparre e depositi a garanzia; autofatture di integrazione IVA. Per questo il totale
           non coincide con il conto economico.
         </p>
         <p>
