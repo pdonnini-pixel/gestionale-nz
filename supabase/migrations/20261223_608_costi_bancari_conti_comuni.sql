@@ -12,7 +12,7 @@
 --    terminale si legge dagli accrediti dello stesso codice. Codice sconosciuto = costo senza negozio.
 --  * Fideiussioni e spese di conto di un conto senza negozio: alla sede.
 --  * Canoni POS Nexi abbinati a una fattura: tolti dalle commissioni, sono gia' nei costi con la fattura.
---  * Fuori i movimenti «pending» e quelli abbinati a una fattura.
+--  * Dalle voci nuove restano fuori i movimenti «pending» e quelli abbinati a una fattura.
 --
 -- Dove ogni conto ha il suo negozio e non ci sono contratti (Zago) non cambia nessun numero.
 -- La Prima Nota non legge questa vista. Parita' tenant: NZ + Zago. Rollback: file _ROLLBACK (definizione 606).
@@ -110,7 +110,7 @@ CREATE OR REPLACE VIEW public.v_costi_outlet_da_fatture WITH (security_invoker =
            FROM (bank_transactions b
              JOIN bank_accounts a ON (((a.id = b.bank_account_id) AND (a.company_id = b.company_id))))
           WHERE ((a.outlet_id IS NULL) AND (COALESCE(b.status, ''::text) <> 'pending'::text)
-             AND (upper(b.description) ~~ ANY (ARRAY['COMM%'::text, '%NUMIA%'::text, '%SPESE SU FIDE%'::text, '%BOLL%'::text, '%CANONE%'::text, '%COMPETENZE%'::text, '%ONERI%'::text])))
+             AND (upper(ltrim(b.description)) ~~ ANY (ARRAY['COMM%'::text, '%LIQ.COMP.%'::text, '%NUMIA%'::text, '%SPESE SU FIDE%'::text, '%BOLL%'::text, '%CANONE%'::text, '%COMPETENZE%'::text, '%ONERI%'::text])))
         ), terminali AS MATERIALIZED (
          SELECT ch.company_id,
             TRIM(BOTH FROM ch.terminal_code) AS terminale,

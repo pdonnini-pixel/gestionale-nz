@@ -319,9 +319,10 @@ leggendo gli accrediti «Incassi Internazionali Numia»); fideiussioni e spese d
 abbinati a una fattura escono dalle commissioni. Zago non cambia: ogni suo conto ha il negozio e non ha contratti.
 
 **Il risultato dell'anno non cambia**: viene da Budget & Controllo, che queste voci le ha già (630360, 630383, 8309…).
-Cambiano Dashboard, Confronto Outlet e la ripartizione nelle schede della Relazione ai soci. Prima di dire che un costo
+Cambiano il conto da inizio anno della Dashboard, Confronto Outlet, la ripartizione nelle schede della Relazione ai soci
+e la «stima» della Relazione (`stimaRisultato`), che è solo un controllo e vale come risultato dove il budget manca. Prima di dire che un costo
 «manca», guardare anche il budget: il 22/12/2026 l'errore è stato questo.
 
-Misura New Zago 2026 al 23/12 (sola lettura): Nexi trattenute 19.753,23; BCC 6.262,57 (1.171,09 ancora «pending»);
+Misura New Zago 2026 al 23/12 (sola lettura): Nexi trattenute 19.753,23; BCC 6.262,57 (altri 1.171,09 «pending» NON compresi);
 fideiussioni e spese di conto 10.833,24; canoni POS tolti 760,96. Totale +36.088,08 €. Le fideiussioni pesano nel mese
 dell'addebito, non per competenza, e non si dividono fra i negozi.
