@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { messaggioOrario, nomeProprio, periodoInParole, linkWhatsApp, foglioPersona } from './orarioPersona';
+import { messaggioOrario, nomeProprio, periodoInParole, linkWhatsApp, schedaPersona } from './orarioPersona';
 import type { TurnoGiro } from './giroTurni';
 
 const t = (data: string, inizio: string, fine: string, pausa = 30): TurnoGiro => ({ employee_id: 'c', data, inizio, fine, pausa_minuti: pausa });
@@ -36,7 +36,7 @@ describe('orario di una persona (23/12/2026)', () => {
   });
   it('ferie e festivo chiuso al posto del riposo', () => {
     const m = messaggioOrario({ nome: 'Suzzi Silvia', negozio: 'Barberino', azienda: 'New Zago', cosa: 'settimana', date: ['2027-01-01', '2027-01-02'], turni: [], assenze: { '2027-01-02': 'ferie' }, chiusi: new Set(['2027-01-01']) });
-    expect(m).toContain('ven 1  festivo, negozio chiuso');
+    expect(m).not.toContain('ven 1');
     expect(m).toContain('sab 2  ferie');
     expect(m).not.toContain('chiedi a');
   });
@@ -59,10 +59,26 @@ describe('orario di una persona (23/12/2026)', () => {
     expect(linkWhatsApp('Ciao a tutti')).toBe('https://wa.me/?text=Ciao%20a%20tutti');
     expect(linkWhatsApp('x', '+39 333 1234567')).toBe('https://wa.me/393331234567?text=x');
   });
-  it('foglio da stampare: una sola persona, sette giorni', () => {
-    const f = foglioPersona({ marchio: 'newzago', azienda: 'New Zago', negozio: 'Barberino', lunedi: '2027-01-18', giorni: [], persona: { nome: 'Clementi Claudia', oreSett: 35 }, turni, oggi: '2026-12-23' });
-    expect(f.persone).toHaveLength(1);
-    expect(f.giorni).toHaveLength(7);
-    expect(f.persone[0].turni['2027-01-18']).toEqual([{ inizio: '11:30', fine: '20:00', pausaMinuti: 30 }]);
+  it('foglio da stampare: settimane raggruppate, solo i giorni lavorati e le ferie', () => {
+    const f = schedaPersona({ marchio: 'newzago', azienda: 'New Zago', negozio: 'Barberino', nome: 'Clementi Claudia', cosa: 'mese',
+      date: [...settimana, '2027-01-25', '2027-01-26'], turni: [...turni, t('2027-01-25', '10:00', '18:30')], assenze: { '2027-01-26': 'ferie', '2027-01-20': 'non disponibile' },
+      dovute: { '2027-01-18': 35 }, piede: 'x' });
+    expect(f.settimane).toHaveLength(2);
+    expect(f.settimane[0].titolo).toBe('Settimana dal 18 al 24 gennaio');
+    expect(f.settimane[0].totale).toBe('35 h di 35 h');
+    expect(f.settimane[0].righe.map((r) => r.giorno)).toEqual(['Lunedì 18', 'Martedì 19', 'Venerdì 22', 'Sabato 23', 'Domenica 24']);
+    expect(f.settimane[0].righe[0]).toEqual({ giorno: 'Lunedì 18', orario: '11:30 – 20:00', dettaglio: "8 h · pausa 30'", assenza: false });
+    expect(f.settimane[1].righe[1]).toEqual({ giorno: 'Martedì 26', orario: 'ferie', dettaglio: '', assenza: true });
+    expect(f.titolo).toBe('Gennaio 2027');
+    expect(f.totale).toBe('Totale del mese 43 h');
+  });
+  it('mese a settimane intere: i giorni dell\'altro mese col mese scritto, fuori dal totale', () => {
+    const date = ['2026-12-28', '2026-12-29', '2026-12-30', '2026-12-31', '2027-01-01', '2027-01-02', '2027-01-03', '2027-01-04', '2027-01-05', '2027-01-06', '2027-01-07', '2027-01-08', '2027-01-09', '2027-01-10'];
+    const f = schedaPersona({ marchio: 'newzago', azienda: 'New Zago', negozio: 'Sede', nome: 'Rossi Anna', cosa: 'mese', date,
+      turni: [t('2026-12-29', '09:00', '18:00', 60), t('2027-01-04', '09:00', '18:00', 60)], piede: 'x' });
+    expect(f.titolo).toBe('Gennaio 2027');
+    expect(f.settimane[0].righe[0].giorno).toBe('Martedì 29 dic');
+    expect(f.settimane[0].totale).toBe('8 h');
+    expect(f.totale).toBe('Totale del mese 8 h');
   });
 });

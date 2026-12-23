@@ -8,7 +8,7 @@ import { useToast } from './Toast'
 import { getCurrentTenant } from '../lib/tenants'
 import { oreSettimanaIntera, settimaneDelMese, type ContestoGiro, type TurnoGiro } from '../lib/giroTurni'
 import type { FerieGiro } from '../lib/giroTurniDb'
-import { foglioPersona, linkWhatsApp, messaggioOrario, oreDeiGiorni, periodoInParole } from '../lib/orarioPersona'
+import { schedaPersona, linkWhatsApp, messaggioOrario, oreDeiGiorni, periodoInParole } from '../lib/orarioPersona'
 import { giorniDellaSettimana, oreEMinuti } from '../lib/turni'
 
 const oggiRoma = () => new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Rome' })
@@ -94,22 +94,18 @@ export default function MandaOrario(props: {
   }
   const stampa = async (p: { id: string; nome: string; oreSett: number | null }) => {
     try {
-      const { creaPdfOrario, creaPdfOrari, nomeFileOrario, nomeFileOrarioMese } = await import('../lib/stampaOrario')
+      const { creaPdfOrarioPersona, nomeFileOrarioPersona } = await import('../lib/stampaOrario')
       const marchio = tenant.alias === 'newzago' ? 'newzago' as const : 'testo' as const
-      const foglio = (lunedi: string) => foglioPersona({
-        marchio, azienda, negozio, lunedi, giorni: props.ctx.giorni, persona: { nome: p.nome, oreSett: p.oreSett, oreDovute: dovuteDi(p.id, lunedi) },
+      // un solo foglio per la persona: le settimane una sotto l'altra, solo i giorni in cui lavora (23/12/2026)
+      const lunedi = cosa === 'mese' ? settimane.map((s) => s.lunedi) : sett ? [sett.lunedi] : []
+      const scheda = schedaPersona({
+        // il mese a settimane intere, anche nei giorni del mese prima e dopo (regola delle stampe, 27/11/2026)
+        marchio, azienda, negozio, nome: p.nome, cosa, date: cosa === 'mese' ? lunedi.flatMap((l) => giorniDellaSettimana(l)) : date,
         turni: turniDi(p.id), assenze: assenzeDi(p.id),
-        pubblicatoIl: props.decisoIl ? new Date(props.decisoIl).toLocaleDateString('sv-SE', { timeZone: 'Europe/Rome' }) : null, oggi: oggiRoma(),
+        dovute: Object.fromEntries(lunedi.map((l) => [l, dovuteDi(p.id, l)])),
+        piede: props.decisoIl ? `Piano deciso il ${new Date(props.decisoIl).toLocaleDateString('it-IT', { timeZone: 'Europe/Rome', day: '2-digit', month: '2-digit', year: 'numeric' })}` : `Stampato il ${new Date().toLocaleDateString('it-IT', { timeZone: 'Europe/Rome', day: '2-digit', month: '2-digit', year: 'numeric' })}`,
       })
-      const slug = p.nome.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z]+/g, '-').replace(/^-|-$/g, '')
-      const file = (n: string) => n.replace(/\.pdf$/, `-${slug}.pdf`)
-      if (cosa === 'mese') {
-        const fogli = settimane.map((s) => foglio(s.lunedi))
-        creaPdfOrari(fogli, `Orario ${p.nome}`).save(file(nomeFileOrarioMese(fogli[0], dateMese[0].slice(0, 7))))
-      } else if (sett) {
-        const f = foglio(sett.lunedi)
-        creaPdfOrario(f).save(file(nomeFileOrario(f)))
-      }
+      creaPdfOrarioPersona(scheda).save(nomeFileOrarioPersona(scheda, cosa === 'mese' ? dateMese[0].slice(0, 7) : (sett?.lunedi ?? dateMese[0])))
       segna(p.id, 'stampa')
     } catch (e) {
       toast({ type: 'error', message: `Foglio non creato: ${e instanceof Error ? e.message : 'errore'}` })

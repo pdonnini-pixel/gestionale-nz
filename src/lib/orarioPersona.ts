@@ -4,17 +4,14 @@
 // la referente manda a ogni collega solo il suo orario, della settimana o del mese intero.
 // Libreria pura: nessuna lettura dal database.
 
-import { giorniDellaSettimana, giornoIso, lunediDi, oreLavorate, mezzoraGiu, oreEMinuti } from './turni';
-import { festivitaItaliane } from './ferieRichiesta';
-import type { GiornoPiano } from './turni';
+import { giornoIso, lunediDi, oreLavorate, mezzoraGiu, oreEMinuti } from './turni';
 import type { TurnoGiro } from './giroTurni';
-import type { OrarioStampa } from './stampaOrario';
+import type { OrarioPersonaStampa } from './stampaOrario';
 
 const MESI = ['gennaio', 'febbraio', 'marzo', 'aprile', 'maggio', 'giugno', 'luglio', 'agosto', 'settembre', 'ottobre', 'novembre', 'dicembre'];
 const BREVI = ['lun', 'mar', 'mer', 'gio', 'ven', 'sab', 'dom'];
 
 const hhmm = (t: string) => t.slice(0, 5);
-const minutiInOra = (m: number) => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
 
 const PARTICELLE = new Set(['de', 'di', 'da', 'del', 'della', 'dei', 'degli', 'dal', 'dalla', 'dalle', 'lo', 'la', 'li', 'le', 'van', 'von', "d'"]);
 
@@ -55,9 +52,10 @@ export function righeDeiGiorni(g: GiorniPersona): string[] {
     if (suoi.length) return `${giorno}  ${suoi.map((t) => `${hhmm(t.inizio)}-${hhmm(t.fine)}${t.pausa_minuti ? ` (pausa ${t.pausa_minuti}')` : ''}`).join(', ')}${g.assenze?.[d] ? `, ${g.assenze[d]}` : ''}`;
     if (g.assenze?.[d]) return `${giorno}  ${g.assenze[d]}`;
     if (g.fuori?.has(d)) return `${giorno}  nessun turno`;
-    if (g.chiusi?.has(d)) return `${giorno}  ${festivitaItaliane(Number(d.slice(0, 4)))[d] ? 'festivo, negozio chiuso' : 'negozio chiuso'}`;
+    // i giorni a negozio chiuso non si scrivono (Patrizio, 23/12/2026: «si portano solo i giorni che si lavora»)
+    if (g.chiusi?.has(d)) return null;
     return `${giorno}  riposo`;
-  });
+  }).filter((r): r is string => r !== null);
 }
 
 /** Le ore lavorate nei turni dei giorni dati, alla mezz'ora per difetto. */
@@ -103,43 +101,76 @@ export function linkWhatsApp(testo: string, numero?: string | null): string {
   return `https://wa.me/${n}?text=${encodeURIComponent(testo)}`;
 }
 
+const GIORNI_LUNGHI = ['Lunedì', 'Martedì', 'Mercoledì', 'Giovedì', 'Venerdì', 'Sabato', 'Domenica'];
+const MESI_BREVI = ['gen', 'feb', 'mar', 'apr', 'mag', 'giu', 'lug', 'ago', 'set', 'ott', 'nov', 'dic'];
+
 /**
- * Il foglio da stampare per una persona e una settimana, con la grafica dell'orario del negozio
- * (stampaOrario): la sua riga, i sette giorni, in grigio quelli dell'altro mese.
+ * Il foglio di una persona (Patrizio, 23/12/2026: «essendo un unico dipendente deve raggrupparli tutti
+ * in modo organizzato»; «si portano solo i giorni che si lavora»): un solo foglio verticale, le settimane
+ * una sotto l'altra con il loro totale, e per ogni settimana solo i giorni con un turno, piu' ferie,
+ * permessi e trasferte. Riposi, giorni a negozio chiuso e giorni in cui non e' disponibile non ci sono.
  */
-export function foglioPersona(a: {
-  marchio: OrarioStampa['marchio']; azienda: string; negozio: string;
-  lunedi: string; giorni: GiornoPiano[];
-  persona: { nome: string; oreSett: number | null; oreDovute?: number | null };
+export function schedaPersona(a: {
+  marchio: OrarioPersonaStampa['marchio']; azienda: string; negozio: string;
+  nome: string; cosa: 'settimana' | 'mese';
+  /** i giorni da stampare: la settimana intera (anche dell'altro mese) o i giorni del mese */
+  date: string[];
   turni: TurnoGiro[]; assenze?: Record<string, string>;
-  pubblicatoIl?: string | null; oggi: string;
-}): OrarioStampa {
-  const settimana = giorniDellaSettimana(a.lunedi);
+  /** ore di turno dovute per settimana (lunedi' → ore): il totale scrive «di …» */
+  dovute?: Record<string, number | null>;
+  piede: string;
+}): OrarioPersonaStampa {
+  const date = [...a.date].sort();
+  // il mese del foglio: quello con piu' giorni (le settimane intere portano qualche giorno del mese prima e dopo)
+  const conta = new Map<string, number>();
+  for (const d of date) conta.set(d.slice(0, 7), (conta.get(d.slice(0, 7)) ?? 0) + 1);
+  const meseFoglio = [...conta.entries()].sort((x, y) => y[1] - x[1])[0]?.[0] ?? '2000-01';
+  const meseBase = Number(meseFoglio.slice(5, 7));
+  const perSettimana = new Map<string, string[]>();
+  for (const d of date) {
+    const l = lunediDi(d);
+    perSettimana.set(l, [...(perSettimana.get(l) ?? []), d]);
+  }
+  const giornoDi = (d: string) => {
+    const m = Number(d.slice(5, 7));
+    return `${GIORNI_LUNGHI[giornoIso(d) - 1]} ${Number(d.slice(8))}${m !== meseBase ? ` ${MESI_BREVI[m - 1]}` : ''}`;
+  };
+  const settimane = [...perSettimana.entries()].map(([lunedi, giorni]) => {
+    const righe: OrarioPersonaStampa['settimane'][number]['righe'] = [];
+    for (const d of giorni) {
+      const suoi = a.turni.filter((t) => t.data === d).sort((x, y) => x.inizio.localeCompare(y.inizio));
+      const assenza = a.assenze?.[d];
+      if (suoi.length) {
+        for (const t of suoi) {
+          const ore = oreLavorate({ inizio: hhmm(t.inizio), fine: hhmm(t.fine), pausaMinuti: t.pausa_minuti ?? 0 });
+          righe.push({
+            giorno: giornoDi(d), orario: `${hhmm(t.inizio)} – ${hhmm(t.fine)}`,
+            dettaglio: [oreEMinuti(ore), t.pausa_minuti ? `pausa ${t.pausa_minuti >= 60 && t.pausa_minuti % 60 === 0 ? `${t.pausa_minuti / 60} h` : `${t.pausa_minuti}'`}` : '', assenza ?? ''].filter(Boolean).join(' · '),
+            assenza: false,
+          });
+        }
+      } else if (assenza && assenza !== 'non disponibile') {
+        righe.push({ giorno: giornoDi(d), orario: assenza, dettaglio: '', assenza: true });
+      }
+    }
+    const fatte = oreDeiGiorni(a.turni, giorni);
+    const dovute = a.dovute?.[lunedi];
+    return {
+      titolo: `Settimana ${periodoInParole(giorni[0], giorni[giorni.length - 1])}`,
+      totale: dovute != null ? `${oreEMinuti(fatte)} di ${oreEMinuti(dovute)}` : oreEMinuti(fatte),
+      righe,
+    };
+  });
+  const primo = a.cosa === 'mese' ? `${meseFoglio}-01` : (date[0] ?? '2000-01-01');
+  const titolo = a.cosa === 'mese'
+    ? `${MESI[meseBase - 1].charAt(0).toUpperCase()}${MESI[meseBase - 1].slice(1)} ${primo.slice(0, 4)}`
+    : `${periodoInParole(primo, date[date.length - 1]).replace(/^dal /, 'Dal ')} ${date[date.length - 1].slice(0, 4)}`;
   return {
-    marchio: a.marchio,
-    azienda: a.azienda,
-    negozio: a.negozio,
-    giorni: settimana.map((d) => {
-      const g = a.giorni.find((x) => x.data === d);
-      const vendita = g ? ((g as GiornoPiano & { apreVendita?: number }).apreVendita ?? g.apre) : 0;
-      return {
-        data: d, nelMese: !!g, chiuso: g ? g.chiuso : false,
-        apre: g && !g.chiuso ? minutiInOra(vendita) : null,
-        primoIngresso: g && !g.chiuso && g.pulizie ? minutiInOra(g.apre) : null,
-        chiude: g && !g.chiuso ? minutiInOra(g.chiude) : null,
-        evento: g?.evento ?? null,
-      };
-    }),
-    persone: [{
-      nome: a.persona.nome,
-      oreSettimana: a.persona.oreSett,
-      oreDovute: a.persona.oreDovute ?? null,
-      turni: Object.fromEntries(settimana.map((d) => [d, a.turni.filter((t) => t.data === d)
-        .map((t) => ({ inizio: hhmm(t.inizio), fine: hhmm(t.fine), pausaMinuti: t.pausa_minuti ?? 0 }))])),
-      assenze: a.assenze,
-    }],
-    pubblicatoIl: a.pubblicatoIl ?? null,
-    oggi: a.oggi,
-    senzaApreChiude: true,
+    marchio: a.marchio, azienda: a.azienda, negozio: a.negozio, nome: a.nome,
+    etichetta: a.cosa === 'mese' ? 'ORARIO DEL MESE' : 'ORARIO DELLA SETTIMANA',
+    titolo, settimane,
+    // il totale del mese conta solo i giorni del mese, anche se il foglio ha le settimane intere
+    totale: a.cosa === 'mese' ? `Totale del mese ${oreEMinuti(oreDeiGiorni(a.turni, date.filter((d) => d.startsWith(meseFoglio))))}` : null,
+    piede: a.piede,
   };
 }
