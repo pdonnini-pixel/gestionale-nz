@@ -263,19 +263,29 @@ export default function GiroReferente(props: {
               settimane senza modifiche una volta sola, con il bordo verde. */}
           {settimane.map((sett) => {
             const mods = props.modifiche.filter((m) => sett.date.includes(m.data))
+            // ferie e permessi proposti dalla referente dentro la settimana (Patrizio, 23/12/2026: alla Sede
+            // vedeva tutto verde e le proposte stavano in fondo alla pagina): la settimana non e' piu' «verde»,
+            // il giorno e' riquadrato con la proposta scritta e Approva o Rifiuta stanno sotto la settimana
+            const ass = props.assenze.filter((a) => sett.date.includes(a.data))
             const dal = `${Number(sett.lunedi.slice(8))}/${Number(sett.lunedi.slice(5, 7))}`
-            if (!mods.length) return (
+            if (!mods.length && !ass.length) return (
               <SettimanaGiro key={sett.lunedi} ctx={giro.contesto} lunedi={sett.lunedi} turni={giro.turni_azienda ?? []} avvisi={avvisiAzienda} bordo="verde"
                 titolo={<span className="font-semibold text-slate-800">Settimana dal {dal}: <span className="text-emerald-700">nessuna modifica</span></span>} />
             )
-            const cambiati = new Set(mods.map((m) => chiaveGiorno(m.employee_id, m.data)))
+            const cambiati = new Set([...mods.map((m) => chiaveGiorno(m.employee_id, m.data)), ...ass.map((a) => chiaveGiorno(a.employee_id, a.data))])
+            const ferieProposte = ass.map((a) => ({ employee_id: a.employee_id, data: a.data, tipo: a.tipo, ore: Number(a.ore ?? 0), proposta: true }))
+            const titolo = [
+              mods.length ? `${mods.length} ${mods.length === 1 ? 'modifica' : 'modifiche'} dei turni della referente` : '',
+              ass.length ? `${ass.length} ${ass.length === 1 ? 'ferie o permesso proposto' : 'ferie e permessi proposti'} dalla referente` : '',
+            ].filter(Boolean).join(' e ')
             return (
               <section key={sett.lunedi} className="rounded-xl border-2 border-red-500 bg-red-50/50 p-2 space-y-2">
-                <h5 className="font-semibold text-slate-800 px-1">Settimana dal {dal}: {mods.length} {mods.length === 1 ? 'modifica' : 'modifiche'} della referente</h5>
+                <h5 className="font-semibold text-slate-800 px-1">Settimana dal {dal}: {titolo}</h5>
                 <SettimanaGiro ctx={giro.contesto} lunedi={sett.lunedi} turni={giro.turni_azienda ?? []} avvisi={avvisiAzienda}
                   titolo={<span className="font-medium text-slate-700">Come l'ha mandata l'azienda</span>} />
                 <SettimanaGiro ctx={ctxReferente ?? giro.contesto} lunedi={sett.lunedi} turni={copiaReferente} avvisi={avvisiReferente} cambiati={cambiati} bordo="rosso"
-                  titolo={<span className="font-medium text-red-800">Con le modifiche della referente (riquadrate in rosso)</span>} />
+                  ferie={ferieProposte}
+                  titolo={<span className="font-medium text-red-800">Con le modifiche e le proposte della referente (riquadrate in rosso)</span>} />
                 <ul className="divide-y divide-slate-200 rounded-lg border border-slate-200 bg-white">
                     {mods.map((m) => (
                   <li key={m.id} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2">
@@ -291,19 +301,10 @@ export default function GiroReferente(props: {
                     </div>
                   </li>
                 ))}
-                </ul>
-              </section>
-            )
-          })}
-          {props.assenze.length > 0 && (
-            <section className="rounded-xl border-2 border-emerald-500 bg-emerald-50/50 p-2 space-y-2">
-              <h5 className="font-semibold text-slate-800 px-1">Ferie e permessi proposti dalla referente: {props.assenze.length}</h5>
-              <p className="px-1 text-xs text-slate-600">Approvati diventano richieste approvate come da Approvazioni ferie: scalano il saldo (il permesso prima dalle ex festività, poi dai ROL) e la giornata di ferie toglie il turno del giorno. Rifiutati non lasciano niente: il turno resta com'è.{giro.prova ? ' In questa prova la decisione si registra e basta.' : ''}</p>
-              <ul className="divide-y divide-slate-200 rounded-lg border border-slate-200 bg-white">
-                {props.assenze.map((a) => (
+                    {ass.map((a) => (
                   <li key={a.id} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2">
                     <div>
-                      <p className="font-medium text-slate-800">{nomi.get(a.employee_id) ?? 'Persona'} {giornoInParole(a.data)}: {propostaInParole(a)}</p>
+                      <p className="font-medium text-slate-800">{nomi.get(a.employee_id) ?? 'Persona'} {giornoInParole(a.data)}: {propostaInParole(a)} <span className="text-xs font-normal text-emerald-700">(proposta di ferie o permesso)</span></p>
                       {a.motivo && <p className="text-xs text-slate-600">Perché: «{a.motivo}»</p>}
                     </div>
                     <div className="flex gap-1">
@@ -314,9 +315,11 @@ export default function GiroReferente(props: {
                     </div>
                   </li>
                 ))}
-              </ul>
-            </section>
-          )}
+                </ul>
+                {ass.length > 0 && <p className="px-1 text-xs text-slate-600">Ferie e permessi approvati diventano richieste approvate come da Approvazioni ferie{giro.prova ? ' (in prova no: nessuna ferie vera nasce)' : ''}: scalano il saldo (il permesso prima dalle ex festività, poi dai ROL) e la giornata di ferie toglie il turno del giorno. Rifiutati non lasciano niente: il turno resta com'è.</p>}
+              </section>
+            )
+          })}
           {/* Niente elenco degli avvisi qui (Patrizio, 23/12/2026: «crea solo grande confusione»): gli stessi
               avvisi stanno gia' dentro le settimane, sul giorno, sulla persona e nella riga «In negozio». */}
           {(() => {
