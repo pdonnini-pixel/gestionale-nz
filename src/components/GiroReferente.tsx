@@ -7,7 +7,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { AlertTriangle, Check, Loader2, Send, Undo2, X } from 'lucide-react'
 import { useToast } from './Toast'
-import { avvisiDelGiro, chiaveGiorno, conModifiche, contestoConProposte, senzaTurniInFerie, giornoInParole, propostaInParole, settimaneDelMese, type AvvisoGiro, type ContestoGiro, type TurnoGiro } from '../lib/giroTurni'
+import { avvisiDelGiro, chiaveGiorno, livelloDi, conModifiche, contestoConProposte, senzaTurniInFerie, giornoInParole, propostaInParole, settimaneDelMese, type AvvisoGiro, type ContestoGiro, type TurnoGiro } from '../lib/giroTurni'
 import ListaAvvisiGiro from './ListaAvvisiGiro'
 import SettimanaGiro from './SettimanaGiro'
 import {
@@ -322,11 +322,15 @@ export default function GiroReferente(props: {
           {(() => {
             // Solo quello che nasce dal miscuglio delle decisioni (revisore, 23/12/2026): approvando una modifica
             // e rifiutandone un'altra un giorno puo' restare scoperto, e nessuna delle due griglie lo mostra.
-            const giaVisti = new Set([...avvisiAzienda, ...avvisiReferente].map((a) => a.testo))
-            const nuovi = avvisiDopo.filter((a) => a.regola !== 'ore_contratto' && !giaVisti.has(a.testo))
+            // Solo i problemi veri (in rosso: negozio scoperto, una persona sola, nessun riposo, ferie con un turno)
+            // che non stanno in nessuna delle due griglie, confrontati per regola, persona e giorno, mai per testo:
+            // uno straordinario che cambia numero non e' una cosa nuova (Patrizio, 23/12/2026).
+            const chiave = (a: AvvisoGiro) => `${a.regola}|${a.employeeId ?? ''}|${a.data ?? a.settimana}`
+            const giaVisti = new Set([...avvisiAzienda, ...avvisiReferente].map(chiave))
+            const nuovi = avvisiDopo.filter((a) => a.regola !== 'ore_contratto' && livelloDi(a) === 'grave' && !giaVisti.has(chiave(a)))
             return nuovi.length > 0 && (
               <div role="alert" className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-amber-900">
-                <p className="font-semibold flex items-center gap-1.5"><AlertTriangle size={14} /> Con le decisioni che hai preso succede anche questo, e nelle settimane sopra non si vede</p>
+                <p className="font-semibold flex items-center gap-1.5"><AlertTriangle size={14} /> Attenzione: con le decisioni che hai preso succede questo, e nelle settimane sopra non si vede</p>
                 <ListaAvvisiGiro avvisi={nuovi} className="mt-1 text-xs" />
               </div>
             )
