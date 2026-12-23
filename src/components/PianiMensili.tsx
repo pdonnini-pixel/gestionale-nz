@@ -34,7 +34,7 @@ import { eseguiMossaSuShifts } from '../lib/spostaTurniDb';
 import SpostaTurnoModal from './SpostaTurnoModal';
 import { caricaTrasferte, copertureVerso, doveTrasferta, orePerData, oreTrasferta, type Trasferta } from '../lib/trasferte';
 import {
-  NOMI_GIORNO_BREVI, costruisciGiorni, opzioniGiorni, regoleDaRiga, regoleDellaSede, giorniDellaSettimana, giornoIso, lunediDi, oreLavorate, contoSettimana, oreDaLavorare, oreSottoModa, oreEMinuti, mezzoraGiu, eventiDelNegozio, eventiDelGiorno, personeInPiu,
+  NOMI_GIORNO_BREVI, costruisciGiorni, opzioniGiorni, regoleDaRiga, regoleDellaSede, giorniDellaSettimana, giornoIso, lunediDi, oreLavorate, contoSettimana, oreDaLavorare, oreSottoModa, oreEMinuti, mezzoraGiu, colonnaOreSettimana, eventiDelNegozio, eventiDelGiorno, personeInPiu,
   REGOLE_DEFAULT, minuti, copertura, mancanza, type EventoNegozio, type GiornoPiano, type RegoleTurni, type Turno,
 } from '../lib/turni';
 import { turniCheValgono, quotaSettimanaDelMese, type PianoDelMese } from '../lib/turniFuoriMese';
@@ -1189,7 +1189,7 @@ export default function PianiMensili({ companyId, outletId, nomeNegozio, dati, p
   // La quota della settimana e le ore di festivo o chiusura che ha gia' tolto: si mostrano solo quando
   // sono davvero dentro la quota (rifatta dal vivo, o salvata dal motore con lo stesso sconto), cosi'
   // «da contratto» non cresce quando vale una quota salvata diversa (revisore, 22/12/2026).
-  const contrattoEChiuse = (employeeId: string, lun: string, oreSett: number | null): { quota: number; chiuse: number; assenzeFuori: number; arrotondamento: number; fuoriServizio: number; oltre: number } | null => {
+  const contrattoEChiuse = (employeeId: string, lun: string, oreSett: number | null): { quota: number; chiuse: number; chiuseSettimana: number; assenzeFuori: number; arrotondamento: number; fuoriServizio: number; oltre: number } | null => {
     const r = pianoAperto?.riepilogo.persone?.[employeeId];
     if (oreSett == null || r?.riserva) return null;
     const settimana = giorniDellaSettimana(lun);
@@ -1227,7 +1227,7 @@ export default function PianiMensili({ companyId, outletId, nomeNegozio, dati, p
     // ferie e trasferte dei giorni dell'altro mese: gia' tolte dalla quota rifatta dal vivo, si mostrano nel
     // Totale come fa il giro della referente (revisore, 22/12/2026)
     const live = giorni.length < 7 && dalVivo;
-    return { quota: conto.resto, chiuse: conto.chiuse, assenzeFuori: live ? ferieFuori + trasfFuori : 0, arrotondamento: conto.arrotondamento,
+    return { quota: conto.resto, chiuse: conto.chiuse, chiuseSettimana: chiuse, assenzeFuori: live ? ferieFuori + trasfFuori : 0, arrotondamento: conto.arrotondamento,
       fuoriServizio: giorni.length >= 7 || live ? oreSett - contratto : 0, oltre: Math.max(0, assenze - lorde) };
   };
 
@@ -2637,15 +2637,17 @@ export default function PianiMensili({ companyId, outletId, nomeNegozio, dati, p
                                 const fuoriSett = riga.nuova || daContratto == null ? 0 : oreFuoriMese(riga.id, lun);
                                 const assenze = riga.nuova || daContratto == null ? 0 : assenzeSettimanaOra(riga.id, lun);
                                 const ce = riga.nuova || daContratto == null ? null : contrattoEChiuse(riga.id, lun, riga.oreSett);
-                                const chiuseSett = ce?.chiuse ?? 0;
+                                // il festivo gia' pagato si conta nel totale anche nei pezzi di settimana con l'altro mese da fare,
+                                // come nel giro della referente (revisore, 23/12/2026)
+                                const chiuseSett = ce ? (ce.chiuse > 0 ? ce.chiuse : ce.chiuseSettimana) : 0;
                                 const assenzeFuori = ce?.assenzeFuori ?? 0;
-                                const arrotSett = ce?.arrotondamento ?? 0;
                                 const scarto = daContratto == null ? 0 : programmate - daContratto - anticipate;
                                 // Il totale della settimana intera (Patrizio, 23/12/2026): lavorate, anche nell'altro mese,
                                 // piu' ferie e festivo gia' pagato, straordinario compreso, solo a mezz'ore, contro il contratto
                                 // pieno della settimana («35 h di 35 h», «45 h 30' di 40 h»); mai 10 o 20 minuti.
-                                const totaleSett = mezzoraGiu(programmate + straordSett + fuoriSett + assenze + assenzeFuori + chiuseSett - arrotSett);
-                                const ferieSett = mezzoraGiu(assenze + assenzeFuori - arrotSett + 1e-6);
+                                const col = colonnaOreSettimana({ lavorate: programmate + straordSett + fuoriSett, assenze: assenze + assenzeFuori, chiuse: chiuseSett, fuoriServizio: ce?.fuoriServizio ?? 0 });
+                                const totaleSett = col.totale;
+                                const ferieSett = col.ferie;
                                 const scartoMostrato = scarto > 0 ? mezzoraGiu(scarto) : -mezzoraGiu(-scarto + 0.499);
                                 return (
                                   <tr key={riga.id} className={riga.nuova ? 'bg-violet-50/40' : ''}>
@@ -2658,7 +2660,7 @@ export default function PianiMensili({ companyId, outletId, nomeNegozio, dati, p
                                           {Math.abs(scarto) <= 0.25 ? <span className="text-emerald-700 font-semibold">in linea</span>
                                             : scarto < 0 ? <span className="text-slate-700 font-semibold">{oreEMinuti(-scartoMostrato)} da assegnare</span>
                                               : scartoMostrato > 0 ? <span className="text-amber-800 font-semibold">{oreEMinuti(scartoMostrato)} in più</span> : <span className="text-emerald-700 font-semibold">in linea</span>}
-                                          {anticipate > 0.25 && <span className="block text-blue-800" title="Ore della stessa settimana che toccherebbero all'altro mese, usate qui per coprire il negozio: non sono straordinario">+ {fmt(anticipate)} h anticipate</span>}
+                                          {anticipate > 0.25 && <span className="block text-blue-800" title="Ore della stessa settimana che toccherebbero all'altro mese, usate qui per coprire il negozio: non sono straordinario">+ {oreEMinuti(mezzoraGiu(anticipate))} anticipate</span>}
                                           {straordSett > 0.25 && <span className="block text-amber-800">+ {oreEMinuti(straordSett)} straordinario</span>}
                                         </span>
                                       ) : !riga.nuova && <span className="block text-[11px] font-normal text-slate-500">{fmt(programmate + straordSett)} h, a chiamata</span>}
@@ -2684,14 +2686,14 @@ export default function PianiMensili({ companyId, outletId, nomeNegozio, dati, p
                                           <span className={`block text-sm font-semibold ${straordSett > 0.25 ? 'text-amber-800' : 'text-slate-900'}`}>{oreEMinuti(totaleSett)} di {oreEMinuti(riga.oreSett ?? 0)}</span>
                                           {ferieSett > 0.25 && <span className="block text-[10px] text-slate-500">di cui {oreEMinuti(ferieSett)} di ferie, permessi o trasferte</span>}
                                           {fuoriSett > 0.25 && <span className="block text-[10px] text-slate-500">di cui {oreEMinuti(fuoriSett)} nell'altro mese</span>}
-                                          {chiuseSett > 0.25 && <span className="block text-[10px] text-slate-500">di cui {oreEMinuti(chiuseSett)} di festivo o chiusura, già pagate</span>}
-                                          {ce && ce.fuoriServizio > 0.25 && <span className="block text-[10px] text-slate-500">{oreEMinuti(mezzoraGiu(ce.fuoriServizio))} di giorni non in servizio</span>}
+                                          {col.festivo > 0.25 && <span className="block text-[10px] text-slate-500">di cui {oreEMinuti(col.festivo)} di festivo o chiusura, già pagate</span>}
+                                          {col.nonInServizio > 0.25 && <span className="block text-[10px] text-slate-500">{oreEMinuti(col.nonInServizio)} di giorni non in servizio</span>}
                                           {straordSett > 0.25 && <span className="block mt-0.5 rounded bg-amber-100 px-1 text-[10px] font-semibold text-amber-900">{oreEMinuti(straordSett)} di straordinario</span>}
                                           {Math.abs(scarto) <= 0.25 || scartoMostrato === 0 ? (straordSett > 0.25 ? null : <span className="block text-[10px] text-emerald-700 font-semibold">in linea</span>)
                                             : scarto < 0 ? <span className="block text-[10px] text-slate-700 font-semibold">{oreEMinuti(-scartoMostrato)} da assegnare</span>
                                               : <span className="block text-[10px] text-amber-800 font-semibold">{oreEMinuti(scartoMostrato)} in più</span>}
                                         </>
-                                      ) : !riga.nuova && <span className="block text-sm font-semibold text-slate-900">{oreEMinuti(programmate + straordSett + fuoriSett)}<span className="block text-[10px] font-normal text-slate-500">a chiamata</span></span>}
+                                      ) : <span className="block text-sm font-semibold text-slate-900">{oreEMinuti(mezzoraGiu(programmate + straordSett + fuoriSett))}{!riga.nuova && <span className="block text-[10px] font-normal text-slate-500">a chiamata</span>}</span>}
                                       {anticipate > 0.25 && <span className="block text-[10px] text-blue-800">+ {oreEMinuti(mezzoraGiu(anticipate))} anticipate</span>}
                                     </td>
                                   </tr>

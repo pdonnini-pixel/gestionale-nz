@@ -8,7 +8,7 @@
 
 import type { ReactNode } from 'react'
 import { festivitaItaliane } from '../lib/ferieRichiesta'
-import { giornoIso, giorniDellaSettimana, mezzoraGiu, NOMI_GIORNO_BREVI, oreEMinuti, oreLavorate } from '../lib/turni'
+import { giornoIso, giorniDellaSettimana, colonnaOreSettimana, NOMI_GIORNO_BREVI, oreEMinuti, oreLavorate } from '../lib/turni'
 import {
   chiaveGiorno, giornoInParole, livelloDi, oreMancantiSettimana, oreSettimanaIntera, straordinarioAMezzore, versoTurno,
   type AvvisoGiro, type ContestoGiro, type LivelloAvviso, type TurnoGiro,
@@ -118,8 +118,9 @@ export default function SettimanaGiro(props: SettimanaGiroProps) {
               const straord = p.oreSett != null ? straordinarioAMezzore(ore.fatte - ore.dovute) : 0
               // Il totale della settimana (Patrizio, 23/12/2026): lavorate, anche nell'altro mese, piu' ferie e
               // festivo gia' pagato, straordinario compreso, solo a mezz'ore («35 h di 35 h», «45 h 30' di 40 h»).
-              const totale = p.oreSett != null ? mezzoraGiu(ore.fatte + ore.chiuse - ore.arrotondamento) : ore.fatte
-              const ferieMostrate = mezzoraGiu(ore.assenze - ore.arrotondamento + 1e-6)
+              const col = colonnaOreSettimana({ lavorate: ore.fatte - ore.assenze, assenze: ore.assenze, chiuse: ore.chiuse, fuoriServizio: ore.fuoriServizio })
+              const totale = col.totale
+              const ferieMostrate = col.ferie
               const oltre = straord > 0
               const preferiti = ctx.riposi?.preferiti?.[p.id] ?? []
               // senza il PIN il negozio ha solo nomi e turni: niente ore, ferie e giorni non disponibili
@@ -173,8 +174,8 @@ export default function SettimanaGiro(props: SettimanaGiroProps) {
                     {oreEMinuti(totale)}{p.oreSett != null ? ` di ${oreEMinuti(ore.contratto ?? 0)}` : ''}
                     {ferieMostrate > 0.01 && <span className="block text-[10px] font-normal text-slate-500">di cui {oreEMinuti(ferieMostrate)} di ferie, permessi o trasferte</span>}
                     {ore.fuori > 0.01 && <span className="block text-[10px] font-normal text-slate-500">di cui {oreEMinuti(ore.fuori)} nell'altro mese</span>}
-                    {ore.chiuse > 0.01 && <span className="block text-[10px] font-normal text-slate-500">di cui {oreEMinuti(ore.chiuse)} di festivo o chiusura, già pagate</span>}
-                    {ore.fuoriServizio > 0.01 && <span className="block text-[10px] font-normal text-slate-500">{oreEMinuti(ore.fuoriServizio)} di giorni non in servizio</span>}
+                    {col.festivo > 0.01 && <span className="block text-[10px] font-normal text-slate-500">di cui {oreEMinuti(col.festivo)} di festivo o chiusura, già pagate</span>}
+                    {col.nonInServizio > 0.01 && <span className="block text-[10px] font-normal text-slate-500">{oreEMinuti(col.nonInServizio)} di giorni non in servizio</span>}
                     {manca > 0 && <span className="block text-[10px]">mancano {oreEMinuti(manca)}</span>}
                     {dellaPersona(p.id).map((a, i) => <Segno key={i} a={a} />)}
                   </td>

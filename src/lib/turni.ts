@@ -757,6 +757,27 @@ export function mezzoraGiu(ore: number): number {
   return Math.floor(ore * 2 + 1e-6) / 2;
 }
 
+/**
+ * La colonna delle ore della settimana, uguale nel piano del mese dell'HR e nel giro della referente
+ * (Patrizio, 23/12/2026): in cima il totale della settimana intera, cioe' ore nei turni (anche nei giorni
+ * dell'altro mese, straordinario compreso) piu' ferie, permessi, trasferte e festivo gia' pagato, contro
+ * il contratto pieno («35 h di 35 h», «45 h 30' di 40 h»). Solo mezz'ore: ferie e festivo valgono sesti
+ * di contratto (5 h 50'), quindi le righe «di cui» si scrivono alla mezz'ora e il resto va al festivo
+ * (o, senza festivo, alle ferie), cosi' le righe sotto fanno sempre il totale.
+ */
+export function colonnaOreSettimana(x: { lavorate: number; assenze: number; chiuse: number; fuoriServizio?: number }): {
+  totale: number; ferie: number; festivo: number; nonInServizio: number;
+} {
+  const lavorate = mezzoraGiu(Math.max(0, x.lavorate));
+  const assenze = Math.max(0, x.assenze);
+  const chiuse = Math.max(0, x.chiuse);
+  const totale = mezzoraGiu(x.lavorate + assenze + chiuse);
+  const resto = Math.max(0, totale - lavorate);
+  const ferie = assenze < 0.01 ? 0 : chiuse < 0.01 ? resto : Math.min(resto, mezzoraGiu(assenze + 1e-6));
+  const festivo = chiuse < 0.01 ? 0 : Math.max(0, resto - ferie);
+  return { totale, ferie, festivo, nonInServizio: mezzoraGiu(Math.max(0, x.fuoriServizio ?? 0)) };
+}
+
 export function oreInChiaro(ore: number): string {
   const minutiTot = Math.round(ore * 60);
   if (minutiTot % 30 === 0) return (minutiTot / 60).toLocaleString('it-IT');
