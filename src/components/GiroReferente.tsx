@@ -320,6 +320,18 @@ export default function GiroReferente(props: {
           {/* Niente elenco degli avvisi qui (Patrizio, 23/12/2026: «crea solo grande confusione»): gli stessi
               avvisi stanno gia' dentro le settimane, sul giorno, sulla persona e nella riga «In negozio». */}
           {(() => {
+            // Solo quello che nasce dal miscuglio delle decisioni (revisore, 23/12/2026): approvando una modifica
+            // e rifiutandone un'altra un giorno puo' restare scoperto, e nessuna delle due griglie lo mostra.
+            const giaVisti = new Set([...avvisiAzienda, ...avvisiReferente].map((a) => a.testo))
+            const nuovi = avvisiDopo.filter((a) => a.regola !== 'ore_contratto' && !giaVisti.has(a.testo))
+            return nuovi.length > 0 && (
+              <div role="alert" className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-amber-900">
+                <p className="font-semibold flex items-center gap-1.5"><AlertTriangle size={14} /> Con le decisioni che hai preso succede anche questo, e nelle settimane sopra non si vede</p>
+                <ListaAvvisiGiro avvisi={nuovi} className="mt-1 text-xs" />
+              </div>
+            )
+          })()}
+          {(() => {
             const ore = avvisiDopo.filter((a) => a.regola === 'ore_contratto')
             return ore.length > 0 && (
               <div role="alert" className="rounded-lg border border-red-300 bg-red-50 px-3 py-2 text-red-900">
@@ -340,7 +352,7 @@ export default function GiroReferente(props: {
               {/* perche' il pulsante e' spento (Patrizio, 23/12/2026: «non capisco perché non mi permette di rimandarlo») */}
               {mancanti.length > 0 && (
                 <p className="w-full text-sm text-red-800">
-                  Per rimandare decidi tutte le modifiche: {mancanti.length === 1 ? 'manca' : 'mancano'} {mancanti.join(', ')}.
+                  Per rimandare decidi tutte le modifiche e le proposte: {mancanti.length === 1 ? 'manca' : 'mancano'} {mancanti.join(', ')}.
                 </p>
               )}
             </div>
