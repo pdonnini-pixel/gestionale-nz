@@ -398,6 +398,11 @@ describe('colonna delle ore della settimana, solo mezz\'ore (23/12/2026)', () =>
     expect(c.ferie + c.festivo + 23.5).toBe(35);
     for (const v of [c.ferie, c.festivo]) expect((v * 2) % 1).toBe(0);
   });
+  it('ferie salvate con due decimali: niente mezz\'ora persa', () => {
+    expect(colonnaOreSettimana({ lavorate: 17.5, assenze: 17.49, chiuse: 0 }).totale).toBe(35);
+    expect(colonnaOreSettimana({ lavorate: 0, assenze: 19.98, chiuse: 0 }).totale).toBe(20);
+    expect(colonnaOreSettimana({ lavorate: 12, assenze: 17.49, chiuse: 5.5 }).ferie).toBe(17.5);
+  });
   it('assunta a meta\' settimana: il totale non scende sotto le ore lavorate', () => {
     expect(colonnaOreSettimana({ lavorate: 23.5, assenze: 0, chiuse: 0, fuoriServizio: 11.67 })).toEqual({ totale: 23.5, ferie: 0, festivo: 0, nonInServizio: 11.5 });
   });

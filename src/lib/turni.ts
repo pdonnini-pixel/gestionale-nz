@@ -771,9 +771,10 @@ export function colonnaOreSettimana(x: { lavorate: number; assenze: number; chiu
   const lavorate = mezzoraGiu(Math.max(0, x.lavorate));
   const assenze = Math.max(0, x.assenze);
   const chiuse = Math.max(0, x.chiuse);
-  const totale = mezzoraGiu(x.lavorate + assenze + chiuse);
+  // tolleranza di 3 minuti come oreDaLavorare: le ferie sono salvate con due decimali (3 giorni = 17,49)
+  const totale = mezzoraGiu(x.lavorate + assenze + chiuse + 0.05);
   const resto = Math.max(0, totale - lavorate);
-  const ferie = assenze < 0.01 ? 0 : chiuse < 0.01 ? resto : Math.min(resto, mezzoraGiu(assenze + 1e-6));
+  const ferie = assenze < 0.01 ? 0 : chiuse < 0.01 ? resto : Math.min(resto, mezzoraGiu(assenze + 0.05));
   const festivo = chiuse < 0.01 ? 0 : Math.max(0, resto - ferie);
   return { totale, ferie, festivo, nonInServizio: mezzoraGiu(Math.max(0, x.fuoriServizio ?? 0)) };
 }
