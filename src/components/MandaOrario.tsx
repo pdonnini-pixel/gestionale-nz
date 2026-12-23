@@ -9,7 +9,7 @@ import { getCurrentTenant } from '../lib/tenants'
 import { oreSettimanaIntera, settimaneDelMese, type ContestoGiro, type TurnoGiro } from '../lib/giroTurni'
 import type { FerieGiro } from '../lib/giroTurniDb'
 import { foglioPersona, linkWhatsApp, messaggioOrario, oreDeiGiorni, periodoInParole } from '../lib/orarioPersona'
-import { oreEMinuti } from '../lib/turni'
+import { giorniDellaSettimana, oreEMinuti } from '../lib/turni'
 
 const oggiRoma = () => new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Rome' })
 const oraRoma = (iso: string) => new Date(iso).toLocaleString('it-IT', { timeZone: 'Europe/Rome', day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit' })
@@ -50,8 +50,9 @@ export default function MandaOrario(props: {
   const negozio = comeNome(props.negozio)
   const dateMese = props.ctx.giorni.map((g) => g.data)
   // la settimana si manda intera anche a cavallo di due mesi, con i turni dell'altro mese (regola del 27/11/2026)
-  const date = cosa === 'mese' ? dateMese : (sett?.date ?? [])
-  const fuori = useMemo(() => new Set((sett?.date ?? []).filter((d) => !dateMese.includes(d))), [sett, dateMese]) // eslint-disable-line react-hooks/exhaustive-deps
+  const settIntera = useMemo(() => (sett ? giorniDellaSettimana(sett.lunedi) : []), [sett])
+  const date = cosa === 'mese' ? dateMese : settIntera
+  const fuori = useMemo(() => new Set(settIntera.filter((d) => !props.ctx.giorni.some((g) => g.data === d))), [settIntera, props.ctx])
   const chiusi = useMemo(() => new Set([...props.ctx.giorni.filter((g) => g.chiuso).map((g) => g.data), ...(props.ctx.chiusiFuori ?? [])]), [props.ctx])
   const chiave = (id: string, come: 'whatsapp' | 'stampa') => `giro-orario-${come}|${props.giroId}|${id}|${cosa === 'mese' ? 'mese' : sett?.lunedi ?? ''}`
   const lettoIl = (id: string, come: 'whatsapp' | 'stampa'): string | null => {
@@ -69,15 +70,20 @@ export default function MandaOrario(props: {
     const out: Record<string, string> = {}
     for (const d of p?.nonDisponibile ?? []) out[d] = 'non disponibile'
     for (const d of Object.keys(p?.trasfOre ?? {})) out[d] = 'trasferta'
+    // un permesso puo' stare in due righe nello stesso giorno (ex festivita' e ROL): si sommano
+    const permessi = new Map<string, number>()
     for (const f of props.ferie.filter((x) => x.employee_id === id)) {
-      out[f.data] = f.tipo === 'giornata' ? 'ferie' : f.tipo === 'ore' ? `permesso${f.ore ? ` ${oreEMinuti(f.ore)}` : ''}` : 'mezza giornata di ferie'
+      if (f.tipo === 'ore') { permessi.set(f.data, (permessi.get(f.data) ?? 0) + (f.ore ?? 0)); continue }
+      out[f.data] = f.tipo === 'giornata' ? 'ferie' : 'mezza giornata di ferie'
     }
+    for (const [d, ore] of permessi) if (!out[d] || out[d] === 'non disponibile') out[d] = `permesso${ore ? ` ${oreEMinuti(ore)}` : ''}`
     return out
   }
   const turniDi = (id: string) => [...props.turni, ...(props.ctx.turniFuori ?? [])].filter((t) => t.employee_id === id)
   const dovuteDi = (id: string, lunedi: string): number | null => {
     const o = oreSettimanaIntera(props.ctx, props.turni, lunedi, id)
-    return o.contratto == null ? null : o.dovute
+    // le ore di turno dovute: dovute meno ferie, permessi e trasferte (come oreDovute in PianoTurni)
+    return o.contratto == null ? null : Math.max(0, o.dovute - o.assenze)
   }
 
   const whatsapp = (p: { id: string; nome: string }) => {

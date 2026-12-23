@@ -206,15 +206,22 @@ export default function TurniNegozio() {
   // Il computer del negozio è condiviso: dopo 3 minuti senza usarlo, o se si passa ad altro, si blocca da solo.
   const ultimoTocco = useRef(Date.now())
   // aprendo WhatsApp per mandare l'orario la pagina va in secondo piano: quella volta non si blocca
+  // (solo per 3 minuti: se non si torna, o il messaggio non si e' aperto, si blocca come sempre)
   const fuoriPerWhatsApp = useRef(false)
   useEffect(() => {
     if (!sbloccato || conProfilo) return
     const tocca = () => { ultimoTocco.current = Date.now() }
+    const scaduto = () => Date.now() - ultimoTocco.current > 3 * 60 * 1000
     const nascosta = () => {
-      if (document.visibilityState === 'visible') { fuoriPerWhatsApp.current = false; tocca(); return }
+      if (document.visibilityState === 'visible') {
+        const eraFuori = fuoriPerWhatsApp.current
+        fuoriPerWhatsApp.current = false
+        if (eraFuori && scaduto()) blocca(); else tocca()
+        return
+      }
       if (!fuoriPerWhatsApp.current) blocca()
     }
-    const timer = window.setInterval(() => { if (!fuoriPerWhatsApp.current && Date.now() - ultimoTocco.current > 3 * 60 * 1000) blocca() }, 15000)
+    const timer = window.setInterval(() => { if (scaduto()) blocca() }, 15000)
     tocca()
     window.addEventListener('pointerdown', tocca)
     window.addEventListener('keydown', tocca)
@@ -436,7 +443,7 @@ export default function TurniNegozio() {
             <MandaOrario giroId={giro.id} ctx={ctx} turni={turniContati} ferie={ferieMese} negozio={n.outlet.nome}
               referente={n.referente?.nome ?? null} decisoIl={giro.deciso_il ?? null} lunediIniziale={sett?.lunedi ?? null}
               puoMandare={sbloccato} prova={!!giro.prova}
-              onApreWhatsApp={() => { fuoriPerWhatsApp.current = true }} />
+              onApreWhatsApp={() => { fuoriPerWhatsApp.current = true; ultimoTocco.current = Date.now() }} />
           )}
           {giro.stato === 'da_pubblicare' && (
             <div className="rounded-xl border border-blue-200 bg-blue-50 p-3 text-sm text-blue-900 flex flex-wrap items-center justify-between gap-2">

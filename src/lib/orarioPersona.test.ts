@@ -14,6 +14,7 @@ describe('orario di una persona (23/12/2026)', () => {
   it('nome e periodo in parole', () => {
     expect(nomeProprio('Clementi Claudia')).toBe('Claudia');
     expect(nomeProprio('Rossi Anna Maria')).toBe('Anna Maria');
+    expect(nomeProprio('De Luca Maria')).toBe('Maria');
     expect(periodoInParole('2027-01-18', '2027-01-24')).toBe('dal 18 al 24 gennaio');
     expect(periodoInParole('2026-12-28', '2027-01-03')).toBe('dal 28 dicembre al 3 gennaio');
   });

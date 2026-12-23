@@ -16,10 +16,14 @@ const BREVI = ['lun', 'mar', 'mer', 'gio', 'ven', 'sab', 'dom'];
 const hhmm = (t: string) => t.slice(0, 5);
 const minutiInOra = (m: number) => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
 
+const PARTICELLE = new Set(['de', 'di', 'da', 'del', 'della', 'dei', 'degli', 'dal', 'dalla', 'dalle', 'lo', 'la', 'li', 'le', 'van', 'von', "d'"]);
+
 /** «Clementi Claudia» → «Claudia», «Rossi Anna Maria» → «Anna Maria»: nelle schede il nome viene dopo il cognome. */
 export function nomeProprio(nome: string): string {
   const parti = nome.trim().split(/\s+/);
-  return parti.length > 1 ? parti.slice(1).join(' ') : nome.trim();
+  // cognomi con la particella: «De Luca Maria» → «Maria»
+  const cognome = parti.length > 2 && PARTICELLE.has(parti[0].toLowerCase()) ? 2 : 1;
+  return parti.length > cognome ? parti.slice(cognome).join(' ') : nome.trim();
 }
 
 /** «dal 18 al 24 gennaio», «dal 28 dicembre al 3 gennaio». */
