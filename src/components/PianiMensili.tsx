@@ -22,6 +22,7 @@ import { eventoDaRiga } from '../lib/eventiTurni';
 import { riallineaStraordinariForti } from '../lib/straordinariDb';
 import { guidaConRipiego } from '../lib/guidaNegozio';
 import { supabase } from '../lib/supabase';
+import { useAuth } from '../hooks/useAuth';
 import { useToast } from './Toast';
 import { useConferma } from './ui/Conferma';
 import EditorTurno from './EditorTurno';
@@ -71,7 +72,7 @@ type Props = {
 
 type Piano = {
   id: string; nome: string; mese: string; regola_weekend: RegolaWeekend; stato: 'bozza' | 'scelto'; simulazione: boolean;
-  riepilogo: Riepilogo; created_by_nome: string | null; scelto_da_nome: string | null; scelto_il: string | null; created_at: string;
+  riepilogo: Riepilogo; created_by?: string | null; created_by_nome: string | null; scelto_da_nome: string | null; scelto_il: string | null; created_at: string;
 };
 /** «Angelini (settimana del 30/11), …»: chi resta senza il riposo di legge */
 const testoSenzaRiposo = (x: { nome: string; lunedi: string }[]) =>
@@ -219,6 +220,12 @@ export default function PianiMensili({ companyId, outletId, nomeNegozio, dati, p
   const sede = negozioESede(dati.negozi.find((n) => n.id === outletId));
   const nomeNegozioDi = (id: string) => { const n = dati.negozi.find((x) => x.id === id); return n ? (n.name ?? n.code ?? 'negozio') : 'altro negozio'; };
   const { toast } = useToast();
+  const { profile } = useAuth();
+  // il piano che vale per il mese lo toglie o lo sostituisce solo chi l'ha creato, oppure un Super Advisor
+  // (Patrizio, 23/12/2026, migration 610: il database lo controlla comunque)
+  const puoToccareScelto = (p: Piano) => p.created_by === profile?.id || profile?.role === 'super_advisor';
+  const chiNonPuo = (p: Piano, cosa: string) =>
+    `«${p.nome}» è il piano che vale per il mese e l'ha creato ${p.created_by_nome ?? "un'altra persona"}: ${cosa} solo chi l'ha creato, oppure un Super Advisor.`;
   // conferme dentro il gestionale, non del browser (Patrizio, 26/11/2026)
   const { conferma } = useConferma();
   // ?mese=AAAA-MM nell'indirizzo (il link della mail del giro, 04/12/2026) vince sull'ultimo mese visto
@@ -975,6 +982,9 @@ export default function PianiMensili({ companyId, outletId, nomeNegozio, dati, p
 
 
   const scegli = async (id: string) => {
+    const attuale = piani.find((x) => x.stato === 'scelto' && !x.simulazione && x.id !== id);
+    if (attuale && !puoToccareScelto(attuale)) { toast({ type: 'error', duration: 12000, message: chiNonPuo(attuale, 'lo sostituisce con un altro') }); return; }
+    if (attuale && !(await conferma({ titolo: 'Cambiare il piano che vale?', testo: <>Adesso vale «{attuale.nome}»{attuale.created_by_nome ? <>, creato da {attuale.created_by_nome}</> : null}. Scegliendo questo, quello torna in bozza.</>, ok: 'Scegli questo' }))) return;
     setLavoro(id);
     const { error } = await supabase.rpc('turni_scegli_piano', { p_plan_id: id });
     setLavoro(null);
@@ -988,6 +998,17 @@ export default function PianiMensili({ companyId, outletId, nomeNegozio, dati, p
   const togli = async (p: Piano) => {
     setLavoro(p.id);
     try {
+      // prima di cancellare qualsiasi cosa si rilegge il piano dal database: se nel frattempo e' diventato
+      // quello che vale, il controllo deve scattare adesso, non dopo aver tolto i turni (migration 610)
+      const ora = await supabase.from('shift_plans').select('stato, simulazione, created_by').eq('id', p.id).maybeSingle();
+      if (ora.error) throw ora.error;
+      if (ora.data) {
+        const vero = { ...p, stato: ora.data.stato as Piano['stato'], simulazione: !!ora.data.simulazione, created_by: ora.data.created_by as string | null };
+        if (vero.stato === 'scelto' && !vero.simulazione && !puoToccareScelto(vero)) {
+          toast({ type: 'error', duration: 12000, message: chiNonPuo(vero, 'lo toglie') });
+          return;
+        }
+      }
       // prima di cancellare qualsiasi cosa: un piano nel giro con la referente non si toglie (migration 531)
       const giro = await caricaGiroDelPiano(p.id);
       if (giro && !giro.giro.prova && ['alla_referente', 'all_azienda', 'da_pubblicare'].includes(giro.giro.stato)) {
