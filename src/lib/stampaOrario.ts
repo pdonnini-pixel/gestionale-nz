@@ -869,3 +869,100 @@ function disegnaOrario(doc: jsPDF, datiIn: OrarioStampa, prima: boolean): void {
     scrivi(doc, piede, MARGINE_DX, PIEDE_Y, { size: 8, colore: GRIGIO, destra: true });
   });
 }
+
+// ─── Foglio di una sola persona (Patrizio, 23/12/2026) ───────────────────────
+//
+// L'orario che la referente manda o stampa a una collega: un foglio A4 verticale con le settimane
+// una sotto l'altra, ognuna con il suo totale, e dentro solo i giorni in cui la persona lavora
+// (più ferie, permessi e trasferte). Niente colonne dei giorni chiusi, niente un foglio per settimana.
+
+export interface OrarioPersonaStampa {
+  marchio: 'newzago' | 'testo';
+  azienda: string;
+  negozio: string;
+  /** «Cognome Nome». */
+  nome: string;
+  /** «ORARIO DEL MESE» o «ORARIO DELLA SETTIMANA». */
+  etichetta: string;
+  /** «Gennaio 2027», «Dal 4 al 10 gennaio 2027». */
+  titolo: string;
+  settimane: {
+    titolo: string;
+    /** «35 h di 35 h», «38 h». */
+    totale: string;
+    /** fuori: giorno del mese prima o dopo, in grigio */
+    righe: { giorno: string; orario: string; dettaglio: string; assenza: boolean; fuori?: boolean }[];
+  }[];
+  /** «Totale del mese 160 h», solo per il mese. */
+  totale: string | null;
+  /** «Pubblicato il …» o «Bozza del …». */
+  piede: string;
+}
+
+const P_SX = 16;
+const P_DX = 194;
+const P_LARGH = P_DX - P_SX;
+const P_FONDO = 280;
+const P_RIGA_H = 6.6;
+const P_TESTA_H = 8.4;
+
+export function creaPdfOrarioPersona(dati: OrarioPersonaStampa): jsPDF {
+  const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
+  doc.setProperties({ title: `Orario ${dati.nome} ${TRATTINO} ${dati.titolo}` });
+  const intestazione = (): number => {
+    if (dati.marchio === 'newzago') disegnaLogo(doc, P_SX, 13, 10);
+    else scrivi(doc, maiuscolo(dati.azienda), P_SX, 21.5, { size: 22, maxL: 90 });
+    scrivi(doc, maiuscolo(dati.negozio), P_SX, 29.5, { size: 11, spazio: 0.3, maxL: 90 });
+    scrivi(doc, dati.etichetta, P_DX, 15, { size: 8.5, bold: true, colore: ROSA, spazio: 0.2, destra: true });
+    scrivi(doc, dati.nome, P_DX, 23, { size: 17, bold: true, destra: true, maxL: 95 });
+    scrivi(doc, dati.titolo, P_DX, 30, { size: 11, colore: GRIGIO, destra: true, maxL: 95 });
+    riempi(doc, P_SX, 35, P_LARGH, 1, NERO);
+    return 43;
+  };
+  const piede = () => scrivi(doc, dati.piede, P_DX, 290, { size: 8, colore: GRIGIO, destra: true });
+  // il mese deve stare su un foglio solo: se le righe non ci stanno, righe e testate si stringono
+  // (fino al 60%); solo oltre si passa a un altro foglio, senza spezzare una settimana
+  const naturale = dati.settimane.reduce((t, s) => t + P_TESTA_H + Math.max(1, s.righe.length) * P_RIGA_H + 4, 0) + (dati.totale ? 10 : 0);
+  const k = Math.max(0.6, Math.min(1, (P_FONDO - 43) / naturale));
+  const RIGA = P_RIGA_H * k;
+  const TESTA = P_TESTA_H * k;
+  const STACCO = 4 * k;
+  const corpo = k < 0.85 ? 0.9 : 1;
+  let y = intestazione();
+  for (const s of dati.settimane) {
+    const altezza = TESTA + Math.max(1, s.righe.length) * RIGA + STACCO;
+    // una settimana non si spezza fra due pagine
+    if (y + altezza > P_FONDO + 0.01) { piede(); doc.addPage('a4', 'portrait'); y = intestazione(); }
+    riempi(doc, P_SX, y, P_LARGH, TESTA, GRIGIO_FONDO);
+    scrivi(doc, s.titolo, P_SX + 2.5, y + TESTA * 0.67, { size: 10.5 * corpo, bold: true, maxL: 110 });
+    scrivi(doc, s.totale, P_DX - 2.5, y + TESTA * 0.67, { size: 10.5 * corpo, bold: true, destra: true, maxL: 66 });
+    y += TESTA;
+    const base = RIGA * 0.7;
+    if (!s.righe.length) {
+      scrivi(doc, 'Nessun turno in questa settimana', P_SX + 2.5, y + base, { size: 9.5 * corpo, colore: GRIGIO_RIPOSO });
+      y += RIGA;
+    }
+    for (const r of s.righe) {
+      const c = (col: Rgb): Rgb => (r.fuori ? GRIGIO_FUORI : col);
+      scrivi(doc, r.giorno, P_SX + 2.5, y + base, { size: 10 * corpo, colore: c(NERO), maxL: 44 });
+      scrivi(doc, r.orario, P_SX + 50, y + base, { size: 10 * corpo, bold: !r.assenza, colore: c(r.assenza ? ROSA : NERO), maxL: 48 });
+      if (r.dettaglio) scrivi(doc, r.dettaglio, P_SX + 100, y + base, { size: 9 * corpo, colore: c(GRIGIO), maxL: P_LARGH - 102 });
+      riempi(doc, P_SX, y + RIGA - 0.15, P_LARGH, 0.15, GRIGIO_RIGA);
+      y += RIGA;
+    }
+    y += STACCO;
+  }
+  if (dati.totale) {
+    if (y + 10 * k > P_FONDO + 0.01) { piede(); doc.addPage('a4', 'portrait'); y = intestazione(); }
+    riempi(doc, P_SX, y, P_LARGH, 0.8, NERO);
+    scrivi(doc, dati.totale, P_DX - 2.5, y + 6.5, { size: 11.5, bold: true, destra: true });
+  }
+  piede();
+  return doc;
+}
+
+/** Nome del file del foglio di una persona: orario-sede-magazzino-2027-01-rossi-anna.pdf */
+export function nomeFileOrarioPersona(dati: Pick<OrarioPersonaStampa, 'negozio' | 'nome'>, periodo: string): string {
+  const pulito = (t: string) => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+  return `orario-${pulito(dati.negozio)}-${periodo}-${pulito(dati.nome)}.pdf`;
+}
