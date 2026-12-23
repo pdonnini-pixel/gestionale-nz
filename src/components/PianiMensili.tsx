@@ -2532,7 +2532,7 @@ export default function PianiMensili({ companyId, outletId, nomeNegozio, dati, p
                       <span key={`${x.inizio}-${x.fine}`} title={`Turno dell'altro mese (${x.inizio}-${x.fine}): conta nelle ore della settimana, si cambia dal piano di quel mese`}
                         className="block rounded-md px-1 py-1 leading-tight bg-slate-100 text-slate-500">
                         <span className="block font-semibold tabular-nums">{x.inizio.replace(/:00$/, '')}–{x.fine.replace(/:00$/, '')}</span>
-                        <span className="block text-[10px] opacity-80">{fmt(oreLavorate({ inizio: x.inizio, fine: x.fine, pausaMinuti: x.pausa_minuti }))} h</span>
+                        <span className="block text-[10px] opacity-80">{fmt(oreLavorate({ inizio: x.inizio, fine: x.fine, pausaMinuti: x.pausa_minuti }))} h{x.pausa_minuti ? ` · pausa ${x.pausa_minuti}'` : ''}</span>
                       </span>
                     ))}
                   </>
@@ -2550,7 +2550,7 @@ export default function PianiMensili({ companyId, outletId, nomeNegozio, dati, p
                     <span title={`${t.inizio}-${t.fine}, ${fmt(ore)} ore${t.pausa_minuti ? ` con ${t.pausa_minuti}' di pausa` : ''}`}
                       className={`block rounded-md px-1 py-1 leading-tight ${riga.nuova ? 'bg-violet-100 text-violet-900' : 'ore_straordinario' in t && Number(t.ore_straordinario ?? 0) > 0 ? 'bg-amber-100 text-amber-950 ring-1 ring-inset ring-amber-400' : t.pubblicato ? 'bg-blue-600 text-white' : 'bg-blue-50 text-blue-900 ring-1 ring-inset ring-blue-200'}`}>
                       <span className="block font-semibold tabular-nums">{t.inizio.replace(/:00$/, '')}–{t.fine.replace(/:00$/, '')}</span>
-                      <span className="block text-[10px] opacity-80">{fmt(ore)} h{'ore_straordinario' in t && Number(t.ore_straordinario ?? 0) > 0 ? ` · ${Number(t.ore_straordinario) >= ore - 1e-9 ? 'straord.' : `${oreEMinuti(Number(t.ore_straordinario))} straord.`}` : ''}</span>
+                      <span className="block text-[10px] opacity-80">{fmt(ore)} h{t.pausa_minuti ? ` · pausa ${t.pausa_minuti}'` : ''}{'ore_straordinario' in t && Number(t.ore_straordinario ?? 0) > 0 ? ` · ${Number(t.ore_straordinario) >= ore - 1e-9 ? 'straord.' : `${oreEMinuti(Number(t.ore_straordinario))} straord.`}` : ''}</span>
                     </span>
                     {f && <span title={f.proposta ? titoloProposta : undefined} className={`block mt-0.5 text-[10px] ${f.proposta ? 'text-violet-700' : 'text-amber-800'}`}>{fTesto}</span>}
                   </>

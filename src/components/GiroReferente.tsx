@@ -8,7 +8,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { AlertTriangle, Check, Loader2, Send, Undo2, X } from 'lucide-react'
 import { useToast } from './Toast'
 import { avvisiDelGiro, chiaveGiorno, conModifiche, contestoConProposte, senzaTurniInFerie, giornoInParole, propostaInParole, settimaneDelMese, type AvvisoGiro, type ContestoGiro, type TurnoGiro } from '../lib/giroTurni'
-import ListaAvvisiGiro, { LegendaAvvisi } from './ListaAvvisiGiro'
+import ListaAvvisiGiro from './ListaAvvisiGiro'
 import SettimanaGiro from './SettimanaGiro'
 import {
   avvisaPerMail, decidiGiro, inviaGiro, pinDellaGuida, ritiraGiro, type AssenzaGiro, type Giro, type ModificaGiro, type PinGuida,
@@ -74,6 +74,11 @@ export default function GiroReferente(props: {
   }, [giro, props.modifiche, props.assenze, decisioni])
   // da decidere: le modifiche dei turni e le ferie e i permessi proposti, con lo stesso elenco di id
   const daDecidere = useMemo(() => [...props.modifiche.map((m) => m.id), ...props.assenze.map((a) => a.id)], [props.modifiche, props.assenze])
+  // le modifiche e le proposte ancora senza Approva o Rifiuta, in parole («Manescalchi Elisa venerdì 8»)
+  const mancanti = [
+    ...props.modifiche.filter((m) => !decisioni[m.id]).map((m) => `${nomi.get(m.employee_id) ?? 'Persona'} ${giornoInParole(m.data)}`),
+    ...props.assenze.filter((a) => !decisioni[a.id]).map((a) => `${nomi.get(a.employee_id) ?? 'Persona'} ${giornoInParole(a.data)} (${propostaInParole(a)})`),
+  ]
 
   // Le settimane del mese con i turni dell'azienda e con quelli della referente, e i loro avvisi
   const rinviato = giro?.stato === 'all_azienda'
@@ -312,16 +317,8 @@ export default function GiroReferente(props: {
               </ul>
             </section>
           )}
-          {(giro.avvisi ?? []).length > 0 && (
-            <details className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-amber-900">
-              <summary className="cursor-pointer font-semibold inline-flex items-center gap-1.5"><AlertTriangle size={14} /> La referente ha inviato con {giro.avvisi.length} avvisi</summary>
-              <ListaAvvisiGiro avvisi={giro.avvisi} className="mt-1 text-xs" />
-            </details>
-          )}
-          <details className="rounded-lg border border-slate-200 bg-white px-3 py-2" open={avvisiDopo.length > 0}>
-            <summary className="cursor-pointer font-semibold text-slate-800">Come diventa il piano con quello che approvi: {avvisiDopo.length ? `${avvisiDopo.length} avvisi` : 'nessun avviso'}</summary>
-            {avvisiDopo.length > 0 && <><ListaAvvisiGiro avvisi={avvisiDopo} className="mt-1 text-xs" /><LegendaAvvisi /></>}
-          </details>
+          {/* Niente elenco degli avvisi qui (Patrizio, 23/12/2026: «crea solo grande confusione»): gli stessi
+              avvisi stanno gia' dentro le settimane, sul giorno, sulla persona e nella riga «In negozio». */}
           {(() => {
             const ore = avvisiDopo.filter((a) => a.regola === 'ore_contratto')
             return ore.length > 0 && (
@@ -336,10 +333,16 @@ export default function GiroReferente(props: {
             <div className="flex flex-wrap items-end gap-2">
               <textarea value={nota} onChange={(e) => setNota(e.target.value.slice(0, 1000))} rows={1} placeholder="Nota per la referente (facoltativa)"
                 className="flex-1 min-w-[14rem] rounded-lg border border-slate-300 px-2 py-1.5 text-sm" />
-              <button type="button" onClick={() => void decidi()} disabled={fermo || daDecidere.some((id) => !decisioni[id])}
+              <button type="button" onClick={() => void decidi()} disabled={fermo || mancanti.length > 0}
                 className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-emerald-700 text-white font-semibold disabled:opacity-50">
                 {lavoro ? <Loader2 size={14} className="animate-spin" /> : <Send size={14} />} Conferma e rimanda al negozio
               </button>
+              {/* perche' il pulsante e' spento (Patrizio, 23/12/2026: «non capisco perché non mi permette di rimandarlo») */}
+              {mancanti.length > 0 && (
+                <p className="w-full text-sm text-red-800">
+                  Per rimandare decidi tutte le modifiche: {mancanti.length === 1 ? 'manca' : 'mancano'} {mancanti.join(', ')}.
+                </p>
+              )}
             </div>
           )}
         </div>

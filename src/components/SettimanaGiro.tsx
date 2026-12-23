@@ -15,6 +15,13 @@ import {
 } from '../lib/giroTurni'
 import type { FerieGiro } from '../lib/giroTurniDb'
 
+// In ogni casella entrata e uscita, poi le ore lavorate e la pausa (Patrizio, 23/12/2026: «dovrò vedere
+// l'orario iniziale, l'orario finale, le ore totali che lavoro e anche quant'è la pausa»)
+function oreEPausa(t: TurnoGiro): string {
+  const ore = oreEMinuti(oreLavorate(versoTurno(t)))
+  return t.pausa_minuti ? `${ore} · pausa ${t.pausa_minuti}'` : ore
+}
+
 const COLORE: Record<LivelloAvviso, string> = {
   grave: 'bg-red-100 text-red-800 border-red-300',
   avviso: 'bg-amber-100 text-amber-900 border-amber-300',
@@ -128,7 +135,7 @@ export default function SettimanaGiro(props: SettimanaGiroProps) {
                       return (
                         <td key={d} className="px-1 py-1 text-center">
                           {suoi.length
-                            ? <div className="rounded-md bg-slate-100 px-1 py-1.5 text-slate-500">{suoi.map((t) => <div key={t.inizio}>{t.inizio}-{t.fine}</div>)}<div className="text-[10px]">{oreEMinuti(suoi.reduce((a, t) => a + oreLavorate(versoTurno(t)), 0))}</div></div>
+                            ? <div className="rounded-md bg-slate-100 px-1 py-1.5 text-slate-500">{suoi.map((t) => <div key={t.inizio}>{t.inizio}-{t.fine}<div className="text-[10px]">{oreEPausa(t)}</div></div>)}</div>
                             : oreF > 0 ? <div className="rounded-md bg-slate-100 px-1 py-1.5 text-slate-500">{oreEMinuti(oreF)}</div>
                             : <span className="text-slate-300">·</span>}
                         </td>
@@ -139,7 +146,7 @@ export default function SettimanaGiro(props: SettimanaGiroProps) {
                     const cambiato = props.cambiati?.has(chiaveGiorno(p.id, d)) ?? false
                     const bozza = props.bozzeInCorsivo && del.some((t) => t.stato === 'bozza')
                     const contenuto = del.length
-                      ? del.map((t) => <div key={t.inizio} className="font-medium text-slate-800">{t.inizio.slice(0, 5)}-{t.fine.slice(0, 5)}{t.pausa_minuti ? <span className="text-slate-400 font-normal"> · {t.pausa_minuti}'</span> : null}</div>)
+                      ? del.map((t) => <div key={t.inizio} className="font-medium text-slate-800">{t.inizio.slice(0, 5)}-{t.fine.slice(0, 5)}<div className="text-[10px] font-normal text-slate-500">{oreEPausa(t)}</div></div>)
                       : ferie?.tipo === 'giornata' || (Number(p.ferieOre?.[d] ?? 0) > 0 && nonDisp.includes(d)) ? <span className="text-emerald-700">{ferie?.proposta ? 'ferie proposte' : 'ferie'}</span>
                       : nonDisp.includes(d) ? <span className="text-slate-400">non disp.</span>
                       : g.chiuso ? <span className="text-slate-300">·</span>
