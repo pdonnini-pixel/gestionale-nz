@@ -36,7 +36,7 @@ export default function AvvisoGiroTurni({ giri }: { giri: GiriDaFare }) {
         <div className="bg-blue-50 border-b border-blue-200 text-blue-900 text-sm px-4 py-2 flex flex-wrap items-center justify-between gap-2">
           <span className="flex items-center gap-2">
             <CalendarDays size={16} />
-            {referente.map((g) => `${g.prova ? 'Prova, ' : ''}${g.stato === 'da_pubblicare' ? (g.prova ? 'da pubblicare' : 'Da pubblicare') : (g.prova ? 'da guardare' : 'Da guardare')}: turni di ${meseInParole(g.mese)} di ${g.outlet}`).join(' · ')}
+            {referente.map((g) => `${g.prova ? 'Prova, ' : ''}${g.stato === 'da_pubblicare' ? (g.prova ? 'deciso, manda l\'orario' : 'Deciso, manda l\'orario') : (g.prova ? 'da guardare' : 'Da guardare')}: turni di ${meseInParole(g.mese)} di ${g.outlet}`).join(' · ')}
           </span>
           <Link to="/turni-negozio" className="rounded-lg bg-blue-600 px-3 py-1 text-white font-medium hover:bg-blue-700">Apri il piano</Link>
         </div>

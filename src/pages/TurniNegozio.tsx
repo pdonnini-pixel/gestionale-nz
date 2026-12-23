@@ -28,6 +28,7 @@ import {
 import type { ContestoGiro } from '../lib/giroTurni'
 import ListaAvvisiGiro, { contaPerLivello } from '../components/ListaAvvisiGiro'
 import SettimanaGiro from '../components/SettimanaGiro'
+import MandaOrario from '../components/MandaOrario'
 import { Link } from 'react-router-dom'
 import { useAuth } from '../hooks/useAuth'
 
@@ -39,8 +40,8 @@ const orario = (t: Pick<TurnoGiro, 'inizio' | 'fine'>) => `${t.inizio.slice(0, 5
 const STATO_TESTO: Record<string, string> = {
   alla_referente: 'Da guardare: puoi cambiare i turni e rinviarli all\'azienda',
   all_azienda: 'Rinviato all\'azienda: aspetta la sua decisione',
-  da_pubblicare: 'Deciso dall\'azienda: puoi pubblicare i turni',
-  chiuso: 'Pubblicato',
+  da_pubblicare: 'Deciso dall\'azienda: manda l\'orario alle colleghe',
+  chiuso: 'Definitivo',
 }
 
 export default function TurniNegozio() {
@@ -111,9 +112,20 @@ export default function TurniNegozio() {
   // I turni che si vedono: la copia finche' il piano e' dalla referente o all'azienda, poi quelli del piano.
   const turni: TurnoGiro[] = useMemo(() => {
     if (!giro) return []
-    if (giro.stato === 'da_pubblicare' || giro.stato === 'chiuso') return n?.turni_piano ?? []
+    if (giro.stato === 'da_pubblicare' || giro.stato === 'chiuso') {
+      const piano = n?.turni_piano ?? []
+      if (!giro.prova) return piano
+      // in prova l'approvazione non scrive sui turni veri: il piano deciso si ricostruisce qui,
+      // piano dell'azienda piu' le modifiche approvate (revisore, 23/12/2026)
+      const approvate = (n?.modifiche ?? []).filter((m) => m.decisione === 'approvata')
+      const toccati = new Set(approvate.map((m) => chiaveGiorno(m.employee_id, m.data)))
+      return [
+        ...piano.filter((t) => !toccati.has(chiaveGiorno(t.employee_id, t.data))),
+        ...approvate.filter((m) => m.dopo).map((m) => ({ employee_id: m.employee_id, data: m.data, inizio: m.dopo!.inizio, fine: m.dopo!.fine, pausa_minuti: m.dopo!.pausa_minuti })),
+      ]
+    }
     return giro.copia ?? []
-  }, [giro, n?.turni_piano])
+  }, [giro, n?.turni_piano, n?.modifiche])
 
   // il turno di un giorno con la giornata di ferie proposta non si conta: se l'azienda approva si toglie
   const turniContati = useMemo(() => senzaTurniInFerie(turni, inAttesa), [turni, inAttesa])
@@ -186,18 +198,30 @@ export default function TurniNegozio() {
   // con il profilo personale si sblocca da sola appena il piano e' da guardare o da pubblicare
   useEffect(() => {
     if (!n?.io || !giro || sbloccato || lavoro) return
-    if (giro.stato !== 'alla_referente' && giro.stato !== 'da_pubblicare') return
+    if (giro.stato !== 'alla_referente' && giro.stato !== 'da_pubblicare' && giro.stato !== 'chiuso') return
     if (aperturaFallita) return
     void sblocca(n.io).then((ok) => { if (!ok) setAperturaFallita(true) })
   }, [n?.io, giro?.id, giro?.stato, sbloccato, lavoro, aperturaFallita]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // Il computer del negozio è condiviso: dopo 3 minuti senza usarlo, o se si passa ad altro, si blocca da solo.
   const ultimoTocco = useRef(Date.now())
+  // aprendo WhatsApp per mandare l'orario la pagina va in secondo piano: quella volta non si blocca
+  // (solo per 3 minuti: se non si torna, o il messaggio non si e' aperto, si blocca come sempre)
+  const fuoriPerWhatsApp = useRef(false)
   useEffect(() => {
     if (!sbloccato || conProfilo) return
     const tocca = () => { ultimoTocco.current = Date.now() }
-    const nascosta = () => { if (document.visibilityState === 'hidden') blocca() }
-    const timer = window.setInterval(() => { if (Date.now() - ultimoTocco.current > 3 * 60 * 1000) blocca() }, 15000)
+    const scaduto = () => Date.now() - ultimoTocco.current > 3 * 60 * 1000
+    const nascosta = () => {
+      if (document.visibilityState === 'visible') {
+        const eraFuori = fuoriPerWhatsApp.current
+        fuoriPerWhatsApp.current = false
+        if (eraFuori && scaduto()) blocca(); else tocca()
+        return
+      }
+      if (!fuoriPerWhatsApp.current) blocca()
+    }
+    const timer = window.setInterval(() => { if (scaduto()) blocca() }, 15000)
     tocca()
     window.addEventListener('pointerdown', tocca)
     window.addEventListener('keydown', tocca)
@@ -295,18 +319,18 @@ export default function TurniNegozio() {
 
           {giro.prova && (
             <div className="rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
-              <strong>Giro di prova.</strong> Funziona come quello vero, ma niente viene pubblicato e nessuna collega riceve niente: i turni veri del negozio non cambiano.
+              <strong>Giro di prova.</strong> Funziona come quello vero, ma i turni veri del negozio non cambiano e il gestionale non manda niente alle colleghe. «WhatsApp» in «Manda l'orario» invece apre WhatsApp davvero: nella prova mandalo solo a te.
             </div>
           )}
 
-          {/* PIN della referente o della vice */}
-          {(giro.stato === 'alla_referente' || giro.stato === 'da_pubblicare') && (
+          {/* PIN della referente o della vice (anche a piano definitivo, per mandare l'orario) */}
+          {(giro.stato === 'alla_referente' || giro.stato === 'da_pubblicare' || giro.stato === 'chiuso') && (
             <div className="rounded-xl border border-slate-200 bg-white p-3">
               {conProfilo ? (
                 <p className="flex items-center gap-2 text-sm text-emerald-800"><Unlock size={16} />
                   {sbloccato ? (giro.prova && profile?.role !== 'operatore_cassa'
-                    ? `Prova: fai tu la referente con il tuo profilo, al posto di ${guide.find((g) => g.id === n.io)?.nome ?? 'la referente'}. Puoi cambiare, rinviare e «pubblicare» i turni senza PIN; niente arriva alle ragazze.`
-                    : `Sei entrata con il tuo profilo come ${guide.find((g) => g.id === n.io)?.nome ?? 'referente'}${n.io === n.vice?.id ? ' (vice)' : ''}: puoi cambiare e pubblicare i turni, senza PIN.`) : aperturaFallita ? 'Non sono riuscita ad aprire il piano con il tuo profilo.' : 'Apro il piano con il tuo profilo…'}
+                    ? `Prova: fai tu la referente con il tuo profilo, al posto di ${guide.find((g) => g.id === n.io)?.nome ?? 'la referente'}. Puoi cambiare e rinviare i turni e provare «Manda l'orario» senza PIN; niente cambia nei turni veri.`
+                    : `Sei entrata con il tuo profilo come ${guide.find((g) => g.id === n.io)?.nome ?? 'referente'}${n.io === n.vice?.id ? ' (vice)' : ''}: puoi cambiare i turni e mandare l'orario, senza PIN.`) : aperturaFallita ? 'Non sono riuscita ad aprire il piano con il tuo profilo.' : 'Apro il piano con il tuo profilo…'}
                   {!sbloccato && aperturaFallita && (
                     <button onClick={() => setAperturaFallita(false)} disabled={lavoro} className="ml-2 px-3 py-1.5 rounded-lg border border-slate-200 text-slate-700">Riprova</button>
                   )}
@@ -320,7 +344,7 @@ export default function TurniNegozio() {
                 <p className="text-sm text-slate-600">Il negozio non ha né referente né vice: chiedi all'azienda.</p>
               ) : (
                 <div className="flex flex-wrap items-end gap-2 text-sm">
-                  <span className="flex items-center gap-2 text-slate-700 w-full"><Lock size={16} /> Per cambiare o pubblicare i turni scegli il tuo nome e metti il tuo PIN.</span>
+                  <span className="flex items-center gap-2 text-slate-700 w-full"><Lock size={16} /> Per cambiare i turni o mandare l'orario scegli il tuo nome e metti il tuo PIN.</span>
                   <div className="flex gap-2">
                     {guide.map((g) => (
                       <button key={g.id} onClick={() => setChi(g.id)}
@@ -359,7 +383,7 @@ export default function TurniNegozio() {
                 onCella={puoCambiare ? (persona, data) => setCella({ persona, data }) : undefined} />
               <p className="px-1 pt-2 text-[11px] text-slate-500">
                 Riquadrati in rosso i giorni cambiati rispetto al piano dell'azienda. Le segnalazioni stanno nel giorno e sulla persona, nella colonna Ore (lavorate / contratto che resta, in rosso se mancano ore: vanno in un turno oppure, d'accordo con la collega, tocchi il giorno e proponi un permesso) e nella riga «In negozio». Rosso da sistemare, arancione regola del negozio, grigio facoltativo.
-                {(giro.stato === 'da_pubblicare' || giro.stato === 'chiuso') && ' In corsivo i turni non ancora pubblicati.'}
+                {(giro.stato === 'da_pubblicare' || giro.stato === 'chiuso') && ' In corsivo i turni non ancora segnati come definitivi.'}
               </p>
             </div>
           )}
@@ -413,11 +437,19 @@ export default function TurniNegozio() {
                 className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-emerald-700 text-white disabled:opacity-50"><Send size={16} /> Rinvia all'azienda</button>
             </div>
           )}
+          {/* Manda l'orario (Patrizio, 23/12/2026): finche' app e timbrature non sono attive, deciso il piano
+              la referente manda a ogni collega solo il suo orario, su WhatsApp o stampato. */}
+          {(giro.stato === 'da_pubblicare' || giro.stato === 'chiuso') && ctx && (
+            <MandaOrario giroId={giro.id} ctx={ctx} turni={turniContati} ferie={ferieMese} negozio={n.outlet.nome}
+              referente={n.referente?.nome ?? null} decisoIl={giro.deciso_il ?? null} lunediIniziale={sett?.lunedi ?? null}
+              puoMandare={sbloccato} prova={!!giro.prova}
+              onApreWhatsApp={() => { fuoriPerWhatsApp.current = true; ultimoTocco.current = Date.now() }} />
+          )}
           {giro.stato === 'da_pubblicare' && (
             <div className="rounded-xl border border-blue-200 bg-blue-50 p-3 text-sm text-blue-900 flex flex-wrap items-center justify-between gap-2">
-              <span>{n.bozze.length ? `Restano da pubblicare ${n.bozze.length} giorni.` : 'Tutti i turni sono pubblicati.'} Dopo la pubblicazione ogni persona riceve i suoi turni nell'app.</span>
+              <span><strong>Quando hai mandato l'orario a tutte</strong>, segna il piano come definitivo{n.bozze.length ? ` (restano ${n.bozze.length} giorni)` : ''}. Così diventa il piano che vale per il mese (app e timbrature lo useranno quando saranno attive).</span>
               <button onClick={() => setPubblica(true)} disabled={!sbloccato || !n.bozze.length}
-                className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-blue-700 text-white disabled:opacity-50"><Send size={16} /> Pubblica e invia</button>
+                className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-blue-700 text-white disabled:opacity-50"><Check size={16} /> Segna come definitivo</button>
             </div>
           )}
 
@@ -497,13 +529,13 @@ export default function TurniNegozio() {
               blocca()
               void avvisaPerMail(giro.id, 'pubblicato')
               setFinito(r.prova
-                ? `Prova: con questa pubblicazione sarebbero usciti ${r.pubblicati} turni${r.restano ? `, ne resterebbero ${r.restano} nelle altre settimane` : ''}. Nella prova nessun turno è stato pubblicato e nessuno ha ricevuto niente.`
+                ? `Prova: ${r.pubblicati} turni sarebbero diventati definitivi${r.restano ? `, ne resterebbero ${r.restano} nelle altre settimane` : ''}. Nella prova non cambia niente e nessuno ha ricevuto niente.`
                 : r.restano === 0
-                ? `Finito, tutti i turni del mese sono pubblicati (${r.pubblicati} in questa volta): ogni persona li vede nell'app.`
-                : `Pubblicati ${r.pubblicati} turni: ogni persona li vede nell'app. Restano ${r.restano} turni da pubblicare nelle altre settimane.`)
+                ? `Finito: il piano del mese è definitivo (${r.pubblicati} turni in questa volta).`
+                : `${r.pubblicati} turni sono definitivi. Restano ${r.restano} turni nelle altre settimane.`)
               await carica()
             } catch (e) {
-              altroErrore(e, 'Non riesco a pubblicare i turni.')
+              altroErrore(e, 'Non riesco a segnare i turni come definitivi.')
             } finally { setLavoro(false) }
           }}
         />
@@ -694,15 +726,15 @@ function FinestraPubblica(props: {
   const dal = cosa === 'mese' ? primo : props.settimana.date[0]
   const al = cosa === 'mese' ? ultimo : props.settimana.date[props.settimana.date.length - 1]
   return (
-    <Modal open onClose={props.onClose} title="Pubblica e invia">
+    <Modal open onClose={props.onClose} title="Segna come definitivo">
       <div className="space-y-3 text-sm">
         <label className="flex items-center gap-2"><input type="radio" checked={cosa === 'mese'} onChange={() => setCosa('mese')} /> Tutto il mese</label>
         <label className="flex items-center gap-2"><input type="radio" checked={cosa === 'settimana'} onChange={() => setCosa('settimana')} /> Solo la settimana dal {dataBreve(props.settimana.date[0])} al {dataBreve(props.settimana.date[props.settimana.date.length - 1])}</label>
-        <p className="text-slate-600">Ogni persona riceve i suoi turni nell'app. I turni pubblicati valgono per le timbrature.</p>
+        <p className="text-slate-600">I turni diventano quelli che valgono per il mese. Le colleghe che usano l'app li trovano lì; alle altre l'orario lo mandi tu con «WhatsApp» o «Stampa».</p>
         <div className="flex justify-end gap-2">
           <button onClick={props.onClose} className="px-3 py-2 rounded-lg border border-slate-200 text-slate-700">Annulla</button>
           <button onClick={() => props.onPubblica(dal, al)} disabled={props.lavoro} className="px-3 py-2 rounded-lg bg-blue-700 text-white disabled:opacity-50">
-            {props.lavoro ? 'Pubblico…' : 'Pubblica e invia'}
+            {props.lavoro ? 'Salvo…' : 'Segna come definitivo'}
           </button>
         </div>
       </div>

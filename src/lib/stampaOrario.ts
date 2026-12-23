@@ -75,6 +75,11 @@ export interface OrarioStampa {
   pubblicatoIl?: string | null;
   /** Data di oggi (YYYY-MM-DD), usata per la dicitura «Bozza del». */
   oggi: string;
+  /**
+   * Foglio di una sola persona (orario mandato alla collega, 23/12/2026): senza le righe di chi
+   * apre e chi chiude, che con un nome solo non dicono niente.
+   */
+  senzaApreChiude?: boolean;
 }
 
 // ─── Date e numeri ───────────────────────────────────────────────────────────
@@ -617,8 +622,8 @@ function pianoPagine(doc: jsPDF, dati: OrarioStampa): PianoPagine {
   const chiude = giorni.map((g) => (g.nelMese ? righeNomi(doc, g.chiuso ? [] : chiChiude(g, persone), 8.5, maxNomi) : []));
   const altezzaPiede = (righe: string[][]): number =>
     PIEDE_RIGA_H + PIEDE_INTERLINEA * (Math.max(1, ...righe.map((r) => r.length)) - 1);
-  const apreH = altezzaPiede(apre);
-  const chiudeH = altezzaPiede(chiude);
+  const apreH = dati.senzaApreChiude ? 0 : altezzaPiede(apre);
+  const chiudeH = dati.senzaApreChiude ? 0 : altezzaPiede(chiude);
   const altezze = persone.map((p) => altezzaRiga(p, giorni));
   const disponibile = FONDO_TABELLA - TABELLA_Y - testataH - apreH - chiudeH;
   const gruppi = dividiInPagine(altezze, disponibile);
@@ -854,9 +859,11 @@ function disegnaOrario(doc: jsPDF, datiIn: OrarioStampa, prima: boolean): void {
       y += h;
     }
     // L'ora si scrive nell'etichetta solo se è la stessa tutti i giorni.
-    disegnaRigaPiede(doc, dati, piano, unico ? `APRE ALLE ${unico.apre}` : 'APRE', piano.apre, y, piano.apreH);
-    y += piano.apreH;
-    disegnaRigaPiede(doc, dati, piano, unico ? `CHIUDE ALLE ${unico.chiude}` : 'CHIUDE', piano.chiude, y, piano.chiudeH);
+    if (!dati.senzaApreChiude) {
+      disegnaRigaPiede(doc, dati, piano, unico ? `APRE ALLE ${unico.apre}` : 'APRE', piano.apre, y, piano.apreH);
+      y += piano.apreH;
+      disegnaRigaPiede(doc, dati, piano, unico ? `CHIUDE ALLE ${unico.chiude}` : 'CHIUDE', piano.chiude, y, piano.chiudeH);
+    }
 
     // Nel piè di pagina c'è solo la data: nessuna nota, per scelta del cliente.
     scrivi(doc, piede, MARGINE_DX, PIEDE_Y, { size: 8, colore: GRIGIO, destra: true });
