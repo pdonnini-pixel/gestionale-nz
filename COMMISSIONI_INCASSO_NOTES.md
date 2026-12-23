@@ -294,8 +294,7 @@ estratto Amex, carte BCC («Commiss. eserc. carte») e PagoBancomat («Commis. e
 **I contratti di Zago non si caricano per aggiustare i costi**: `acquirer_contracts` lo legge anche la Prima Nota.
 Prima di scrivere `bank_accounts.outlet_id` su New Zago, misurare: farebbe entrare le commissioni BCC nei costi.
 
-Aperto su New Zago, da verificare: circa 7.400 € di commissioni BCC 2026 fuori dai costi; 26 addebiti Nexi senza
-«COMM NEXI» (760,96 €, canoni POS) contati dal contratto e forse anche dalla fattura.
+Il punto aperto su New Zago (commissioni BCC, canoni POS contati due volte) è chiuso dalla 608, qui sotto.
 
 ---
 
@@ -308,3 +307,21 @@ movimenti abbinati a una fattura, commissioni delle carte (voce loro). Zago 2026
 Restano fuori di proposito: «Pagamento interessi esigibili» del 02/03/2026 (559,45 €, interessi maturati nel 2025) e gli
 0,80 € dentro l'importo dei bonifici MPS. Su New Zago nessun conto ha un negozio, quindi non entra niente. Il conto MPS
 di Forte dei Marmi porta anche gli oneri girati da altri due conti: pesano su quel negozio.
+
+---
+
+## costi bancari dai conti di tutta l'azienda (23/12/2026, migration 608)
+
+Per i conti senza negozio (New Zago) la vista `v_costi_outlet_da_fatture` ora conta: le commissioni **trattenute** da
+Nexi (`acquirer_fees`, regime `netto`, solo `fee_amount`, mese dell'estratto); le commissioni BCC carte e PagoBancomat,
+sul negozio del terminale (`outlet_payment_channels.terminal_code`; il codice esercente delle carte si lega al terminale
+leggendo gli accrediti «Incassi Internazionali Numia»); fideiussioni e spese di conto, sulla **sede**. I canoni POS Nexi
+abbinati a una fattura escono dalle commissioni. Zago non cambia: ogni suo conto ha il negozio e non ha contratti.
+
+**Il risultato dell'anno non cambia**: viene da Budget & Controllo, che queste voci le ha già (630360, 630383, 8309…).
+Cambiano il conto da inizio anno della Dashboard, Confronto Outlet, la ripartizione nelle schede della Relazione ai soci
+e la «stima» della Relazione (`stimaRisultato`), che è solo un controllo e vale come risultato dove il budget manca. Prima di dire che un costo
+«manca», guardare anche il budget: il 22/12/2026 l'errore è stato questo.
+
+Gli importi misurati non si scrivono qui: il repository è pubblico. I movimenti «pending» non si contano. Le
+fideiussioni pesano nel mese dell'addebito, non per competenza, e non si dividono fra i negozi.
