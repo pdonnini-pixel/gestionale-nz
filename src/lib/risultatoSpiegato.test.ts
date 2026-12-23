@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import { costruisciCruscotto, type DatiCruscottoRaw } from './cruscotto'
 import { costruisciRelazione, frasiAssemblea, type DatiRelazioneRaw, type Relazione } from './relazioneSoci'
-import { contoSpiegato, frasiNegozio, type RisultatoInserito } from './risultatoSpiegato'
+import { contoSpiegato, frasiNegozio, tabellaRicavi, type RisultatoInserito } from './risultatoSpiegato'
 import { creaPdfRelazione, soloPdf } from './stampaRelazioneSoci'
 
 // Numeri inventati. ALFA: 1.000 al mese nel 2025, 800 nel 2026. GAMMA: chiuso a marzo 2025.
@@ -39,7 +39,7 @@ describe('contoSpiegato', () => {
     expect(k.risultato).toBe(-9000)
     expect(k.gestione).toBe(-5500)
     // vendite: 14.000 → 10.000, merce 50 su 100 → guadagno mancato 2.000
-    expect(k.vendite).toEqual({ ricavi: { ora: 10000, prima: 14000 }, calo: 4000, mercePct: 50, guadagno: 2000, parita: -3500 })
+    expect(k.vendite).toEqual({ ricavi: { ora: 10000, prima: 14000 }, calo: 4000, mercePct: 50, merce: 2000, guadagno: 2000, fonteRicavi: 'previsione', parita: -3500 })
     expect(k.risultatoPrima).toBe(-500)
   })
   it('senza il risultato non inventa niente, anche con le voci scritte', () => {
@@ -65,6 +65,46 @@ describe('contoSpiegato', () => {
     const f = frasiAssemblea({ ...r, contoSpiegato: contoSpiegato(r, inserito()) })
     expect(stima(f)).toBe(0)
     expect(f).toContain('Per il 2026 la contabilità prevede una perdita di 9.000 €, contro una perdita di 500 € del 2025. Senza i costi straordinari la gestione dà una perdita di 5.500 €.')
+  })
+})
+
+describe('tabellaRicavi', () => {
+  it('con il conto: anno intero, chiusi compresi, e la somma è il calo del conto', () => {
+    const r = relazione(); r.contoSpiegato = contoSpiegato(r, inserito({ risultato: -9000.4, ricavi: 10000.6 }))
+    const t = tabellaRicavi(r), v = r.contoSpiegato!.vendite!
+    // Alfa 12.000 → 9.600, Gamma 1.500 → 0, il resto di 14.000 → 10.001 è fuori dai negozi
+    expect(t.righe).toEqual([
+      { nome: 'Alfa', ricavi: { ora: 9600, prima: 12000 }, chiuso: false, altro: false },
+      { nome: 'Gamma', ricavi: { ora: 0, prima: 1500 }, chiuso: true, altro: false },
+      { nome: 'Altri ricavi', ricavi: { ora: 401, prima: 500 }, chiuso: false, altro: true },
+    ])
+    expect(t.righe.reduce((s, x) => s + x.ricavi.prima - x.ricavi.ora, 0)).toBe(v.calo)
+    // le righe scritte sommano all'euro
+    expect(r.contoSpiegato!.gestione + v.calo - v.merce).toBe(v.parita)
+  })
+  it('pochi euro di arrotondamento non diventano una riga, e la nota dice da dove viene la differenza', () => {
+    const r = relazione(); r.contoSpiegato = contoSpiegato(r, inserito({ ricavi: 9601 }))
+    const t = tabellaRicavi(r)
+    expect(t.righe[0].ricavi.ora).toBe(9601); expect(t.righe[2].ricavi).toEqual({ ora: 0, prima: 500 })
+    expect(t.nota).toContain('bilancio 2025'); expect(t.nota).not.toContain('previsti'); expect(t.stimata).toBe(true)
+    r.bilancioPrima = null; r.contoSpiegato = contoSpiegato(r, inserito({ ricavi: null }))
+    const s = tabellaRicavi(r)
+    expect(s.nota).toBeNull(); expect(s.righe).toHaveLength(2)
+  })
+  it('con il bilancio dell\'anno non si parla di stima né di previsione', () => {
+    const r = relazione((_, d) => { d.bilancio.push({ y: 2026, voce: 'ricavi_vendite', v: 10000 }, { y: 2026, voce: 'utile_netto', v: -9000 }) })
+    r.contoSpiegato = contoSpiegato(r, inserito())
+    const t = tabellaRicavi(r)
+    expect(t.stimata).toBe(false); expect(t.nota).toContain('bilancio 2026'); expect(t.nota).not.toContain('previsti')
+  })
+  it('senza il conto un negozio nuovo entra nel totale', () => {
+    const r = relazione()
+    r.negozi.push({ ...r.negozi[0], id: 'N', nome: 'Nuovo', nuovo: true, ricavi: { ora: 5000, prima: 0 } })
+    expect(tabellaRicavi(r).totale).toEqual({ ora: 14600, prima: 13500 })
+  })
+  it('senza il conto: stesso periodo, chiusi compresi', () => {
+    const t = tabellaRicavi(relazione())
+    expect(t.anno).toBe(false); expect(t.totale).toEqual({ ora: 9600, prima: 13500 })
   })
 })
 
