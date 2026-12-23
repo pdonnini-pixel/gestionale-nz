@@ -6,6 +6,7 @@
 import type { jsPDF } from 'jspdf'
 import { disegnaLogo } from './stampaOrario'
 import { nomeCosto, noteCostoMerce } from './costoMerce'
+import { frasiNegozio } from './risultatoSpiegato'
 import {
   variazione, risultatoStessaResa, puntoPareggio, periodoRicavi, periodoModa,
   type Coppia, type Relazione,
@@ -24,6 +25,8 @@ const nf2 = new Intl.NumberFormat('it-IT', { minimumFractionDigits: 2, maximumFr
 const pulito = (s: string) => s.replace(/[  ]/g, ' ')
 export const euroPdf = (v: number) => pulito((v < 0 ? '- ' : '') + '€ ' + nf0.format(Math.round(Math.abs(v))))
 const euro2 = (v: number) => pulito('€ ' + nf2.format(v))
+/** Un testo scritto a mano: solo caratteri che helvetica sa scrivere. */
+export const soloPdf = (s: string) => pulito(s).replace(/[−–—]/g, '-').replace(/[^\u0020-\u007e\u00a1-\u00ff€‘’“”]/g, '').trim()
 const num = (v: number) => pulito(nf0.format(Math.round(v)))
 export const dataPdf = (s: string) => { const [y, m, d] = s.split('-').map(Number); return y ? `${d} ${MESI[m - 1]} ${y}` : s }
 
@@ -135,6 +138,66 @@ export async function creaPdfRelazione(r: Relazione, frasi: string[], o: Opzioni
   if (r.negoziChiusiPrima.length) {
     font(8); const t = doc.splitTextToSize(pulito(`Nota: negozi chiusi prima del ${anno}, fuori da tutti i confronti: ${r.negoziChiusiPrima.map(x => `${x.nome} (${euroPdf(x.ricaviAnno0)} di ricavi nel ${anno0})`).join(', ')}. Il bilancio ${anno0} e il risultato dell'azienda di quell'anno li comprendono.`), L - 2 * M)
     y = spazio(y + 2, t.length * 3.6); font(8); colore(GRIGIO); doc.text(t, M, y)
+  }
+
+  // ───── perché il risultato è questo, e i negozi contro l'anno prima (Patrizio, 22/12/2026) ─────
+  const cs = r.contoSpiegato, cn0 = r.confrontoNegozi
+  const conSegno = (v: number) => (v > 0 ? '+ ' : '') + euroPdf(v)
+  const paragrafo = (t: string, size = 9.5, c = SCURO) => {
+    font(size); const righe = doc.splitTextToSize(pulito(t), L - 2 * M), h = size * 0.47
+    y = spazio(y, righe.length * h); font(size); colore(c); doc.text(righe, M, y); y += righe.length * h + 2
+  }
+  if (cs) {
+    doc.addPage(); testata()
+    y = titolo('Perché il risultato è questo', cs.fonte === 'bilancio' ? `Dal bilancio ${anno}, un passo alla volta.` : `Dal risultato ${anno} previsto dalla contabilità, un passo alla volta.`, 30)
+    const esito = (v: number) => (v < 0 ? 'Perdita' : 'Utile'), v = cs.vendite
+    const forte = (t: string, val: number) => [{ content: t, styles: { fontStyle: 'bold' } }, { content: euroPdf(val), styles: { fontStyle: 'bold', textColor: val < 0 ? ROSSO : VERDE } }]
+    at(doc, {
+      ...stileTabella, startY: y, styles: { ...stileTabella.styles, fontSize: 10.5 },
+      body: [
+        forte(cs.fonte === 'bilancio' ? `${esito(cs.risultato)} di bilancio ${anno}` : `${cs.risultato < 0 ? 'Perdita prevista' : 'Utile previsto'} per il ${anno}`, cs.risultato),
+        ...cs.voci.map(x => [soloPdf(x.nome), conSegno(x.importo)]),
+        ...(cs.voci.length ? [forte(`${esito(cs.gestione)} della gestione`, cs.gestione)] : []),
+        ...(v ? [['Guadagno che è mancato per le minori vendite', conSegno(v.guadagno)], forte(`${esito(v.parita)} se avessimo venduto come nel ${anno0}`, v.parita)] : []),
+      ],
+      didParseCell: celle([1]),
+    })
+    y = fineY() + 8
+    if (v) paragrafo(`Quest'anno le vendite sono ${euroPdf(v.calo)} in meno (${euroPdf(v.ricavi.ora)} contro ${euroPdf(v.ricavi.prima)}). Su 100 euro venduti circa ${v.mercePct} servono a pagare la merce e ${100 - v.mercePct} restano per affitti, stipendi e altre spese. Vendendo di meno abbiamo comprato anche meno merce: a mancare davvero sono quei ${100 - v.mercePct} euro su 100, cioè circa ${euroPdf(v.guadagno)}.`)
+    if (cs.risultatoPrima != null) paragrafo(`Il ${anno0} si era chiuso con ${cs.risultatoPrima < 0 ? 'una perdita' : 'un utile'} di ${euroPdf(Math.abs(cs.risultatoPrima))}.`)
+    paragrafo('Il guadagno mancato è una stima. Togliere le voci straordinarie serve a capire la gestione: il risultato del bilancio resta quello della prima riga.', 8, GRIGIO)
+    if (cs.fonte === 'contabilita' && cs.stimaPagina != null) paragrafo(`Più avanti la relazione calcola ${euroPdf(cs.stimaPagina)}: è un altro metro. Conta la merce venduta e i costi registrati nel gestionale, non la variazione del magazzino e le scritture di fine anno della contabilità.`, 8, GRIGIO)
+    y += 6
+  }
+  if (cn0.length) {
+    if (cs) y = spazio(y, 70); else { doc.addPage(); testata(); y = 30 }
+    y = titolo("I negozi contro l'anno prima", `Ricavi ${pR}, senza IVA, negli stessi giorni dei due anni. Persone entrate e scontrini: ${pM}, report MODA. Solo i negozi aperti in tutti e due gli anni.`, y)
+    const tot = cn0.reduce((t, x) => ({ ora: t.ora + x.ricavi.ora, prima: t.prima + x.ricavi.prima }), { ora: 0, prima: 0 })
+    at(doc, {
+      ...stileTabella, startY: y, head: [['Negozio', String(anno0), String(anno), 'Differenza', 'Var.']],
+      body: [
+        ...cn0.map(x => [x.nome, euroPdf(x.ricavi.prima), euroPdf(x.ricavi.ora), conSegno(x.differenza), varPdf(x.ricavi)]),
+        ...(cn0.length > 1 ? [['Totale', euroPdf(tot.prima), euroPdf(tot.ora), conSegno(tot.ora - tot.prima), varPdf(tot)].map(t => ({ content: t, styles: { fontStyle: 'bold' } }))] : []),
+      ],
+      didParseCell: celle([1, 2, 3, 4], [3, 4]),
+    })
+    y = fineY() + 6
+    if (r.negoziChiusiPrima.length) paragrafo(`Fuori da questo confronto, perché chiusi prima del ${anno}: ${r.negoziChiusiPrima.map(x => `${x.nome} (${euroPdf(x.ricaviAnno0)} di ricavi nel ${anno0})`).join(', ')}. Nel calo delle vendite di tutta l'azienda i loro ricavi ci sono.`, 8, GRIGIO)
+    for (const x of cn0) {
+      const frasiN = frasiNegozio(x)
+      if (!frasiN.length) continue
+      y = spazio(y + 2, 16); font(10, true); colore(SCURO); doc.text(x.nome, M, y); y += 5
+      paragrafo(frasiN.join(' '))
+    }
+    y = spazio(y + 4, 16 + cn0.length * 6)
+    font(10, true); colore(SCURO); doc.text('Ricavi in più o in meno, mese per mese (migliaia di euro)', M, y)
+    at(doc, {
+      ...stileTabella, startY: y + 2, styles: { ...stileTabella.styles, fontSize: 7.5, cellPadding: { top: 1.4, bottom: 1.4, left: 0.8, right: 0.8 } },
+      head: [['Negozio', ...MESI.map(m => m.slice(0, 3))]],
+      body: cn0.map(x => [x.nome, ...x.mesi.map(v => (v == null ? '-' : pulito(`${v > 0 ? '+' : v < 0 ? '-' : ''}${nf1.format(Math.abs(v) / 1000)}`)))]),
+      columnStyles: { 0: { cellWidth: 34 } },
+      didParseCell: celle([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12], [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]),
+    })
   }
 
   // ───── come cresciamo ─────
