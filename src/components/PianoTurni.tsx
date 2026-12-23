@@ -41,7 +41,7 @@ import { fasceDelle, fasciaIl, type Accordo } from '../lib/accordiOrario';
 import { avvisiMossa as avvisiDellaMossa, esitoMossa, mossePossibili, type ContestoSpostamenti, type MossaTurno } from '../lib/spostaTurni';
 import { eseguiMossaSuShifts } from '../lib/spostaTurniDb';
 import { contoContratto } from '../lib/contoContratto';
-import { motivoFuoriServizio, personeDelFoglio } from '../lib/personeStampaMese';
+import { motivoAssenza, personeDelFoglio, sulFoglio } from '../lib/personeStampaMese';
 import { caricaTrasferte, copertureVerso, oreTrasferta, type Trasferta } from '../lib/trasferte';
 import {
   NOMI_GIORNO, NOMI_GIORNO_BREVI, hhmm, REGOLE_DEFAULT, costruisciGiorni, giornoPieno, opzioniGiorni, oreInChiaro, regoleDaRiga, regoleDellaSede, pausaPer, giorniDellaSettimana, lunediDi, oreLavorate,
@@ -337,18 +337,11 @@ export default function PianoTurni({ companyId, outletId, nomeNegozio, dati, puo
 
   // eventi e giorni speciali del calendario: chi ha «anche i giorni speciali» lavora anche fuori dai suoi giorni (494)
   const specialeIl = useCallback((d: string) => giorniBase.some((g) => g.data === d && (g.speciale || !!g.evento)), [giorniBase]);
-  const motivoNonDisponibile = useCallback((pg: PersonaOggi, empId: string, data: string): string | null => {
-    if (pg.stato === 'assente') return pg.assenza?.motivo ?? 'assente';
-    const fuoriServizio = motivoFuoriServizio(pg, outletId);
-    if (fuoriServizio) return fuoriServizio;
-    const fe = inFerie(empId, data);
-    if (fe && fe.tipo === 'giornata') return 'ferie';
-    // Trasferta: lavora fuori dal negozio, quel giorno niente turno qui.
-    if (trasferte.some((x) => x.employeeId === empId && x.data === data)) return 'in trasferta';
-    // Giorni in cui la persona puo' lavorare (es. solo sabato e domenica).
-    if (!puoLavorareIl(disponibilita, empId, data, specialeIl)) return 'non disponibile quel giorno';
-    return null;
-  }, [outletId, inFerie, disponibilita, trasferte, specialeIl]);
+  const motivoNonDisponibile = useCallback((pg: PersonaOggi, empId: string, data: string): string | null => motivoAssenza(pg, outletId, {
+    giornata: ferie.find((f) => f.employee_id === empId && f.data === data && f.tipo === 'giornata' && ferieApprovata(f)),
+    trasferta: trasferte.some((x) => x.employeeId === empId && x.data === data),
+    puoLavorare: puoLavorareIl(disponibilita, empId, data, specialeIl),
+  }), [outletId, ferie, disponibilita, trasferte, specialeIl]);
 
   // Il contratto della settimana intera, con lo stesso conto del piano del mese e del giro (22/12/2026: fino
   // ad allora questa pagina non toglieva i festivi chiusi, e a Capodanno contava 35 ore invece di 29 e mezza).
@@ -465,7 +458,7 @@ export default function PianoTurni({ companyId, outletId, nomeNegozio, dati, puo
   const foglioSettimana = () => {
       const tenant = getCurrentTenant();
       const orarioDi = (m: number) => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
-      const visibili = persone.filter((p) => attivi.some((t) => t.employee_id === p.scheda.id) || p.perGiorno.some((pg) => pg.outletId === outletId && pg.stato === 'in_servizio'));
+      const visibili = persone.filter((p) => attivi.some((t) => t.employee_id === p.scheda.id) || p.perGiorno.some((pg) => sulFoglio(pg, outletId)));
       const pubblicati = attivi.filter((t) => t.stato === 'pubblicato');
       const tuttiPubblicati = attivi.length > 0 && pubblicati.length === attivi.length;
       const dati0 = {
@@ -553,7 +546,13 @@ export default function PianoTurni({ companyId, outletId, nomeNegozio, dati, puo
       const [ferieStampa, trasferteStampa] = await Promise.all([caricaGiorniFerie(companyId, dalS, alS), caricaTrasferte(companyId, dalS, alS).catch(() => [] as Trasferta[])]);
       const giornoDi = (d: string) => giorniDelMese.find((x) => x.data === d);
       const haTurno = (id: string, d: string) => delMese.some((t) => t.employee_id === id && t.data === d);
-      const personeMese = personeDelFoglio(dati.schede, dati.eventi, outletId, tutteLeDate.filter((d) => d.startsWith(mese)), haTurno);
+      // ferie, permessi, malattia, maternità: lo stesso motivo del foglio della settimana, con i dati di tutto il mese
+      const motivoMese = (pg: PersonaOggi, id: string, d: string) => motivoAssenza(pg, outletId, {
+        giornata: ferieStampa.find((f) => f.employee_id === id && f.data === d && f.tipo === 'giornata' && ferieApprovata(f)),
+        trasferta: trasferteStampa.some((x) => x.employeeId === id && x.data === d),
+        puoLavorare: puoLavorareIl(disponibilita, id, d, (x) => { const g = giornoDi(x); return !!g && (g.speciale || !!g.evento); }),
+      });
+      const personeMese = personeDelFoglio(dati.schede, dati.eventi, outletId, tutteLeDate.filter((d) => d.startsWith(mese)), haTurno, motivoMese);
       // I giorni dell'altro mese della prima e dell'ultima settimana: i turni che valgono (turniCheValgono),
       // in qualunque negozio, come nel piano settimanale e nel conto delle ore.
       const giorniAltroMese = [...giorniDellaSettimana(lunediDi(primo)), ...giorniDellaSettimana(lunediDi(ultimoDelMese))].filter((d) => !d.startsWith(mese));
@@ -579,7 +578,7 @@ export default function PianoTurni({ companyId, outletId, nomeNegozio, dati, puo
             const g = giornoDi(d);
             return { data: d, nelMese: dentro.includes(d), chiuso: g ? g.chiuso : false, apre: g && !g.chiuso ? orarioDi(g.apreVendita ?? g.apre) : null, primoIngresso: g && !g.chiuso && g.pulizie ? orarioDi(g.apre) : null, chiude: g && !g.chiuso ? orarioDi(g.chiude) : null, evento: g?.evento ?? null };
           }),
-          persone: personeDelFoglio(dati.schede, dati.eventi, outletId, dentro, haTurno).map((p) => ({
+          persone: personeDelFoglio(dati.schede, dati.eventi, outletId, dentro, haTurno, motivoMese).map((p) => ({
             nome: nomePersona(p.scheda),
             assenze: p.assenze,
             ruolo: ruoloGuida(p.scheda.id, negozio?.referente_employee_id ?? null, negozio?.vice_referente_employee_id ?? null),

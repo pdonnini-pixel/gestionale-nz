@@ -1580,6 +1580,9 @@ domenica anche se sono del mese prima o dopo, e lui deve tenerne in considerazio
   (o ci ha un turno), con le ore da contratto di quella settimana, qualunque sia la settimana a schermo (`personeDelFoglio` in
   `src/lib/personeStampaMese.ts`). Prima valeva l'elenco della settimana a schermo: Vanessa De Vittori, a Roma Soratte dal 16/12,
   mancava dal PDF di dicembre stampato da una settimana prima. I giorni prima dell'assunzione o dopo l'uscita hanno il motivo, non «riposo».
+- **Motivo dell'assenza nei PDF** (Patrizio, 22/12/2026: «scrivi la motivazione dell'assenza, malattia, ferie, maternità, quel che è»):
+  settimana e mese scrivono lo stesso motivo (`motivoAssenza`): ferie, permesso, trasferta e, per le assenze lunghe, quello segnato
+  in organico. Chi e' assente tutta la settimana compare lo stesso (`sulFoglio`).
 - La pagina della copertura oraria nelle stampe (#933) è stata tolta lo stesso giorno: non serviva.
 
 ## Turno massimo 8 ore e lunedì fisso (27/11/2026)

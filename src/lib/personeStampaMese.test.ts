@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { personeDelFoglio } from './personeStampaMese';
+import { motivoAssenza, personeDelFoglio as foglio } from './personeStampaMese';
 
-type Args = Parameters<typeof personeDelFoglio>;
+type Args = Parameters<typeof foglio>;
+const libero = { trasferta: false, puoLavorare: true };
+const personeDelFoglio = (a: Args[0], b: Args[1], c: string, d: string[], e: Args[4]) => foglio(a, b, c, d, e, (p) => motivoAssenza(p, 'N', libero));
 const scheda = (id: string, extra: object = {}) => ({
   id, nome: 'Anna', cognome: id, outlet_id: 'N', contratto_tipo: 'indeterminato', ore_settimanali: 30, is_active: true,
   data_assunzione: '2025-01-01', data_cessazione: null, scadenza_td: null, ...extra,
@@ -26,5 +28,24 @@ describe('le persone di ogni foglio del PDF del mese (Patrizio, 22/12/2026)', ()
     expect(f.map((p) => p.scheda.id)).toEqual(['Altrove', 'Nuova', 'Verdi']);
     expect(f[0].assenze['2026-12-22']).toBeUndefined();
     expect(f[0].assenze['2026-12-23']).toBe('in un altro negozio');
+  });
+});
+
+describe('il motivo dell\'assenza si scrive sempre (Patrizio, 22/12/2026)', () => {
+  const evento = (motivo: string | null, dal: string, al: string | null) => [{ id: 'e', employee_id: 'Verdi', tipo: 'assenza_lunga', motivo, data_dal: dal, data_al: al, stato: 'confermato' }] as unknown as Args[1];
+  const motivi = (eventi: Args[1], altro: object = {}) => foglio([scheda('Verdi')], eventi, 'N', settimana(21), () => false, (p) => motivoAssenza(p, 'N', { ...libero, ...altro }))[0].assenze;
+  it('chi e\' in maternita\' tutta la settimana c\'e\', con il motivo ogni giorno', () => {
+    expect(Object.values(motivi(evento('maternità', '2026-09-02', null)))).toEqual(Array(7).fill('maternità'));
+  });
+  it('malattia solo nei suoi giorni; senza motivo resta «assente»', () => {
+    expect(motivi(evento('malattia', '2026-12-22', '2026-12-24'))).toEqual({ '2026-12-22': 'malattia', '2026-12-23': 'malattia' });
+    expect(motivi(evento(null, '2026-12-27', null))).toEqual({ '2026-12-27': 'assente' });
+    expect(motivi(evento('altro', '2026-12-27', null))).toEqual({ '2026-12-27': 'assente' });
+  });
+  it('ferie, permesso e trasferta', () => {
+    expect(motivi([], { giornata: { voce: 'F01' } })['2026-12-21']).toBe('ferie');
+    expect(motivi([], { giornata: { voce: 'F02' } })['2026-12-21']).toBe('permesso');
+    expect(motivi([], { trasferta: true })['2026-12-21']).toBe('in trasferta');
+    expect(motivi([])).toEqual({});
   });
 });
