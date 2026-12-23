@@ -27,8 +27,13 @@ export function nomeProprio(nome: string): string {
 export function periodoInParole(dal: string, al: string): string {
   const [, m1, g1] = dal.split('-').map(Number);
   const [, m2, g2] = al.split('-').map(Number);
-  if (dal === al) return `il ${g1} ${MESI[m1 - 1]}`;
-  return m1 === m2 ? `dal ${g1} al ${g2} ${MESI[m2 - 1]}` : `dal ${g1} ${MESI[m1 - 1]} al ${g2} ${MESI[m2 - 1]}`;
+  // davanti a 1, 8 e 11 l'articolo si elide: «dall'8», «all'11», «l'1»
+  const el = (g: number) => g === 1 || g === 8 || g === 11;
+  const il = (g: number) => (el(g) ? `l'${g}` : `il ${g}`);
+  const da = (g: number) => (el(g) ? `dall'${g}` : `dal ${g}`);
+  const a_ = (g: number) => (el(g) ? `all'${g}` : `al ${g}`);
+  if (dal === al) return `${il(g1)} ${MESI[m1 - 1]}`;
+  return m1 === m2 ? `${da(g1)} ${a_(g2)} ${MESI[m2 - 1]}` : `${da(g1)} ${MESI[m1 - 1]} ${a_(g2)} ${MESI[m2 - 1]}`;
 }
 
 export interface GiorniPersona {
@@ -51,9 +56,9 @@ export function righeDeiGiorni(g: GiorniPersona): string[] {
     // una mezza giornata di ferie o un permesso accanto al turno si scrive dopo l'orario
     if (suoi.length) return `${giorno}  ${suoi.map((t) => `${hhmm(t.inizio)}-${hhmm(t.fine)}${t.pausa_minuti ? ` (pausa ${t.pausa_minuti}')` : ''}`).join(', ')}${g.assenze?.[d] ? `, ${g.assenze[d]}` : ''}`;
     if (g.assenze?.[d]) return `${giorno}  ${g.assenze[d]}`;
-    if (g.fuori?.has(d)) return `${giorno}  nessun turno`;
     // i giorni a negozio chiuso non si scrivono (Patrizio, 23/12/2026: «si portano solo i giorni che si lavora»)
     if (g.chiusi?.has(d)) return null;
+    if (g.fuori?.has(d)) return `${giorno}  nessun turno`;
     return `${giorno}  riposo`;
   }).filter((r): r is string => r !== null);
 }
@@ -146,25 +151,29 @@ export function schedaPersona(a: {
           righe.push({
             giorno: giornoDi(d), orario: `${hhmm(t.inizio)} – ${hhmm(t.fine)}`,
             dettaglio: [oreEMinuti(ore), t.pausa_minuti ? `pausa ${t.pausa_minuti >= 60 && t.pausa_minuti % 60 === 0 ? `${t.pausa_minuti / 60} h` : `${t.pausa_minuti}'`}` : '', assenza ?? ''].filter(Boolean).join(' · '),
-            assenza: false,
+            assenza: false, fuori: !d.startsWith(meseFoglio),
           });
         }
       } else if (assenza && assenza !== 'non disponibile') {
-        righe.push({ giorno: giornoDi(d), orario: assenza, dettaglio: '', assenza: true });
+        righe.push({ giorno: giornoDi(d), orario: assenza, dettaglio: '', assenza: true, fuori: !d.startsWith(meseFoglio) });
       }
     }
     const fatte = oreDeiGiorni(a.turni, giorni);
     const dovute = a.dovute?.[lunedi];
+    // nel mese, la parte della settimana che sta nel mese prima o dopo si dice (regola delle stampe del 27/11/2026)
+    const fuoriMese = a.cosa === 'mese' ? giorni.filter((d) => !d.startsWith(meseFoglio)) : [];
+    const oreFuori = fuoriMese.length ? oreDeiGiorni(a.turni, fuoriMese) : 0;
+    const altro = fuoriMese.length ? MESI_BREVI[Number(fuoriMese[0].slice(5, 7)) - 1] : '';
     return {
       titolo: `Settimana ${periodoInParole(giorni[0], giorni[giorni.length - 1])}`,
-      totale: dovute != null ? `${oreEMinuti(fatte)} di ${oreEMinuti(dovute)}` : oreEMinuti(fatte),
+      totale: `${dovute != null ? `${oreEMinuti(fatte)} di ${oreEMinuti(dovute)}` : oreEMinuti(fatte)}${oreFuori > 0 ? ` (di cui ${oreEMinuti(oreFuori)} a ${altro})` : ''}`,
       righe,
     };
   });
   const primo = a.cosa === 'mese' ? `${meseFoglio}-01` : (date[0] ?? '2000-01-01');
   const titolo = a.cosa === 'mese'
     ? `${MESI[meseBase - 1].charAt(0).toUpperCase()}${MESI[meseBase - 1].slice(1)} ${primo.slice(0, 4)}`
-    : `${periodoInParole(primo, date[date.length - 1]).replace(/^dal /, 'Dal ')} ${date[date.length - 1].slice(0, 4)}`;
+    : `${periodoInParole(primo, date[date.length - 1]).replace(/^d/, 'D')} ${date[date.length - 1].slice(0, 4)}`;
   return {
     marchio: a.marchio, azienda: a.azienda, negozio: a.negozio, nome: a.nome,
     etichetta: a.cosa === 'mese' ? 'ORARIO DEL MESE' : 'ORARIO DELLA SETTIMANA',

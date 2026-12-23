@@ -1,6 +1,8 @@
 import { describe, it, expect } from 'vitest';
 import { messaggioOrario, nomeProprio, periodoInParole, linkWhatsApp, schedaPersona } from './orarioPersona';
 import type { TurnoGiro } from './giroTurni';
+import { creaPdfOrarioPersona } from './stampaOrario';
+import { giorniDellaSettimana } from './turni';
 
 const t = (data: string, inizio: string, fine: string, pausa = 30): TurnoGiro => ({ employee_id: 'c', data, inizio, fine, pausa_minuti: pausa });
 // Clementi, settimana dal 18/1/2027 della prova di Barberino
@@ -17,6 +19,8 @@ describe('orario di una persona (23/12/2026)', () => {
     expect(nomeProprio('De Luca Maria')).toBe('Maria');
     expect(periodoInParole('2027-01-18', '2027-01-24')).toBe('dal 18 al 24 gennaio');
     expect(periodoInParole('2026-12-28', '2027-01-03')).toBe('dal 28 dicembre al 3 gennaio');
+    expect(periodoInParole('2027-02-08', '2027-02-14')).toBe("dall'8 al 14 febbraio");
+    expect(periodoInParole('2027-03-05', '2027-03-11')).toBe("dal 5 all'11 marzo");
   });
   it('messaggio della settimana, solo i turni suoi, con pause e totale', () => {
     const m = messaggioOrario({ nome: 'Clementi Claudia', negozio: 'Barberino', azienda: 'New Zago', cosa: 'settimana', date: settimana, turni, chiedereA: 'Manescalchi Elisa' });
@@ -67,8 +71,8 @@ describe('orario di una persona (23/12/2026)', () => {
     expect(f.settimane[0].titolo).toBe('Settimana dal 18 al 24 gennaio');
     expect(f.settimane[0].totale).toBe('35 h di 35 h');
     expect(f.settimane[0].righe.map((r) => r.giorno)).toEqual(['Lunedì 18', 'Martedì 19', 'Venerdì 22', 'Sabato 23', 'Domenica 24']);
-    expect(f.settimane[0].righe[0]).toEqual({ giorno: 'Lunedì 18', orario: '11:30 – 20:00', dettaglio: "8 h · pausa 30'", assenza: false });
-    expect(f.settimane[1].righe[1]).toEqual({ giorno: 'Martedì 26', orario: 'ferie', dettaglio: '', assenza: true });
+    expect(f.settimane[0].righe[0]).toEqual({ giorno: 'Lunedì 18', orario: '11:30 – 20:00', dettaglio: "8 h · pausa 30'", assenza: false, fuori: false });
+    expect(f.settimane[1].righe[1]).toEqual({ giorno: 'Martedì 26', orario: 'ferie', dettaglio: '', assenza: true, fuori: false });
     expect(f.titolo).toBe('Gennaio 2027');
     expect(f.totale).toBe('Totale del mese 43 h');
   });
@@ -78,7 +82,22 @@ describe('orario di una persona (23/12/2026)', () => {
       turni: [t('2026-12-29', '09:00', '18:00', 60), t('2027-01-04', '09:00', '18:00', 60)], piede: 'x' });
     expect(f.titolo).toBe('Gennaio 2027');
     expect(f.settimane[0].righe[0].giorno).toBe('Martedì 29 dic');
-    expect(f.settimane[0].totale).toBe('8 h');
+    expect(f.settimane[0].totale).toBe('8 h (di cui 8 h a dic)');
+    expect(f.settimane[0].righe[0].fuori).toBe(true);
     expect(f.totale).toBe('Totale del mese 8 h');
+  });
+  it('giorno chiuso dell\'altro mese: nel messaggio non c\'e\'', () => {
+    const m = messaggioOrario({ nome: 'Rossi Anna', negozio: 'Sede', azienda: 'New Zago', cosa: 'settimana', date: ['2026-12-31', '2027-01-01'], turni: [], chiusi: new Set(['2027-01-01']), fuori: new Set(['2027-01-01']) });
+    expect(m).not.toContain('ven 1');
+    expect(m).toContain('gio 31  riposo');
+  });
+  it('il mese peggiore (6 settimane, 7 giorni lavorati, ferie) sta su un foglio', () => {
+    const lunedi = ['2027-02-22', '2027-03-01', '2027-03-08', '2027-03-15', '2027-03-22', '2027-03-29'];
+    const date = lunedi.flatMap((l) => giorniDellaSettimana(l));
+    const f = schedaPersona({ marchio: 'newzago', azienda: 'New Zago', negozio: 'Sede', nome: 'Rossi Anna', cosa: 'mese', date,
+      turni: date.map((d) => t(d, '09:00', '18:00', 60)), piede: 'x' });
+    expect(f.settimane).toHaveLength(6);
+    expect(f.settimane[0].totale).toContain('di cui');
+    expect(creaPdfOrarioPersona(f).getNumberOfPages()).toBe(1);
   });
 });

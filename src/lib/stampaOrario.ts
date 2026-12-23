@@ -890,7 +890,8 @@ export interface OrarioPersonaStampa {
     titolo: string;
     /** «35 h di 35 h», «38 h». */
     totale: string;
-    righe: { giorno: string; orario: string; dettaglio: string; assenza: boolean }[];
+    /** fuori: giorno del mese prima o dopo, in grigio */
+    righe: { giorno: string; orario: string; dettaglio: string; assenza: boolean; fuori?: boolean }[];
   }[];
   /** «Totale del mese 160 h», solo per il mese. */
   totale: string | null;
@@ -919,30 +920,40 @@ export function creaPdfOrarioPersona(dati: OrarioPersonaStampa): jsPDF {
     return 43;
   };
   const piede = () => scrivi(doc, dati.piede, P_DX, 290, { size: 8, colore: GRIGIO, destra: true });
+  // il mese deve stare su un foglio solo: se le righe non ci stanno, righe e testate si stringono
+  // (fino al 60%); solo oltre si passa a un altro foglio, senza spezzare una settimana
+  const naturale = dati.settimane.reduce((t, s) => t + P_TESTA_H + Math.max(1, s.righe.length) * P_RIGA_H + 4, 0) + (dati.totale ? 10 : 0);
+  const k = Math.max(0.6, Math.min(1, (P_FONDO - 43) / naturale));
+  const RIGA = P_RIGA_H * k;
+  const TESTA = P_TESTA_H * k;
+  const STACCO = 4 * k;
+  const corpo = k < 0.85 ? 0.9 : 1;
   let y = intestazione();
   for (const s of dati.settimane) {
-    const altezza = P_TESTA_H + Math.max(1, s.righe.length) * P_RIGA_H + 4;
+    const altezza = TESTA + Math.max(1, s.righe.length) * RIGA + STACCO;
     // una settimana non si spezza fra due pagine
-    if (y + altezza > P_FONDO) { piede(); doc.addPage('a4', 'portrait'); y = intestazione(); }
-    riempi(doc, P_SX, y, P_LARGH, P_TESTA_H, GRIGIO_FONDO);
-    scrivi(doc, s.titolo, P_SX + 2.5, y + 5.6, { size: 10.5, bold: true, maxL: 120 });
-    scrivi(doc, s.totale, P_DX - 2.5, y + 5.6, { size: 10.5, bold: true, destra: true });
-    y += P_TESTA_H;
+    if (y + altezza > P_FONDO + 0.01) { piede(); doc.addPage('a4', 'portrait'); y = intestazione(); }
+    riempi(doc, P_SX, y, P_LARGH, TESTA, GRIGIO_FONDO);
+    scrivi(doc, s.titolo, P_SX + 2.5, y + TESTA * 0.67, { size: 10.5 * corpo, bold: true, maxL: 110 });
+    scrivi(doc, s.totale, P_DX - 2.5, y + TESTA * 0.67, { size: 10.5 * corpo, bold: true, destra: true, maxL: 66 });
+    y += TESTA;
+    const base = RIGA * 0.7;
     if (!s.righe.length) {
-      scrivi(doc, 'Nessun turno in questa settimana', P_SX + 2.5, y + 4.6, { size: 9.5, colore: GRIGIO_RIPOSO });
-      y += P_RIGA_H;
+      scrivi(doc, 'Nessun turno in questa settimana', P_SX + 2.5, y + base, { size: 9.5 * corpo, colore: GRIGIO_RIPOSO });
+      y += RIGA;
     }
     for (const r of s.righe) {
-      scrivi(doc, r.giorno, P_SX + 2.5, y + 4.6, { size: 10, maxL: 44 });
-      scrivi(doc, r.orario, P_SX + 50, y + 4.6, { size: 10, bold: !r.assenza, colore: r.assenza ? ROSA : NERO, maxL: 48 });
-      if (r.dettaglio) scrivi(doc, r.dettaglio, P_SX + 100, y + 4.6, { size: 9, colore: GRIGIO, maxL: P_LARGH - 102 });
-      riempi(doc, P_SX, y + P_RIGA_H - 0.15, P_LARGH, 0.15, GRIGIO_RIGA);
-      y += P_RIGA_H;
+      const c = (col: Rgb): Rgb => (r.fuori ? GRIGIO_FUORI : col);
+      scrivi(doc, r.giorno, P_SX + 2.5, y + base, { size: 10 * corpo, colore: c(NERO), maxL: 44 });
+      scrivi(doc, r.orario, P_SX + 50, y + base, { size: 10 * corpo, bold: !r.assenza, colore: c(r.assenza ? ROSA : NERO), maxL: 48 });
+      if (r.dettaglio) scrivi(doc, r.dettaglio, P_SX + 100, y + base, { size: 9 * corpo, colore: c(GRIGIO), maxL: P_LARGH - 102 });
+      riempi(doc, P_SX, y + RIGA - 0.15, P_LARGH, 0.15, GRIGIO_RIGA);
+      y += RIGA;
     }
-    y += 4;
+    y += STACCO;
   }
   if (dati.totale) {
-    if (y + 10 > P_FONDO) { piede(); doc.addPage('a4', 'portrait'); y = intestazione(); }
+    if (y + 10 * k > P_FONDO + 0.01) { piede(); doc.addPage('a4', 'portrait'); y = intestazione(); }
     riempi(doc, P_SX, y, P_LARGH, 0.8, NERO);
     scrivi(doc, dati.totale, P_DX - 2.5, y + 6.5, { size: 11.5, bold: true, destra: true });
   }
