@@ -153,7 +153,7 @@ export interface Relazione {
   /** schede dei negozi, anno su anno, con i costi dell'anno prima stimati in proporzione */
   schedeNegozi: SchedeNegozi | null
   /** negozi chiusi prima dell'anno: fuori da tutti i confronti, si nominano e basta */
-  negoziChiusiPrima: { nome: string; ricaviAnno0: number }[]
+  negoziChiusiPrima: { nome: string; ricaviAnno0: number; /** stesso periodo di `ricavi` */ ricaviPeriodo0: number }[]
   /** l'anno prima «dai numeri» (merce MODA), anche quando la stima dalle fatture non si può fare */
   primaNumeri: AnnoPrimaNumeri | null
   /**
@@ -707,7 +707,7 @@ export function costruisciRelazione(tutto: Cruscotto, raw: DatiRelazioneRaw, pro
     negozi, mesiSenzaRicavi: negozi.filter(n => n.mesiSenzaRicavi.length).map(n => ({ nome: n.nome, mesi: n.mesiSenzaRicavi })),
     mesiDaCaricare: [...new Set(negozi.flatMap(n => n.mesiSenzaRicavi))].sort((a, b) => a - b),
     mesi, bilancioPrima, bilancioOra, stima, adOggi: contoAdOggi(c), contoNegozi: cn,
-    schedeNegozi: null, confrontoNegozi: confrontoNegozi(c, negozi), negoziChiusiPrima: chiusiPrima.map(n => ({ nome: n.nome, ricaviAnno0: somma(n.y0) })),
+    schedeNegozi: null, confrontoNegozi: confrontoNegozi(c, negozi), negoziChiusiPrima: chiusiPrima.map(n => ({ nome: n.nome, ricaviAnno0: somma(n.y0), ricaviPeriodo0: ricaviPeriodo(n, tutto, []).prima })),
     // senza ricavi proiettati non c'è un risultato da raccontare: vale la stima, ovunque (revisore, 09/12/2026)
     primaNumeri, proiezione: bilancioOra || !proiezione || !(proiezione.ricavi > 0) ? null : proiezione,
   }

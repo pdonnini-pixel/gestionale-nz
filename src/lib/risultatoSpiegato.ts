@@ -6,9 +6,12 @@
 // Regole:
 // - le voci straordinarie si tolgono SOLO dal risultato della contabilità (o dal bilancio): la stima della
 //   pagina conta la merce venduta, quindi le giacenze lì dentro non ci sono e si toglierebbero due volte;
-// - il guadagno mancato usa la percentuale di merce arrotondata all'unità, così il conto si rifà a mano;
-// - i negozi chiusi prima dell'anno restano fuori dal confronto (chiusiPrimaDellAnno) e si nominano a parte;
-//   nel calo dei ricavi dell'azienda ci sono, perché ci sono anche nel suo risultato dell'anno prima.
+// - il calo delle vendite si mostra intero e sotto si toglie la merce che sarebbe servita per farle
+//   (Patrizio, 23/12/2026), con la percentuale arrotondata all'unità e gli importi all'euro: il conto si
+//   rifà a mano;
+// - in questa tabella i negozi chiusi prima dell'anno CI SONO (Patrizio, 23/12/2026, Pietrasanta: «quel
+//   numero, se no, manca»): la somma delle righe deve dare il calo dell'azienda. Restano fuori dagli altri
+//   confronti della pagina (chiusiPrimaDellAnno, 22/12/2026).
 import { confrontoMese, type Cruscotto } from './cruscotto'
 import type { Coppia, NegozioRelazione, Relazione } from './relazioneSoci'
 
@@ -25,8 +28,10 @@ export interface ContoSpiegato {
     ricavi: Coppia
     calo: number // positivo
     mercePct: number // merce su 100 euro venduti, intero
-    guadagno: number // guadagno mancato
+    merce: number // merce che sarebbe servita per quelle vendite
+    guadagno: number // calo meno merce
     parita: number // risultato della gestione con le vendite dell'anno prima
+    fonteRicavi: 'bilancio' | 'previsione' | 'stima' // da dove vengono i ricavi dell'anno
   } | null // null se le vendite non calano o manca un dato
   risultatoPrima: number | null // bilancio dell'anno prima
   stimaPagina: number | null // la stima della pagina, che segue un altro metro
@@ -39,21 +44,22 @@ export function contoSpiegato(r: Relazione, inserito: RisultatoInserito | null):
   const risultato = daBilancio ? bo.utile_netto : inserito?.risultato ?? null
   // il bilancio da solo è già nella pagina: qui serve se c'è qualcosa da spiegare
   if (risultato == null || (daBilancio && !inserito?.voci.length)) return null
-  const voci = (inserito?.voci || []).filter(v => v.importo !== 0)
-  const gestione = risultato + voci.reduce((t, v) => t + v.importo, 0)
+  // all'euro, così le righe che si leggono sommano esattamente
+  const voci = (inserito?.voci || []).filter(v => v.importo !== 0).map(v => ({ ...v, importo: Math.round(v.importo) }))
+  const gestione = Math.round(risultato) + voci.reduce((t, v) => t + v.importo, 0)
 
   const ricaviOra = (daBilancio && bo.ricavi_vendite) || inserito?.ricavi || r.stimaAnno
   const ricaviPrima = r.bilancioPrima?.ricavi_vendite || r.ricaviAnno0 + r.negoziChiusiPrima.reduce((t, n) => t + n.ricaviAnno0, 0)
   const quota = r.stima ? r.stima.mercePct : r.adOggi && r.adOggi.ricavi > 0 ? r.adOggi.merce / r.adOggi.ricavi : null
   const mercePct = quota == null ? null : Math.round(quota * 100)
-  const calo = ricaviPrima - ricaviOra
+  const calo = Math.round(ricaviPrima) - Math.round(ricaviOra)
   let vendite: ContoSpiegato['vendite'] = null
   if (calo > 0 && ricaviOra > 0 && mercePct != null && mercePct < 100) {
-    const guadagno = calo * (100 - mercePct) / 100
-    vendite = { ricavi: { ora: ricaviOra, prima: ricaviPrima }, calo, mercePct, guadagno, parita: gestione + guadagno }
+    const merce = Math.round(calo * mercePct / 100), guadagno = calo - merce
+    vendite = { ricavi: { ora: ricaviOra, prima: ricaviPrima }, calo, mercePct, merce, guadagno, parita: gestione + guadagno, fonteRicavi: daBilancio && bo.ricavi_vendite ? 'bilancio' : inserito?.ricavi ? 'previsione' : 'stima' }
   }
   return {
-    fonte: daBilancio ? 'bilancio' : 'contabilita', aggiornato: inserito?.aggiornato ?? null, risultato, voci, gestione, vendite,
+    fonte: daBilancio ? 'bilancio' : 'contabilita', aggiornato: inserito?.aggiornato ?? null, risultato: Math.round(risultato), voci, gestione, vendite,
     risultatoPrima: r.bilancioPrima?.utile_netto ?? null, stimaPagina: r.proiezione?.risultato ?? r.stima?.risultato ?? null,
   }
 }
@@ -94,6 +100,38 @@ export function confrontoNegozi(c: Cruscotto, negozi: NegozioRelazione[]): Confr
     })
   })
   return out.sort((a, b) => a.differenza - b.differenza)
+}
+
+export interface RigaRicavi { nome: string; ricavi: Coppia; chiuso: boolean; altro: boolean }
+export interface TabellaRicavi { anno: boolean; righe: RigaRicavi[]; totale: Coppia; stimata: boolean; nota: string | null }
+
+/**
+ * La tabella dei ricavi per negozio, chiusi compresi. Con il conto spiegato è sull'anno intero e somma
+ * esattamente al calo delle vendite: quello che bilancio e previsione contano in più o in meno rispetto agli
+ * incassi dei negozi sta in una riga sua. Senza il conto, stesso periodo dei due anni. Nuovi e chiusi ci sono
+ * sempre, altrimenti il totale direbbe un'altra cosa.
+ */
+export function tabellaRicavi(r: Relazione): TabellaRicavi {
+  const v = r.contoSpiegato?.vendite
+  const righe: RigaRicavi[] = r.negozi.map(n => ({ nome: n.nome, ricavi: v ? { ora: n.stima, prima: n.ricaviAnno0 } : n.ricavi, chiuso: n.chiuso, altro: false }))
+  righe.push(...r.negoziChiusiPrima.map(n => ({ nome: n.nome, ricavi: { ora: 0, prima: v ? n.ricaviAnno0 : n.ricaviPeriodo0 }, chiuso: true, altro: false })))
+  const buone = righe.map(x => ({ ...x, ricavi: { ora: Math.round(x.ricavi.ora), prima: Math.round(x.ricavi.prima) } })).filter(x => x.ricavi.ora || x.ricavi.prima)
+    .sort((a, b) => (a.ricavi.ora - a.ricavi.prima) - (b.ricavi.ora - b.ricavi.prima))
+  const t = buone.reduce((s, x) => ({ ora: s.ora + x.ricavi.ora, prima: s.prima + x.ricavi.prima }), { ora: 0, prima: 0 })
+  if (!v) return { anno: false, righe: buone, totale: t, stimata: false, nota: null }
+  const totale = { ora: Math.round(v.ricavi.ora), prima: Math.round(v.ricavi.prima) }
+  const resto = { ora: totale.ora - t.ora, prima: totale.prima - t.prima }
+  // pochi euro sono solo arrotondamento: vanno nella riga più grande, non in una riga da spiegare
+  for (const k of ['ora', 'prima'] as const) if (buone.length && Math.abs(resto[k]) <= buone.length) {
+    buone.reduce((m, x) => (x.ricavi[k] > m.ricavi[k] ? x : m)).ricavi[k] += resto[k]; resto[k] = 0
+  }
+  let nota: string | null = null
+  if (resto.ora || resto.prima) {
+    buone.push({ nome: 'Altri ricavi', ricavi: resto, chiuso: false, altro: true })
+    const da = [resto.prima && `quelli del bilancio ${r.anno - 1}`, resto.ora && (v.fonteRicavi === 'previsione' ? `quelli previsti dalla contabilità per il ${r.anno}` : `quelli del bilancio ${r.anno}`)].filter(Boolean).join(' e ')
+    nota = `«Altri ricavi» è la differenza fra i ricavi dell'azienda (${da}) e gli incassi dei negozi, per esempio le vendite fatturate fuori cassa.`
+  }
+  return { anno: true, righe: buone, totale, stimata: v.fonteRicavi !== 'bilancio', nota }
 }
 
 const MESI = ['gennaio', 'febbraio', 'marzo', 'aprile', 'maggio', 'giugno', 'luglio', 'agosto', 'settembre', 'ottobre', 'novembre', 'dicembre']

@@ -335,7 +335,7 @@ describe('schedeNegozi', () => {
     }
     const c3 = costruisciCruscotto(raw3)
     const r3 = costruisciRelazione(c3, rel), base = costruisciRelazione(costruisciCruscotto(raw), rel)
-    expect(r3.negoziChiusiPrima).toEqual([{ nome: 'Delta', ricaviAnno0: 800 }])
+    expect(r3.negoziChiusiPrima).toEqual([{ nome: 'Delta', ricaviAnno0: 800, ricaviPeriodo0: 800 }])
     expect(r3.ricavi).toEqual(base.ricavi)
     expect(r3.ingressi).toEqual(base.ingressi)
     expect(r3.negoziAperti).toEqual(base.negoziAperti)

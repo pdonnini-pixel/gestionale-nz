@@ -17,7 +17,7 @@ import {
   costruisciRelazione, frasiAssemblea, risultatoAnno, variazione, risultatoStessaResa, puntoPareggio, periodoRicavi, periodoModa,
   RUOLI_RELAZIONE_SOCI, type Coppia, type DatiRelazioneRaw, type Relazione, type NegozioRelazione,
 } from '../lib/relazioneSoci'
-import { contoSpiegato, type RisultatoInserito } from '../lib/risultatoSpiegato'
+import { contoSpiegato, tabellaRicavi, type RisultatoInserito } from '../lib/risultatoSpiegato'
 import { leggiRisultatoInserito, salvaRisultatoInserito, RUOLI_RISULTATO_SOCI } from '../lib/risultatoSpiegatoDb'
 import { ContoASoci, ModificaRisultato, NegoziControAnnoPrima } from '../components/RisultatoSpiegato'
 import { ColonneMensili, Scheda, Legenda, COLORI } from '../components/cruscotto/Grafici'
@@ -436,13 +436,13 @@ export default function RelazioneSoci() {
       </div>
 
       {r.negoziChiusiPrima.length > 0 && (
-        <p className="text-xs text-slate-500">Negozi chiusi prima del {r.anno}, fuori da tutti i confronti: {r.negoziChiusiPrima.map(x => `${x.nome} (${euro(x.ricaviAnno0)} di ricavi nel ${r.anno - 1})`).join(', ')}. Il bilancio {r.anno - 1} e il risultato dell'azienda di quell'anno li comprendono.</p>
+        <p className="text-xs text-slate-500">Negozi chiusi prima del {r.anno}, {r.confrontoNegozi.length ? "nella tabella «I negozi contro l'anno prima» e fuori dagli altri confronti" : 'fuori da tutti i confronti'}: {r.negoziChiusiPrima.map(x => `${x.nome} (${euro(x.ricaviAnno0)} di ricavi nel ${r.anno - 1})`).join(', ')}. Il bilancio {r.anno - 1} e il risultato dell'azienda di quell'anno li comprendono.</p>
       )}
 
       {/* Perché il risultato è questo, e i negozi contro l'anno prima */}
       {inserito.avviso && <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800">{inserito.avviso}</div>}
       <ContoASoci conto={r.contoSpiegato ?? null} anno={r.anno} conBilancio={!!r.bilancioOra} onModifica={inserito.disponibile && inserito.anno === year && !caricamento && r.anno === year && RUOLI_RISULTATO_SOCI.includes(profile?.role ?? '') ? () => setModifica(true) : null} />
-      <NegoziControAnnoPrima righe={r.confrontoNegozi} anno={r.anno} periodo={pR} periodoModa={pM} chiusi={r.negoziChiusiPrima} />
+      <NegoziControAnnoPrima tabella={tabellaRicavi(r)} righe={r.confrontoNegozi} anno={r.anno} periodo={pR} periodoModa={pM} />
       {modifica && companyId && r.anno === year && inserito.anno === year && !caricamento && <ModificaRisultato key={year} anno={year} conBilancio={!!r.bilancioOra} valore={inserito.dati} onClose={() => setModifica(false)}
         onSalva={async d => { const dati = await salvaRisultatoInserito(companyId, year, d); setInserito(p => (p.anno === year ? { anno: year, dati, disponibile: true, avviso: null } : p)); setModifica(false) }} />}
       {/* Frasi */}

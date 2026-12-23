@@ -6,7 +6,7 @@ import { Modal } from './ui/Modal'
 import { Scheda, COLORI, MESI } from './cruscotto/Grafici'
 import { parseImportoIt } from '../lib/ceHelpers'
 import { variazione, type Coppia } from '../lib/relazioneSoci'
-import { frasiNegozio, type ConfrontoNegozio, type ContoSpiegato, type RisultatoInserito, type VoceStraordinaria } from '../lib/risultatoSpiegato'
+import { frasiNegozio, type ConfrontoNegozio, type ContoSpiegato, type TabellaRicavi, type RisultatoInserito, type VoceStraordinaria } from '../lib/risultatoSpiegato'
 
 const nf0 = new Intl.NumberFormat('de-DE', { maximumFractionDigits: 0 })
 const nf1 = new Intl.NumberFormat('it-IT', { minimumFractionDigits: 1, maximumFractionDigits: 1 })
@@ -42,15 +42,16 @@ export function ContoASoci({ conto, anno, conBilancio, onModifica }: { conto: Co
         {totale(`${esito(conto.risultato)} ${conto.fonte === 'bilancio' ? 'di bilancio' : 'prevista per il'} ${anno}`.replace('Utile prevista', 'Utile previsto'), conto.risultato)}
         {conto.voci.map((x, i) => <tr key={i} className="border-b border-slate-100"><td className="py-2 pr-3 text-slate-700">{x.nome}</td><td className="whitespace-nowrap py-2 text-right tabular-nums text-slate-700">{diff(x.importo)}</td></tr>)}
         {conto.voci.length > 0 && totale(`${esito(conto.gestione)} della gestione`, conto.gestione)}
-        {v && passo('Guadagno che è mancato per le minori vendite', v.guadagno)}
+        {v && passo(`Vendite in meno rispetto al ${anno - 1}`, v.calo)}
+        {v && passo('Merce che sarebbe servita per fare quelle vendite', -v.merce)}
         {v && totale(`${esito(v.parita)} se avessimo venduto come nel ${anno - 1}`, v.parita)}
       </tbody></table>
       {v && (
-        <p className="mt-3 max-w-3xl text-sm text-slate-700">Quest'anno le vendite sono {euro(v.calo)} in meno ({segno(v.ricavi.ora)} contro {segno(v.ricavi.prima)}). Su 100 euro venduti circa {v.mercePct} servono a pagare la merce e {100 - v.mercePct} restano per affitti, stipendi e altre spese. Vendendo di meno abbiamo comprato anche meno merce: a mancare davvero sono quei {100 - v.mercePct} euro su 100, cioè circa {euro(v.guadagno)}.</p>
+        <p className="mt-3 max-w-3xl text-sm text-slate-700">Quest'anno le vendite sono {euro(v.calo)} in meno ({segno(v.ricavi.ora)} contro {segno(v.ricavi.prima)}). Su 100 euro venduti circa {v.mercePct} servono a pagare la merce e {100 - v.mercePct} restano per affitti, stipendi e altre spese. Per vendere quei {euro(v.calo)} avremmo dovuto comprare merce per circa {euro(v.merce)}: il guadagno che è mancato è la differenza, {euro(v.guadagno)}.</p>
       )}
       {conto.risultatoPrima != null && <p className="mt-2 text-sm text-slate-700">Il {anno - 1} si era chiuso con {conto.risultatoPrima < 0 ? 'una perdita' : 'un utile'} di {euro(conto.risultatoPrima)}.</p>}
       <div className="mt-3 max-w-3xl space-y-1 text-xs text-slate-500">
-        <p>Il guadagno mancato è una stima. Togliere le voci straordinarie serve a capire la gestione: il risultato del bilancio resta quello della prima riga.</p>
+        <p>Il costo della merce sulle vendite mancate è una stima. Togliere le voci straordinarie serve a capire la gestione: il risultato del bilancio resta quello della prima riga.</p>
         {conto.fonte === 'contabilita' && conto.stimaPagina != null && <p>Più in basso la pagina calcola da sola {segno(conto.stimaPagina)}: è un altro metro. Conta la merce venduta e i costi registrati nel gestionale, non la variazione del magazzino e le scritture di fine anno della contabilità.</p>}
         {conto.aggiornato && <p>Risultato e voci straordinarie scritti il {new Date(conto.aggiornato).toLocaleDateString('it-IT', { timeZone: 'Europe/Rome', day: 'numeric', month: 'long', year: 'numeric' })}.</p>}
       </div>
@@ -78,28 +79,29 @@ function DifferenzeMensili({ mesi, max, nome }: { mesi: (number | null)[]; max: 
   )
 }
 
-export function NegoziControAnnoPrima({ righe, anno, periodo, periodoModa, chiusi }: {
-  righe: ConfrontoNegozio[]; anno: number; periodo: string; periodoModa: string; chiusi: { nome: string; ricaviAnno0: number }[]
+export function NegoziControAnnoPrima({ tabella, righe, anno, periodo, periodoModa }: {
+  tabella: TabellaRicavi; righe: ConfrontoNegozio[]; anno: number; periodo: string; periodoModa: string
 }) {
   if (!righe.length) return null
   const max = Math.max(1, ...righe.flatMap(x => x.mesi.map(v => Math.abs(v ?? 0))))
-  const tot: Coppia = righe.reduce((t, x) => ({ ora: t.ora + x.ricavi.ora, prima: t.prima + x.ricavi.prima }), { ora: 0, prima: 0 })
+  const tot = tabella.totale
   const td = 'whitespace-nowrap py-1.5 pl-3 text-right tabular-nums'
   const pct = (c: Coppia) => { const v = variazione(c); return v == null ? '—' : (v > 0 ? '+' : v < 0 ? '−' : '') + nf1.format(Math.abs(v)) + '%' }
   return (
-    <Scheda titolo="I negozi contro l'anno prima" sotto={`Ricavi ${periodo}, senza IVA, negli stessi giorni dei due anni. Persone entrate e scontrini: ${periodoModa}, report MODA. Solo i negozi aperti in tutti e due gli anni.`}>
+    <Scheda titolo="I negozi contro l'anno prima" sotto={tabella.anno ? `Ricavi dell'anno intero, senza IVA${tabella.stimata ? `: per il ${anno} incassi fino a oggi più la stima dei giorni che mancano` : ''}.` : `Ricavi ${periodo}, senza IVA, negli stessi giorni dei due anni.`}>
       <div className="overflow-x-auto">
         <table className="w-full min-w-[480px] text-sm">
           <thead><tr className="border-b border-slate-200 text-xs text-slate-500"><th className="py-2 text-left font-medium">Negozio</th><th className="text-right font-medium">{anno - 1}</th><th className="text-right font-medium">{anno}</th><th className="text-right font-medium">Differenza</th><th className="text-right font-medium">Var.</th></tr></thead>
           <tbody>
-            {righe.map(x => (
-              <tr key={x.nome} className="border-b border-slate-100"><td className="py-1.5 font-medium text-slate-900">{x.nome}</td><td className={`${td} text-slate-500`}>{euro(x.ricavi.prima)}</td><td className={td}>{euro(x.ricavi.ora)}</td><td className={`${td} ${colore(x.differenza)}`}>{diff(x.differenza)}</td><td className={td}>{pct(x.ricavi)}</td></tr>
+            {tabella.righe.map(x => (
+              <tr key={x.nome} className="border-b border-slate-100"><td className="py-1.5 font-medium text-slate-900">{x.nome}{x.chiuso && <span className="ml-2 text-xs font-normal text-slate-500">chiuso</span>}</td><td className={`${td} text-slate-500`}>{segno(x.ricavi.prima)}</td><td className={td}>{segno(x.ricavi.ora)}</td><td className={`${td} ${colore(x.ricavi.ora - x.ricavi.prima)}`}>{diff(x.ricavi.ora - x.ricavi.prima)}</td><td className={td}>{x.altro ? '—' : pct(x.ricavi)}</td></tr>
             ))}
-            {righe.length > 1 && <tr className="font-semibold"><td className="py-1.5">Totale</td><td className={`${td} text-slate-500`}>{euro(tot.prima)}</td><td className={td}>{euro(tot.ora)}</td><td className={`${td} ${colore(tot.ora - tot.prima)}`}>{diff(tot.ora - tot.prima)}</td><td className={td}>{pct(tot)}</td></tr>}
+            {tabella.righe.length > 1 && <tr className="font-semibold"><td className="py-1.5">Totale</td><td className={`${td} text-slate-500`}>{euro(tot.prima)}</td><td className={td}>{euro(tot.ora)}</td><td className={`${td} ${colore(tot.ora - tot.prima)}`}>{diff(tot.ora - tot.prima)}</td><td className={td}>{pct(tot)}</td></tr>}
           </tbody>
         </table>
       </div>
-      {chiusi.length > 0 && <p className="mt-2 text-xs text-slate-500">Fuori da questo confronto, perché chiusi prima del {anno}: {chiusi.map(x => `${x.nome} (${euro(x.ricaviAnno0)} di ricavi nel ${anno - 1})`).join(', ')}. Nel calo delle vendite di tutta l'azienda i loro ricavi ci sono.</p>}
+      {tabella.nota && <p className="mt-2 text-xs text-slate-500">{tabella.nota}</p>}
+      <p className="mt-5 text-sm text-slate-700">Che cosa è cambiato nei negozi aperti in tutti e due gli anni: ricavi {periodo}, negli stessi giorni; persone entrate e scontrini {periodoModa}, report MODA.</p>
       <div className="mt-4 grid grid-cols-1 gap-4 lg:grid-cols-2">
         {righe.map(x => (
           <div key={x.nome} className="rounded-xl border border-slate-200 p-4">
