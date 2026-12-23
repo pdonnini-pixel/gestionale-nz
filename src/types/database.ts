@@ -15678,12 +15678,15 @@ export type Database = {
       }
       closing_check_runs: {
         Row: {
+          attempts: number
           company_id: string
           error: string | null
           finished_at: string | null
           id: string
+          last_attempt_at: string | null
           mail_sent_at: string | null
           recipients: string[]
+          recovered: boolean
           request_id: number | null
           run_date: string
           started_at: string
@@ -15691,12 +15694,15 @@ export type Database = {
           summary: Json | null
         }
         Insert: {
+          attempts?: number
           company_id: string
           error?: string | null
           finished_at?: string | null
           id?: string
+          last_attempt_at?: string | null
           mail_sent_at?: string | null
           recipients?: string[]
+          recovered?: boolean
           request_id?: number | null
           run_date: string
           started_at?: string
@@ -15704,12 +15710,15 @@ export type Database = {
           summary?: Json | null
         }
         Update: {
+          attempts?: number
           company_id?: string
           error?: string | null
           finished_at?: string | null
           id?: string
+          last_attempt_at?: string | null
           mail_sent_at?: string | null
           recipients?: string[]
+          recovered?: boolean
           request_id?: number | null
           run_date?: string
           started_at?: string

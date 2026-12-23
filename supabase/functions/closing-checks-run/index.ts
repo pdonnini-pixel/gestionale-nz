@@ -915,7 +915,11 @@ async function istruisci(
 }
 
 // ─── La mail di esito ───
-function renderEsito(date: string, checks: Check[], messaggi: Array<{ outlet: string; to: string; subject: string; text: string; error?: string | null }>, appUrl: string | null, ripassate: Ripassata[] = []) {
+// Giro ripreso la mattina dopo (migration 609): la sera la chiamata non era
+// arrivata alla funzione nemmeno dopo due nuovi tentativi.
+const AVVISO_RECUPERO = "Il controllo non era partito quando doveva: il collegamento con il gestionale non ha risposto nemmeno dopo due nuovi tentativi. Questo è il giro di recupero.";
+
+function renderEsito(date: string, checks: Check[], messaggi: Array<{ outlet: string; to: string; subject: string; text: string; error?: string | null }>, appUrl: string | null, ripassate: Ripassata[] = [], recupero = false) {
   const perEsito = (o: Outcome) => checks.filter((c) => c.outcome === o);
   const daFare = perEsito("da_fare");
   const sistemati = perEsito("sistemato");
@@ -943,6 +947,7 @@ function renderEsito(date: string, checks: Check[], messaggi: Array<{ outlet: st
 <div style="background:#fff;border-radius:12px;padding:20px">
 <h2 style="margin:0 0 4px;font-size:17px;color:#0f172a">${esc(titolo)}</h2>
 <p style="margin:0 0 14px;font-size:12px;color:#64748b">Controlli delle chiusure di cassa, ${esc(dataIt(date))}. Il gestionale ha guardato ogni segnalazione e qui sotto c'è come è finita.</p>
+${recupero ? `<p style="margin:0 0 14px;padding:10px 12px;background:#fffbeb;border:1px solid #f59e0b;border-radius:8px;font-size:13px;color:#92400e">${esc(AVVISO_RECUPERO)}</p>` : ""}
 ${blocco("Da fare", "#b91c1c", daFare.map(rigaDaFare))}
 ${daFare.length === 0 ? `<p style="margin:14px 0 0;font-size:13px;color:#047857"><strong>Da fare: niente.</strong></p>` : ""}
 ${blocco("Sistemato dal gestionale", "#047857", sistemati.map(rigaSistemato))}
@@ -957,6 +962,7 @@ ${appUrl ? `<p style="margin:16px 0 0"><a href="${esc(appUrl)}/incassi-giornalie
 
   const text = [
     titolo, "",
+    ...(recupero ? [AVVISO_RECUPERO, ""] : []),
     daFare.length ? `DA FARE:\n${daFare.map((c) => `- ${c.outlet.name}: ${c.detail}${c.reason ? ` (${c.reason})` : ""}`).join("\n")}` : "DA FARE: niente.",
     sistemati.length ? `\nSISTEMATO:\n${sistemati.map((c) => `- ${c.outlet.name}: ${c.detail}. ${c.reason ?? ""} ${c.action ?? ""}`).join("\n")}` : "",
     falsi.length ? `\nNIENTE DA FARE:\n${falsi.map((c) => `- ${c.outlet.name}: ${c.reason ?? c.detail}`).join("\n")}` : "",
@@ -1015,6 +1021,7 @@ Deno.serve(async (req) => {
     let companyId = String(body.company_id ?? "");
     const date = String(body.closing_date ?? romeToday());
     const dryRun = body.dry_run === true;
+    const recupero = body.recupero === true;
     runId = body.run_id ? String(body.run_id) : null;
 
     if (!trusted) {
@@ -1147,11 +1154,22 @@ Deno.serve(async (req) => {
     }
 
     // La mail di esito parte solo se c'è qualcosa da dire.
-    const daDire = checks.some((c) => c.outcome !== "informazione") || messaggi.length > 0 || ripassate.length > 0;
-    const { subject, html, text } = renderEsito(date, checks, messaggi, s.app_url, ripassate);
+    // Un giro di recupero si dice sempre: chi riceve la mail deve sapere che la sera non era partito.
+    const daDire = recupero || checks.some((c) => c.outcome !== "informazione") || messaggi.length > 0 || ripassate.length > 0;
+    const { subject, html, text } = renderEsito(date, checks, messaggi, s.app_url, ripassate, recupero);
     let mailError: string | null = null;
-    if (!dryRun && daDire && s.checks_recipients.length > 0) {
+    // Un giro richiamato (migration 609) non rimanda la mail di esito se una
+    // chiamata precedente l'aveva già mandata: mail_sent_at si scrive subito.
+    let giaMandata = false;
+    if (!dryRun && runId) {
+      const { data: run } = await admin.from("closing_check_runs").select("mail_sent_at").eq("id", runId).maybeSingle();
+      giaMandata = !!(run as { mail_sent_at?: string | null } | null)?.mail_sent_at;
+    }
+    if (!dryRun && daDire && !giaMandata && s.checks_recipients.length > 0) {
       mailError = await inviaMail(s.checks_recipients, subject, html, text);
+      if (!mailError && runId) {
+        await admin.from("closing_check_runs").update({ mail_sent_at: new Date().toISOString() }).eq("id", runId);
+      }
     }
 
     const summary = {
@@ -1169,7 +1187,8 @@ Deno.serve(async (req) => {
     if (!dryRun && runId) {
       await admin.from("closing_check_runs").update({
         status: mailError ? "error" : "done", finished_at: new Date().toISOString(),
-        summary, error: mailError, mail_sent_at: mailError || !daDire ? null : new Date().toISOString(),
+        summary, error: mailError,
+        ...(giaMandata ? {} : { mail_sent_at: mailError || !daDire ? null : new Date().toISOString() }),
       }).eq("id", runId);
     }
 
