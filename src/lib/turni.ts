@@ -749,6 +749,14 @@ export function contoSettimana(contratto: number, chiuse: number, tolte: number,
   return { resto, chiuse: chiuse > 0 ? mostrate : 0, arrotondamento: chiuse > 0 ? resto - grezze - (chiuse - mostrate) : resto - grezze };
 }
 
+/**
+ * Alla mezz'ora per difetto: nella colonna delle ore della settimana si scrivono solo mezz'ore e ore
+ * intere, mai 10 o 20 minuti (Patrizio, 23/12/2026: «solo 30 o un'ora»).
+ */
+export function mezzoraGiu(ore: number): number {
+  return Math.floor(ore * 2 + 1e-6) / 2;
+}
+
 export function oreInChiaro(ore: number): string {
   const minutiTot = Math.round(ore * 60);
   if (minutiTot % 30 === 0) return (minutiTot / 60).toLocaleString('it-IT');
