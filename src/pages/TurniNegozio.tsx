@@ -26,8 +26,7 @@ import {
   type AssenzaGiro, type FerieGiro, type NegozioGiro, type OrarioGiro, type SaldoGiro,
 } from '../lib/giroTurniDb'
 import type { ContestoGiro } from '../lib/giroTurni'
-import { livelloDi } from '../lib/giroTurni'
-import ListaAvvisiGiro, { contaPerLivello, LegendaAvvisi } from '../components/ListaAvvisiGiro'
+import ListaAvvisiGiro, { contaPerLivello } from '../components/ListaAvvisiGiro'
 import SettimanaGiro from '../components/SettimanaGiro'
 import { Link } from 'react-router-dom'
 import { useAuth } from '../hooks/useAuth'
@@ -365,22 +364,11 @@ export default function TurniNegozio() {
             </div>
           )}
 
-          {/* Da guardare, settimana a video */}
-          {sett && (() => {
-            const qui = avvisi.filter((a) => a.settimana === sett.lunedi)
-            if (!completo) return giro.stato === 'alla_referente'
-              ? <p className="text-xs text-slate-500">Le regole da guardare (straordinario, ore sotto MODA, riposi) compaiono dopo il PIN della referente o della vice.</p>
-              : null
-            const gravi = qui.filter((a) => livelloDi(a) === 'grave').length
-            return (
-              <section aria-label="Da guardare" className={`rounded-xl border p-3 text-sm ${gravi ? 'border-red-300 bg-red-50/60 text-red-900' : qui.length ? 'border-amber-300 bg-amber-50 text-amber-900' : 'border-slate-200 bg-white text-slate-600'}`}>
-                <h3 className="font-semibold flex items-center gap-2">{qui.length > 0 && <AlertTriangle size={15} />} Da guardare{qui.length ? ` (${qui.length}${gravi ? `, ${gravi} da sistemare` : ''})` : ''}</h3>
-                {qui.length ? <><ListaAvvisiGiro avvisi={qui} className="mt-2" /><LegendaAvvisi /></>
-                  : <p className="mt-1">Nessuna regola da segnalare in questa settimana.</p>}
-                {avvisi.length > qui.length && <p className="mt-2 text-xs">Nelle altre settimane del mese: {avvisi.length - qui.length}.</p>}
-              </section>
-            )
-          })()}
+          {/* Niente elenco «Da guardare» (Patrizio, 23/12/2026: «ti avevo detto di levarlo», anche per la referente):
+              le segnalazioni stanno nel giorno, sulla persona, nella colonna Ore e nella riga «In negozio». */}
+          {sett && !completo && giro.stato === 'alla_referente' && (
+            <p className="text-xs text-slate-500">Le regole da guardare (straordinario, ore sotto MODA, riposi) compaiono dopo il PIN della referente o della vice.</p>
+          )}
 
           {/* Decisioni dell'azienda */}
           {(giro.stato === 'da_pubblicare' || giro.stato === 'chiuso') && assenze.length > 0 && (
@@ -671,10 +659,10 @@ function FinestraRinvio(props: {
             const ore = props.avvisi.filter((a) => a.regola === 'ore_contratto').length
             return (
               <div className={`rounded-lg border p-3 ${c.grave ? 'border-red-300 bg-red-50/60 text-red-900' : 'border-amber-300 bg-amber-50 text-amber-900'}`}>
-                <p className="font-semibold flex items-center gap-2"><AlertTriangle size={15} /> Ci sono {props.avvisi.length} regole da guardare nel mese{c.grave ? `, ${c.grave} da sistemare` : ''}</p>
+                <p className="font-semibold flex items-center gap-2"><AlertTriangle size={15} /> Ci sono {props.avvisi.length} regole da guardare nel mese{c.grave ? `, ${c.grave} da sistemare` : ''}: le trovi segnate nei giorni, sulle persone e nella colonna Ore</p>
                 {ore > 0 && <p className="mt-1 font-semibold text-red-800">{ore === 1 ? 'Una settimana non torna' : `${ore} settimane non tornano`} con le ore di contratto: le ore che mancano vanno in un turno oppure, d'accordo con la collega, in un permesso: tocca il giorno e scegli «Proponi permesso».</p>}
-                <div className="mt-2 max-h-72 overflow-y-auto"><ListaAvvisiGiro avvisi={props.avvisi} /></div>
-                <LegendaAvvisi />
+                {/* solo le settimane che non tornano con le ore di contratto: le altre segnalazioni sono nella griglia (23/12/2026) */}
+                {ore > 0 && <div className="mt-2 max-h-72 overflow-y-auto"><ListaAvvisiGiro avvisi={props.avvisi.filter((a) => a.regola === 'ore_contratto')} /></div>}
               </div>
             )
           })()}

@@ -54,4 +54,11 @@ describe('la settimana del giro', () => {
     expect(inBreve({ regola: 'sotto_moda', data: '2026-12-01', employeeId: null, settimana: '2026-11-30', testo: 'martedì 1: sotto MODA 2 h (fino a 1 persona in più) 10-12' }))
       .toBe('sotto MODA 2 h (fino a 1 persona in più) 10-12');
   });
+
+  it('in breve: gli avvisi del saldo non sono «in ferie con un turno»', () => {
+    const a = (testo: string) => ({ regola: 'ferie' as const, data: '2027-01-05', employeeId: 'x', settimana: '2027-01-04', testo });
+    expect(inBreve(a('Anna: permessi proposti 4 h su un saldo di 2 h, mancano 2 h: decide l\'azienda'))).toBe('saldo insufficiente');
+    expect(inBreve(a('Anna: permessi proposti 4 h, ma il saldo non è nel tabulato delle paghe: lo controlla l\'azienda'))).toBe('saldo da controllare');
+    expect(inBreve(a('Anna martedì 5: è in ferie ma ha un turno'))).toBe('in ferie con un turno');
+  });
 });

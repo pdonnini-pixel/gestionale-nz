@@ -37,7 +37,8 @@ export function inBreve(a: AvvisoGiro): string {
     case 'riposo_vietato': return 'non riposa mai questo giorno'
     case 'turno_corto': return 'turno corto'
     case 'turno_lungo': return 'turno lungo'
-    case 'ferie': return t.includes('tolto') ? 'ferie: turno tolto' : 'in ferie con un turno'
+    // gli avvisi del saldo hanno la stessa regola: non sono «in ferie con un turno» (revisore, 23/12/2026)
+    case 'ferie': return t.includes('tolto') ? 'ferie: turno tolto' : t.includes('nel tabulato') ? 'saldo da controllare' : t.includes('su un saldo') ? 'saldo insufficiente' : 'in ferie con un turno'
     case 'straordinario': return `${t.split(', ').pop() ?? 'straordinario'}`
     case 'ore_contratto': return `mancano ${/mancano ([^,]+)/.exec(t)?.[1] ?? ''}`.trim()
     case 'troppi_giorni': return 'senza riposo di legge'
