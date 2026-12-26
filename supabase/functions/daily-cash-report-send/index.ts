@@ -377,6 +377,8 @@ function followupReason(prev: PrevSummary | null, row: RowData | undefined, dayT
   if (row && prev.per_outlet) {
     const before = prev.per_outlet[row.outlet.id];
     if (!before || before.s === "manca" || before.s === "bozza") return "late";
+    // Segnato chiuso nel messaggio di prima, ma ha aperto e incassato: arriva dopo, non è una correzione.
+    if (before.s === "chiuso" && row.status !== "chiuso") return "late";
     return before.s !== row.status || Math.abs(before.t - rowTotal(row)) >= 0.005 ? "changed" : null;
   }
   // Log scritti prima di questa regola (senza per_outlet): negozio fra i mancanti → era in ritardo;
