@@ -144,8 +144,8 @@ interface Budget {
 }
 interface ReportData {
   companyName: string; date: string; outlets: Outlet[]; rows: RowData[]; missing: Outlet[]; anomalies: string[]; storeNotes: string[]; tol: number;
-  // done = chiusure confermate (o «negozio chiuso»); pending = nomi di chi manca o è ancora in bozza
-  done: number; pending: string[];
+  // done = chiusure confermate; pending = nomi di chi manca o è ancora in bozza; closed = negozi chiusi quel giorno
+  done: number; pending: string[]; closed: string[];
   totals: { total: number; cash: number; pos: number; other: number; expenses: number; refunds: number; deposit: number };
   monthToDate: number; monthLabel: string; appUrl: string | null;
   budget: {
@@ -179,6 +179,11 @@ async function buildReport(admin: SupabaseClient, companyId: string, date: strin
     .filter((o) => (o.is_active ?? true) && !NON_SELLING.includes(String(o.outlet_type ?? "outlet").toLowerCase()))
     .filter((o) => partErr || participating.size === 0 || participating.has(o.id))
     .map((o) => ({ id: o.id, name: o.name, cost_center_key: (o.cost_center_key as string | null) ?? null }));
+  // Negozi chiusi quel giorno (migration 613): dal calendario «Orari e calendario» o da una
+  // chiusura confermata come «negozio chiuso». Non mancano: accanto al nome c'è «chiuso».
+  const { data: closedRaw, error: closedErr } = await admin.rpc("daily_report_closed_outlets", { p_company_id: companyId, p_date: date });
+  if (closedErr) console.error(`[daily-cash-report-send] daily_report_closed_outlets:`, closedErr.message);
+  const closedToday = new Set(((closedRaw ?? []) as Array<{ outlet_id: string }>).map((x) => x.outlet_id));
   const channels = (channelsRaw ?? []) as Channel[];
   const outletIds = outlets.map((o) => o.id);
 
@@ -237,20 +242,24 @@ async function buildReport(admin: SupabaseClient, companyId: string, date: strin
 
   for (const o of outlets) {
     const c = todays.find((x) => x.outlet_id === o.id) ?? null;
+    const isClosed = closedToday.has(o.id) || c?.is_closed_day === true;
     // Obiettivo dell'outlet: solo se ha un budget ricavi per il mese
     let budget: Budget | null = null;
     const net = o.cost_center_key ? budgetNetByCc.get(o.cost_center_key) : undefined;
     if (net != null && net > 0) {
       const monthGross = net * grossFactor;
       const tg = targetsByOutlet.get(o.id);
-      const dayTarget = tg?.get(date) ?? monthGross / daysInMonth;
+      // Un negozio chiuso quel giorno non ha obiettivo, anche se non ha ancora confermato la chiusura.
+      const plannedTarget = tg?.get(date) ?? monthGross / daysInMonth;
+      const dayTarget = isClosed ? 0 : plannedTarget;
       const mine = allClosings.filter((x) => x.outlet_id === o.id && x.status !== "bozza" && !x.is_closed_day);
       const mtd = mine.reduce((sum, x) => sum + num(x.total_receipts), 0);
       const mtdDays = mine.length;
-      const toDateTarget = tg ? [...tg.entries()].filter(([k]) => k <= date).reduce((s, [, v]) => s + v, 0) : dayTarget * d;
+      const toDateTarget = tg ? [...tg.entries()].filter(([k]) => k <= date).reduce((s, [k, v]) => s + (isClosed && k === date ? 0 : v), 0) : plannedTarget * (isClosed ? d - 1 : d);
       budget = { monthNet: net, monthGross, dayTarget, toDateTarget, mtd, mtdDays, projection: mtdDays > 0 ? (tg && toDateTarget > 0 ? (mtd / toDateTarget) * monthGross : (mtd / d) * daysInMonth) : 0 };
       bTot.withBudget += 1; bTot.dayTarget += dayTarget; bTot.toDateTarget += budget.toDateTarget; bTot.monthGross += monthGross; bTot.mtd += mtd; bTot.projection += budget.projection;
     }
+    if (isClosed) { rows.push({ outlet: o, closing: c, cash: 0, pos: 0, other: 0, status: "chiuso", budget }); continue; }
     if (!c) { missing.push(o); rows.push({ outlet: o, closing: null, cash: 0, pos: 0, other: 0, status: "manca", budget }); continue; }
     let cash = 0, pos = 0, other = 0;
     for (const l of lines.filter((l) => l.closing_id === c.id)) {
@@ -261,7 +270,7 @@ async function buildReport(admin: SupabaseClient, companyId: string, date: strin
       else if (ch.kind === "pos" || ch.kind === "pos_amex") pos += num(l.amount);
       else other += num(l.amount);
     }
-    const status = c.is_closed_day ? "chiuso" : c.status === "bozza" ? "bozza" : "confermata";
+    const status = c.status === "bozza" ? "bozza" : "confermata";
     rows.push({ outlet: o, closing: c, cash, pos, other, status, budget });
     if (!c.is_closed_day) {
       totals.total += num(c.total_receipts); totals.cash += cash; totals.pos += pos; totals.other += other;
@@ -316,10 +325,11 @@ async function buildReport(admin: SupabaseClient, companyId: string, date: strin
       }
     }
   }
-  const done = rows.filter((row) => row.status === "confermata" || row.status === "chiuso").length;
+  const done = rows.filter((row) => row.status === "confermata").length;
+  const closed = rows.filter((row) => row.status === "chiuso").map((row) => row.outlet.name);
   const pending = rows.filter((row) => row.status === "manca" || row.status === "bozza").map((row) => `${row.outlet.name}${row.status === "bozza" ? " (in bozza)" : ""}`);
   return {
-    companyName: (company?.name as string) ?? "", date, outlets, rows, missing, anomalies, storeNotes, tol, totals, monthToDate, done, pending,
+    companyName: (company?.name as string) ?? "", date, outlets, rows, missing, anomalies, storeNotes, tol, totals, monthToDate, done, pending, closed,
     monthLabel: `${MESI[m - 1]} ${y}`, appUrl,
     budget: { vatRate, dayOfMonth: d, daysInMonth, ...bTot },
   };
@@ -346,6 +356,7 @@ interface Followup {
   prevOutletTotal: number | null;   // incasso del negozio in quel messaggio (null se non noto)
   prevDayTotal: number | null;      // totale della giornata in quel messaggio
   dayTotal: number;
+  closedDay: boolean;               // il negozio ha confermato «negozio chiuso»
 }
 // Fotografia per negozio salvata nel log (summary.per_outlet): serve a capire, alla
 // conferma successiva, se quel negozio ha davvero cambiato qualcosa.
@@ -382,6 +393,7 @@ function whenIt(iso: string | null): string {
 }
 // Cosa è cambiato, in una frase (senza punto finale): vale per mail e WhatsApp.
 function followupWhat(f: Followup): string {
+  if (f.closedDay) return `${f.outletName} era chiuso`;
   if (f.reason === "late") return `${f.outletName} ha confermato la chiusura in ritardo${f.outletTotal != null ? ` (${eur(f.outletTotal)})` : ""}`;
   if (f.prevOutletTotal != null && f.outletTotal != null && Math.abs(f.prevOutletTotal - f.outletTotal) >= 0.005) return `${f.outletName} ha corretto l'incasso da ${eur(f.prevOutletTotal)} a ${eur(f.outletTotal)}`;
   return `${f.outletName} ha corretto la chiusura`;
@@ -398,10 +410,13 @@ function renderHtml(r: ReportData, followup: Followup | null = null): { subject:
   const hasBudget = b.withBudget > 0;
   const dayDelta = r.totals.total - b.dayTarget;
   const mtdDelta = b.mtd - b.toDateTarget;
-  const count = `${r.done}/${r.rows.length}`;
+  // Il conteggio è sui negozi aperti; i chiusi si scrivono a parte.
+  const open = r.rows.length - r.closed.length;
+  const count = `${r.done}/${open}`;
+  const closedNote = r.closed.length ? ` · ${r.closed.length === 1 ? "chiuso" : "chiusi"}: ${r.closed.join(", ")}` : "";
   const subject = followup
     ? `SECONDO MESSAGGIO · Integrazione incassi ${dateIt(r.date, false)} · ${r.companyName}: ${followupWhat(followup)}, totale ${eur(r.totals.total)}${hasBudget ? ` (${delta(dayDelta)} vs obiettivo)` : ""}`
-    : `Incassi ${dateIt(r.date, false)} · ${r.companyName}: ${count} chiusure, totale ${eur(r.totals.total)}${hasBudget ? ` (${delta(dayDelta)} vs obiettivo)` : ""}`;
+    : `Incassi ${dateIt(r.date, false)} · ${r.companyName}: ${count} chiusure${r.closed.length ? ` (${r.closed.length} ${r.closed.length === 1 ? "negozio chiuso" : "negozi chiusi"})` : ""}, totale ${eur(r.totals.total)}${hasBudget ? ` (${delta(dayDelta)} vs obiettivo)` : ""}`;
   const followupHtml = followup
     ? `<div style="margin:0 0 14px;padding:12px 14px;background:#fffbeb;border:2px solid #f59e0b;border-radius:8px;font-size:13px;line-height:1.5"><div style="font-size:14px;font-weight:700;color:#b45309">SECONDO MESSAGGIO sugli incassi di ${esc(dateIt(r.date))}</div>Questo messaggio ${esc(followupReplaces(followup))}.<br><strong>Cosa è cambiato:</strong> ${esc(followupWhat(followup))}.${dayTotalChange(followup) ? ` ${esc(dayTotalChange(followup))}.` : ""}<br>Sotto il quadro aggiornato della giornata, con la riga di ${esc(followup.outletName)} in evidenza.</div>`
     : "";
@@ -414,8 +429,8 @@ function renderHtml(r: ReportData, followup: Followup | null = null): { subject:
   const rowsHtml = r.rows.map((row) => {
     const c = row.closing;
     const tgt = row.budget ? eur(row.budget.dayTarget) : "—";
+    if (row.status === "chiuso") return `<tr style="background:#f8fafc;color:#64748b">${td(`<strong>${esc(row.outlet.name)}</strong>`, "left")}${td("negozio chiuso", "left")}${td("0,00 €")}${td("—")}${td("")}${td("")}${td("")}${td("")}${td("")}${td("")}${td("")}${td("")}</tr>`;
     if (!c) return `<tr style="background:#fef2f2">${td(`<strong>${esc(row.outlet.name)}</strong>`, "left")}${td(`<span style="color:#b91c1c;font-weight:600">manca</span>`, "left")}${td("—")}${td(tgt)}${td("—")}${td("—")}${td("—")}${td("—")}${td("—")}${td("—")}${td("—")}${td("—")}</tr>`;
-    if (c.is_closed_day) return `<tr style="background:#f8fafc;color:#64748b">${td(`<strong>${esc(row.outlet.name)}</strong>`, "left")}${td("negozio chiuso", "left")}${td("0,00 €")}${td(tgt)}${td("")}${td("")}${td("")}${td("")}${td("")}${td("")}${td("")}${td("")}</tr>`;
     const dd = row.budget ? num(c.total_receipts) - row.budget.dayTarget : null;
     const ddBand = row.budget ? band(num(c.total_receipts), row.budget.dayTarget, 0.30) : "";
     const diff = c.cash_difference == null ? "—" : eur(num(c.cash_difference));
@@ -452,7 +467,7 @@ function renderHtml(r: ReportData, followup: Followup | null = null): { subject:
   const html = `<!doctype html><html lang="it"><body style="margin:0;padding:20px;background:#f8fafc;font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;color:#0f172a">
 <div style="max-width:900px;margin:0 auto;background:#fff;border:1px solid #e2e8f0;border-radius:12px;padding:20px">
 <h2 style="margin:0 0 4px;font-size:18px">${followup ? "Integrazione incassi" : "Incassi"} di ${esc(dateIt(r.date))}</h2>
-${followupHtml}<p style="margin:0 0 14px;font-size:13px;color:#475569">${esc(r.companyName)} · ${r.done} chiusure confermate su ${r.rows.length} punti vendita · totale giornata <strong>${eur(t.total)}</strong>${hasBudget ? ` (obiettivo ${eur(b.dayTarget)}, <span style="${deltaStyle(dayDelta)}">${delta(dayDelta)}</span>)` : ""} · progressivo ${esc(r.monthLabel)} <strong>${eur(r.monthToDate)}</strong>${hasBudget ? ` (obiettivo a oggi ${eur(b.toDateTarget)}, <span style="${deltaStyle(mtdDelta)}">${delta(mtdDelta)}</span>)` : ""}</p>
+${followupHtml}<p style="margin:0 0 14px;font-size:13px;color:#475569">${esc(r.companyName)} · ${r.done} chiusure confermate su ${open} punti vendita aperti${esc(closedNote)} · totale giornata <strong>${eur(t.total)}</strong>${hasBudget ? ` (obiettivo ${eur(b.dayTarget)}, <span style="${deltaStyle(dayDelta)}">${delta(dayDelta)}</span>)` : ""} · progressivo ${esc(r.monthLabel)} <strong>${eur(r.monthToDate)}</strong>${hasBudget ? ` (obiettivo a oggi ${eur(b.toDateTarget)}, <span style="${deltaStyle(mtdDelta)}">${delta(mtdDelta)}</span>)` : ""}</p>
 <div style="overflow-x:auto"><table style="border-collapse:collapse;width:100%;font-size:13px">
 <thead><tr>${th("Punto vendita", "left")}${th("Stato", "left")}${th("Totale")}${th("Obiettivo giorno")}${th("+/- obiettivo")}${th("Contanti")}${th("POS")}${th("Altri")}${th("Spese e rimborsi")}${th("Versamento")}${th("Fondo cassa contato")}${th("Diff. cassa")}</tr></thead>
 <tbody>${rowsHtml}${totalRow}</tbody></table></div>
@@ -466,13 +481,13 @@ ${pageLink ? `<p style="margin:20px 0 0;font-size:13px"><a href="${esc(pageLink)
   const text = [
     `${followup ? "Integrazione incassi" : "Incassi"} di ${dateIt(r.date)} · ${r.companyName}`,
     ...(followupText ? [followupText] : []),
-    `${r.done} chiusure confermate su ${r.rows.length} punti vendita${r.pending.length ? ` · mancano: ${r.pending.join(", ")}` : ""}`,
+    `${r.done} chiusure confermate su ${open} punti vendita aperti${closedNote}${r.pending.length ? ` · mancano: ${r.pending.join(", ")}` : ""}`,
     `Totale giornata ${eur(t.total)}${hasBudget ? ` · obiettivo ${eur(b.dayTarget)} (${delta(dayDelta)})` : ""} · progressivo ${r.monthLabel} ${eur(r.monthToDate)}${hasBudget ? ` · obiettivo a oggi ${eur(b.toDateTarget)} (${delta(mtdDelta)})` : ""}`,
     "",
     ...r.rows.map((row) => {
       const tgt = row.budget ? ` · obiettivo ${eur(row.budget.dayTarget)}` : "";
+      if (row.status === "chiuso") return `${row.outlet.name}: negozio chiuso`;
       if (!row.closing) return `${row.outlet.name}: MANCA${tgt}`;
-      if (row.closing.is_closed_day) return `${row.outlet.name}: negozio chiuso`;
       const dd = row.budget ? ` (${delta(num(row.closing.total_receipts) - row.budget.dayTarget)}, ${band(num(row.closing.total_receipts), row.budget.dayTarget, 0.30)})` : "";
       const inv = num(row.closing.invoices_total) ? ` + fatture ${eur(num(row.closing.invoices_total))}` : "";
       const pend = row.closing.cash_pending_declared != null && num(row.closing.cash_pending_declared) > 0 ? `, da versare ${eur(num(row.closing.cash_pending_declared))}` : "";
@@ -520,8 +535,8 @@ function rowAmount(row: RowData, followup: Followup | null = null): string {
   const upd = followup != null && followup.outletId === row.outlet.id
     ? (followup.reason === "late" ? " (arrivato dopo)" : followup.prevOutletTotal != null ? ` (corretto, prima ${eur(followup.prevOutletTotal)})` : " (corretto)")
     : "";
+  if (row.status === "chiuso") return "chiuso";
   if (!c) return "manca";
-  if (c.is_closed_day) return `chiuso${upd}`;
   return `${eurPlain(num(c.total_receipts))} €${c.status === "bozza" ? " (bozza)" : ""}${upd}`;
 }
 function whatsappVariables(r: ReportData, kind: string, templateBody: string, followup: Followup | null = null): Record<string, string> {
@@ -668,7 +683,12 @@ Deno.serve(async (req: Request) => {
 
     const tol = Number.isFinite(Number(settings?.checks_tolerance)) ? Math.abs(Number(settings?.checks_tolerance)) : 1;
     const report = await buildReport(admin, companyId, reportDate, appUrl, vatRate, tol);
-    const summary: Record<string, unknown> = { closings: report.done, outlets: report.rows.length, pending: report.pending, total: report.totals.total, anomalies: report.anomalies.length, month_to_date: report.monthToDate, day_target: report.budget.dayTarget, to_date_target: report.budget.toDateTarget, followup_outlet: null, per_outlet: snapshot(report) };
+    const summary: Record<string, unknown> = { closings: report.done, outlets: report.rows.length - report.closed.length, closed: report.closed, pending: report.pending, total: report.totals.total, anomalies: report.anomalies.length, month_to_date: report.monthToDate, day_target: report.budget.dayTarget, to_date_target: report.budget.toDateTarget, followup_outlet: null, per_outlet: snapshot(report) };
+    // Tutti chiusi (Natale): nessun messaggio. Lo ferma già daily_report_dispatch (migration 613).
+    if (kind !== "test" && report.rows.length > 0 && report.closed.length === report.rows.length) {
+      await finish("skipped", { summary, error: "tutti i negozi chiusi: nessun messaggio" });
+      return jsonOk({ data: { status: "skipped", summary } });
+    }
     // Integrazione: quale negozio ha confermato dopo il report e cosa è cambiato rispetto
     // all'ultimo messaggio inviato per quella giornata (report o integrazione precedente).
     let followup: Followup | null = null;
@@ -692,6 +712,7 @@ Deno.serve(async (req: Request) => {
         prevOutletTotal: reason === "changed" && before ? before.t : null,
         prevDayTotal: prev?.total != null ? num(prev.total) : null,
         dayTotal: report.totals.total,
+        closedDay: row?.status === "chiuso",
       };
       summary.followup_reason = reason;
     }
