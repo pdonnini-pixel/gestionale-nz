@@ -1,3 +1,23 @@
+> ## Il fornitore che in banca ha un altro nome: le insegne (27/12/2026)
+>
+> Patrizio: «insegna al gestionale che Ferramenta Soldi è Poggesi». Migration `20261227_615` (NZ e
+> Zago) e `NZ_ONLY_20261227_616`. La banca scrive l'insegna, la fattura la ragione sociale e «contanti».
+> - `suppliers.insegne` (text[]) tiene i nomi in banca. Per insegnarne un altro basta scriverlo lì:
+>   non c'è ancora un campo a video.
+> - `rerun_insegne_reconciliation()`, ogni mattina in `run_daily_reconciliation`: somma le spese
+>   libere fatte a quel nome (POS, bonifici, righe degli estratti carta) dal primo del mese della
+>   fattura a 5 giorni dopo, e chiude solo se **una sola** combinazione torna al centesimo.
+> - L'insegna si cerca come **frase intera**: con la singola parola «ferramenta» si aggancerebbe
+>   qualunque ferramenta. Per questo `fn_text_overlap` e `supplier_confirmed_in_text` non la leggono.
+> - Riprende i POS già chiusi come «non-fornitore: carte»; mai fatture chiuse a mano, in distinta o
+>   già legate a un movimento.
+> - Se la spesa potrebbe essere di un'altra fattura aperta dello stesso fornitore non sceglie. Un
+>   movimento `pending` vale solo dopo 10 giorni e senza gemello contabilizzato (19 su NZ non sono mai
+>   passati a `booked`). L'UPDATE scrive `status = 'pagato'` di proposito: senza, su una MP01 aperta
+>   `fn_payable_auto_debit` rimette «contanti».
+> - Prova: le otto Poggesi riportate ad «aperta, contanti» si richiudono tutte come nelle
+>   correzioni a mano 611, 612 e 614.
+
 > ## RiBa da ottobre 2025 a luglio 2026: addebiti riconciliati ma scadenze «a mano» (04/12/2026)
 >
 > `NZ_ONLY_20261204_564` (gia' eseguita, il file e' la traccia). I 29 addebiti MPS «effetti

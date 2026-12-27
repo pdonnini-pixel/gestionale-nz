@@ -28705,6 +28705,7 @@ export type Database = {
           iban: string | null
           id: string
           indirizzo: string | null
+          insegne: string[] | null
           is_active: boolean | null
           is_deleted: boolean | null
           is_utility: boolean
@@ -28754,6 +28755,7 @@ export type Database = {
           iban?: string | null
           id?: string
           indirizzo?: string | null
+          insegne?: string[] | null
           is_active?: boolean | null
           is_deleted?: boolean | null
           is_utility?: boolean
@@ -28803,6 +28805,7 @@ export type Database = {
           iban?: string | null
           id?: string
           indirizzo?: string | null
+          insegne?: string[] | null
           is_active?: boolean | null
           is_deleted?: boolean | null
           is_utility?: boolean
@@ -32811,6 +32814,7 @@ export type Database = {
       rerun_bijective_reconciliation: { Args: never; Returns: Json }
       rerun_cash_card_provisional_close: { Args: never; Returns: Json }
       rerun_distinta_reconciliation: { Args: never; Returns: Json }
+      rerun_insegne_reconciliation: { Args: never; Returns: Json }
       rerun_group_reconciliation: { Args: never; Returns: Json }
       rerun_reconciliation: { Args: never; Returns: Json }
       rerun_riba_provisional_close: { Args: never; Returns: Json }
