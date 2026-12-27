@@ -145,6 +145,11 @@ Correzioni di priorità media del documento 06 del pacchetto privacy.
 - Android: `allowBackup=false`, `fullBackupContent=false`, `data_extraction_rules.xml` esclude tutto da backup e trasferimento. Vale dalla prossima build dell'app.
 - App: «Privacy e assistenza» sotto l'attivazione e in fondo alla scheda Oggi, apre `/assistenza/?da=app` (con «Torna all'app»). L'informativa andrà su quella pagina quando è validata.
 
+## turni di prova nel mese chiuso (migration 611, 23/12/2026)
+- Dicembre 2026 ha i cedolini dal 18/12 e `turni_blocca_mese_chiuso` rifiutava anche i turni delle dipendenti di prova. Patrizio ha deciso di sbloccare solo quelli, per la prova dell'app e del cellulare di badge del 28/12 a Barberino.
+- Passano solo i turni **senza piano** di una dipendente `is_demo` (`dipendenti_demo_ids()`); in modifica devono essere di prova sia il turno di prima sia quello nuovo. Turni veri e piani restano bloccati: provato su NZ in transazione annullata (modifica di un turno vero, turno vero nuovo, turno di prova passato a una persona vera: tutti rifiutati).
+- Scritti il 23/12/2026 i turni di Demo New Zago (10-18:30) e Demo Barberino (11:30-20) dal 28 al 30/12, il 31/12 tutte e due 10-18, a Barberino, pubblicati, nota «Turno di prova (app New Zago)».
+
 ## aperto
 - **Manuale per i negozi**: `docs/MANUALE_NEGOZI_PRESENZE.md` (versione del 09/11/2026, PDF con schermate inventate generato a parte). Da sistemare prima della consegna: informativa privacy (entrata dimenticata con la migration 382, PIN con la 384).
 - Ferie e permessi dall'app del dipendente (le tabelle `leave_*` esistono già).
