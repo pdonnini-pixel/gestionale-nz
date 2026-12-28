@@ -246,13 +246,13 @@ export default function ArchivioUnificato({ companyId, showToast, onApriFattura 
                           const importo = importoDi(r);
                           return (
                           <tr key={r.id} className="border-t border-slate-50 hover:bg-slate-50">
-                            <td className="px-4 py-2 text-slate-700 max-w-[320px]">
+                            <td className="px-4 py-2 text-slate-700 max-w-[240px] 2xl:max-w-[320px]">
                               <div className="truncate" title={r.titolo || r.file_name || ''}>{r.titolo || r.file_name || '—'}</div>
                               {r.file_name && r.titolo !== r.file_name && (
                                 <div className="text-[11px] text-slate-400 truncate" title={r.file_name}>{r.file_name}</div>
                               )}
                             </td>
-                            <td className="px-4 py-2 text-slate-500 max-w-[240px] truncate" title={adattaTermini(r.funzione || '', labels)}>{r.funzione ? adattaTermini(r.funzione, labels) : '—'}</td>
+                            <td className="px-4 py-2 text-slate-500 max-w-[150px] 2xl:max-w-[240px] truncate" title={adattaTermini(r.funzione || '', labels)}>{r.funzione ? adattaTermini(r.funzione, labels) : '—'}</td>
                             <td className="px-4 py-2 text-slate-600 whitespace-nowrap">{periodoLeggibile(r)}</td>
                             <td className="px-4 py-2 text-slate-600 whitespace-nowrap">
                               {caricato ? <>{caricato.giorno} <span className="text-slate-400">{caricato.ora}</span></> : '—'}
