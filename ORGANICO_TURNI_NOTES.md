@@ -1874,3 +1874,39 @@ anche con le ferie, da sole o insieme al festivo.
 - La Sede resta al conto esatto (diviso 5, mai oltre il contratto). Sotto il quarto d'ora ogni pagina dice «in linea».
 - **Piano settimanale e stampe**: fino al 22/12/2026 non toglievano i festivi chiusi né, nella colonna Ore, le ferie
   (Clementi 35 ore invece di 29,5): la proposta poteva mettere ore di troppo e lo straordinario non si vedeva.
+
+## Nel weekend vince la regola, anche oltre il contratto (Patrizio, 28/12/2026)
+
+Patrizio: «nel weekend vince la regola, anche oltre il contratto ma cercando di recuperare le ore nei feriali».
+Nata dai piani di gennaio 2027, segnalati da Denise e Veronica. In quattro casi il piano dava riposo a chi poteva
+lavorare: Rossini sabato 2 (Brugnato), Drozina sabato 2 e Astuti domenica 3 (Palmanova), Varinelli mercoledì 6
+(Franciacorta). Avevano finito le ore della settimana e l'ottimizzatore, per non andare oltre il contratto,
+le lasciava a casa. Nella settimana a cavallo con dicembre `weekendSenzaRiposi` non poteva spostare un feriale,
+perché i feriali erano nel mese chiuso.
+
+`weekendLavoranoTutte` in `src/lib/pianoMensile.ts` è l'ultimo passo di ogni settimana, dopo `allungaVersoModa`,
+nel piano del mese (`pianificaMese`) e nella proposta del piano settimanale (`PianoTurni.tsx`):
+- **Chi riceve il turno.** Ogni sabato, domenica o festivo aperto, chi può lavorare (`nonDisponibile` lascia
+  fuori ferie, permessi, accordi e riposi decisi a mano) e non ha un turno lo riceve. Il turno usa le ore che
+  restano divise fra i giorni del weekend ancora senza turno, almeno il turno minimo, messe dove mancano più
+  persone.
+- **Riposo di legge.** Contano anche i giorni dell'altro mese (`giorniGia`). Se i giorni del weekend non
+  stanno nei 6 della settimana, il turno si prende da un suo feriale quando quel giorno regge senza; se non
+  si può, la persona resta a casa.
+- **Negozio mai vuoto.** Se l'ultimo giorno che le resta serve a un altro giorno del weekend ancora vuoto,
+  lo tiene per quello e `negozioMaiScoperto` lo copre dopo.
+- **Recupero nei feriali.** Le ore oltre il contratto si recuperano nei feriali della stessa settimana,
+  accorciando di mezz'ora o un'ora un suo turno, oppure togliendolo intero. Limiti: mai sotto il turno
+  minimo, mai sotto il minimo delle fasce, mai una persona sola, mai mezz'ore nuove sotto MODA, mai il turno
+  da 7 ore e mezza pagate nei feriali. Quello che non si recupera resta straordinario. I turni fissi
+  (lunedì fisso, a mano, pubblicati, trasferte) non si toccano.
+
+Misura del 28/12/2026 sui turni salvati di gennaio 2027 (8 negozi; lunedì trattati come fissi):
+- turni aggiunti solo nei quattro casi;
+- straordinario in più: Rossini 4 ore, Drozina 1,5 (oltre il contratto della settimana a cavallo), Astuti 3,
+  Varinelli 4;
+- nessun recupero possibile in quei casi: nella settimana a cavallo i feriali sono in dicembre, e a
+  Franciacorta accorciare toglieva ore a MODA;
+- nessun giorno sotto il minimo, nessuna mezz'ora vuota, nessuno oltre i 6 giorni;
+- negli altri negozi niente cambia.
+Prove in `src/lib/weekendLavoranoTutte.test.ts`.

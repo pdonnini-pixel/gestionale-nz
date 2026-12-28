@@ -15,7 +15,7 @@ import { festivitaItaliane } from '../lib/ferieRichiesta';
 import { testoRiposi } from '../lib/quandoLavora';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AlertTriangle, CheckCircle2, ChevronLeft, ChevronRight, Copy, Info, Mail, MessageCircle, Printer, RefreshCw, Send, Trash2 } from 'lucide-react';
-import { allungaVersoModa, almenoDuePersone, attesoDelleDate, fabbisognoDaTraffico, servizioNellaSettimana, tettoDelLunedi, type StoricoTraffico } from '../lib/pianoMensile';
+import { allungaVersoModa, weekendLavoranoTutte, almenoDuePersone, attesoDelleDate, fabbisognoDaTraffico, servizioNellaSettimana, tettoDelLunedi, type StoricoTraffico } from '../lib/pianoMensile';
 import EditorTurno from './EditorTurno';
 import TurniPubblicatiTolti from './TurniPubblicatiTolti';
 import { giornoDiPubblicazione, riallineaStraordinariForti } from '../lib/straordinariDb';
@@ -726,7 +726,8 @@ export default function PianoTurni({ companyId, outletId, nomeNegozio, dati, puo
         const dopoOttimizza = ottimizzaSettimana(giorni, conDue.filter((t) => !fissiTutti.includes(t)), candidatiOtt, regole, nuoveSett, fissiTutti);
         // riposi equilibrati (30/11/2026): chi ha meno del minimo passa un turno a chi ne ha di piu', se il conto scende
         const equilibrati = nienteRiposoInFerie(giorni, riequilibraRiposi(giorni, dopoOttimizza, candidatiOtt, regole, nuoveSett, fissiTutti), candidatiOtt, regole, nuoveSett, fissiTutti);
-        const ottimizzati = applicaChiusure(giorni, allungaVersoModa(giorni, equilibrati, candidatiOtt, regole, fissiTutti), regole);
+        // nel weekend lavorano tutte, anche oltre il contratto, con le ore recuperate nei feriali (Patrizio, 28/12/2026)
+        const ottimizzati = applicaChiusure(giorni, weekendLavoranoTutte(giorni, allungaVersoModa(giorni, equilibrati, candidatiOtt, regole, fissiTutti), candidatiOtt, regole, fissiTutti, giorniFuori), regole);
         // i due turni del lunedì fisso sono turni della proposta come gli altri
         sistemati = [...ottimizzati, ...lunFissi];
       }
