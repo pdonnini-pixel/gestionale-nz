@@ -3069,7 +3069,7 @@ export const PAGE_GUIDES: PageGuide[] = [
     "sections": [
       {
         "heading": "A cosa serve questa pagina",
-        "body": "In alto ci sono due schede: \"Archivio\", dove si consultano fatture, bilanci ed estratti conto già presenti nel gestionale, e \"Conservazione Sostitutiva\", dove si controlla lo stato di conservazione a norma dei documenti fiscali per i 10 anni previsti dalla legge. I documenti mostrati in questa pagina arrivano dai caricamenti fatti nella pagina Hub Importazioni; l'unica eccezione è il pulsante \"Archivia estratto conto\" (nella sezione Estratti Conto Bancari), che permette di salvare qui il file di un estratto conto senza importarne i movimenti. Se ricarichi un file dello stesso tipo e dello stesso periodo (per esempio di nuovo l'elenco netti di ottobre), l'archivio mostra solo l'ultima versione: quella prima resta conservata ma non compare più nell'elenco, così non vedi doppioni. Vale anche per i bilanci: se ne ricarichi uno dello stesso anno e periodo, compare solo il nuovo. La colonna \"Caricato il\" dice giorno e ora (di Roma) in cui il file è stato caricato; per le distinte RiBa, nella sezione Estratti conto, la colonna \"Importo distinta\" riporta il totale scritto sulla distinta. Per le fatture elettroniche la data di caricamento non è indicata: vale la data della fattura, che si legge nel Periodo. L'archivio legge tutti i documenti, senza limite di numero: una sezione molto lunga ne mostra 500 alla volta e \"Mostra altri\", in fondo all'elenco, apre i successivi; la ricerca e il filtro per anno guardano sempre tutto."
+        "body": "In alto ci sono due schede: \"Archivio\", dove si consultano fatture, bilanci ed estratti conto già presenti nel gestionale, e \"Conservazione Sostitutiva\", dove si controllano le scadenze di conservazione delle fatture ricevute (10 anni). I documenti mostrati in questa pagina arrivano dai caricamenti fatti nella pagina Hub Importazioni; l'unica eccezione è il pulsante \"Archivia estratto conto\" (nella sezione Estratti Conto Bancari), che permette di salvare qui il file di un estratto conto senza importarne i movimenti. Se ricarichi un file dello stesso tipo e dello stesso periodo (per esempio di nuovo l'elenco netti di ottobre), l'archivio mostra solo l'ultima versione: quella prima resta conservata ma non compare più nell'elenco, così non vedi doppioni. Vale anche per i bilanci: se ne ricarichi uno dello stesso anno e periodo, compare solo il nuovo. La colonna \"Caricato il\" dice giorno e ora (di Roma) in cui il file è stato caricato; per le distinte RiBa, nella sezione Estratti conto, la colonna \"Importo distinta\" riporta il totale scritto sulla distinta. Per le fatture elettroniche la data di caricamento non è indicata: vale la data della fattura, che si legge nel Periodo. L'archivio legge tutti i documenti, senza limite di numero: una sezione molto lunga ne mostra 500 alla volta e \"Mostra altri\", in fondo all'elenco, apre i successivi; la ricerca e il filtro per anno guardano sempre tutto."
       },
       {
         "heading": "Sezione Fatture Ricevute",
@@ -3105,27 +3105,27 @@ export const PAGE_GUIDES: PageGuide[] = [
       },
       {
         "heading": "Conservazione Sostitutiva: a cosa serve",
-        "body": "I documenti fiscali (fatture elettroniche e altri documenti contabili) devono per legge essere conservati per 10 anni dalla data di emissione, secondo l'articolo 2220 del Codice Civile e il Decreto Ministeriale 17/06/2014. Questa scheda tiene sotto controllo automaticamente tutti questi documenti e segnala quando una scadenza si sta avvicinando o è già passata, così da poter intervenire in tempo."
+        "body": "Le fatture elettroniche devono per legge essere conservate per 10 anni, secondo l'articolo 2220 del Codice Civile. Questa scheda elenca tutte le fatture ricevute e ne calcola la scadenza dalla data della fattura (è quindi indicativa), senza niente da compilare. Controlla solo le date: la conservazione a norma non la fa il gestionale, va attivata sul servizio dell'Agenzia delle Entrate o affidata a un conservatore."
       },
       {
         "heading": "Come leggere e usare la scheda Conservazione Sostitutiva",
-        "body": "In alto compaiono sei numeri riassuntivi: totale documenti, quanti sono ancora \"in conservazione\" regolare, quanti \"in scadenza\" (nei prossimi 6 mesi), quanti già \"scaduti\", e quanti sono fatture rispetto a documenti generici. Sotto, una tabella elenca ogni documento con tipo, data, importo, data di fine conservazione e stato (Conservato, Scade tra X giorni, Scaduto). Per i documenti scaduti sono disponibili le azioni \"Estendi\" (prolunga la conservazione) o \"Archivia\" (li segna come chiusi/gestiti).",
+        "body": "In alto compaiono sei numeri: totale documenti, quanti sono \"da conservare\", quanti \"in scadenza\" (nei prossimi 6 mesi), quanti \"scaduti\" (i 10 anni sono passati), e quanti sono fatture rispetto a documenti generici. Sotto, una tabella elenca ogni documento con tipo (fattura ricevuta, nota di credito, autofattura), data, importo, data di fine conservazione e stato. Le righe si aprono 500 alla volta con \"Mostra altri\"; ricerca e filtri guardano sempre tutto. Se la lettura non riesce compare un riquadro rosso con \"Riprova\".",
         "steps": [
           "Passare alla scheda \"Conservazione Sostitutiva\"",
           "Controllare le card in alto per farsi un'idea generale (quanti documenti sono in scadenza o scaduti)",
-          "Usare i filtri rapidi \"Tutti / Attivi / In scadenza / Scaduti\" oppure il campo di ricerca per trovare un documento specifico",
-          "Per un documento scaduto, cliccare \"Estendi\" se serve prolungare i tempi di conservazione, oppure \"Archivia\" se è già stato gestito"
+          "Usare i filtri rapidi \"Tutti / Da conservare / In scadenza / Scaduti\" oppure il campo di ricerca per trovare un documento specifico",
+          "Per un documento scaduto già gestito, cliccare \"Archivia\": resta in elenco come \"Archiviato\" e non conta più fra gli scaduti"
         ]
       }
     ],
     "faq": [
       {
         "q": "Cos'è la Conservazione Sostitutiva e perché devo controllarla?",
-        "a": "È l'obbligo di legge di conservare fatture e altri documenti fiscali per 10 anni. Questa scheda avvisa automaticamente quando un documento sta per raggiungere la scadenza dei 10 anni, così da poter agire (estendere o archiviare) prima che il termine passi senza essere gestito."
+        "a": "È l'obbligo di legge di conservare le fatture per 10 anni. Questa scheda dice fino a quando va conservata ogni fattura ricevuta e segnala quelle vicine alla fine dei 10 anni. La conservazione a norma non la fa il gestionale: va attivata sul servizio dell'Agenzia delle Entrate o affidata a un conservatore."
       },
       {
         "q": "Cosa devo fare quando un documento risulta \"Scaduto\"?",
-        "a": "Puoi cliccare \"Estendi\" se la conservazione va prolungata, oppure \"Archivia\" se il documento è già stato gestito correttamente e non serve più tenerlo sotto osservazione in questa lista."
+        "a": "Vuol dire che i 10 anni sono passati. Quando l'hai gestito, clicca \"Archivia\": il documento resta in elenco come \"Archiviato\" e non viene cancellato."
       },
       {
         "q": "Perché alcune fatture non mostrano nessuna etichetta SDI?",
