@@ -38,6 +38,25 @@
 > - `NZ_ONLY_20261223_611` porta un numero gia' usato su `main`
 >   (`20261223_611_mese_chiuso_turni_prova`). E' gia' applicata e il «611» e' scritto nelle note sul
 >   database: si lascia com'e', qui resta la traccia.
+> - **Annullare l'abbinamento dalla Tesoreria non libera la riga della carta**:
+>   `undo_reconcile_movement` riapre la fattura e libera il movimento ma non azzera
+>   `card_transactions.payable_id`. La fattura torna aperta, il motore la salta per sempre (le righe
+>   gia' legate le esclude) e quella spesa non torna disponibile per un'altra fattura. Misurato il
+>   28/12/2026 su NZ e Zago: **zero** righe di carta agganciate a una fattura non pagata, quindi oggi
+>   non e' mai capitato. Query di controllo:
+>   `SELECT ct.id FROM card_transactions ct JOIN payables p ON p.id = ct.payable_id WHERE p.status::text <> 'pagato';`
+> - **Pagamento misto conto piu' carta**: la fattura prende il movimento di conto e il secondo ciclo
+>   cerca solo `bank_transaction_id IS NULL`, quindi la quota pagata con la carta non si appoggia mai
+>   all'addebito mensile e in `reconciliation_log` manca il suo `applied_amount`. Stessa cosa con
+>   spese su due estratti non ancora addebitati: si lega il primo addebito e il secondo si salta. La
+>   correzione sarebbe partire dalle righe di carta che non hanno ancora una riga di log per la
+>   coppia (addebito, fattura).
+>
+> **Verificato sul vivo il 28/12/2026** (NZ e Zago): `anon` e `authenticated` non possono eseguire
+> ne' `rerun_insegne_reconciliation()` ne' `run_daily_reconciliation()`; il testo delle due funzioni
+> e' identico sui due tenant (md5 `6abc2a8c…` e `55b640ac…`); `_bkp_614_poggesi` contiene esattamente
+> **4** righe `payables`, le quattro della correzione, quindi il rollback non tocca altro; su Zago
+> nessun fornitore ha insegne, percio' li' il motore non fa niente.
 
 > ## RiBa da ottobre 2025 a luglio 2026: addebiti riconciliati ma scadenze «a mano» (04/12/2026)
 >

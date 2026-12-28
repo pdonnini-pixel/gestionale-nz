@@ -1,5 +1,11 @@
 -- Rollback 612: fatture, righe della carta e movimenti tornano com'erano nel backup.
 -- Il registro (document_corrections, payable_actions) resta; il backup non si cancella.
+--
+-- PRIMA DI QUESTO ROLLBACK: eseguire il rollback della NZ_ONLY_20261227_616 (toglie
+-- l'insegna «Ferramenta Soldi» dal fornitore). Altrimenti la notte dopo
+-- rerun_insegne_reconciliation() richiude da sola le fatture che questo rollback ha
+-- riaperto, perche' le spese tornano libere e l'insegna le fa ritrovare (rilievo del
+-- revisore del database, 28/12/2026).
 BEGIN;
 UPDATE public.payables p SET
   payment_date = (b.riga->>'payment_date')::date,
