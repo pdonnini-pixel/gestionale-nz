@@ -724,7 +724,11 @@ export default function PianoTurni({ companyId, outletId, nomeNegozio, dati, puo
           ...sceltePerLaSettimana({ giorni, regole, responsabile: guidaTurni.responsabile, vice: guidaTurni.vice, riposi: riposiMotore, giorniFuori: 7 - date.length }),
         };
         // i giorni gia' lavorati nella settimana: quelli dell'altro mese e le trasferte
-        const giorniGiaConTrasferte = new Map(candidatiOtt.map((c) => [c.id, (giorniFuori.get(c.id) ?? 0) + new Set(trasferte.filter((x) => x.employeeId === c.id && date.includes(x.data)).map((x) => x.data)).size]));
+        // (giorni distinti: turni dell'altro mese e trasferte di tutta la settimana, nessun giorno conta due volte)
+        const giorniGiaConTrasferte = new Map(candidatiOtt.map((c) => [c.id, new Set([
+          ...turniAltroMese.filter((x) => x.employee_id === c.id && settimana.includes(x.data)).map((x) => x.data),
+          ...[...trasferte, ...trasferteFuori].filter((x) => x.employeeId === c.id && settimana.includes(x.data)).map((x) => x.data),
+        ]).size]));
         const dopoOttimizza = ottimizzaSettimana(giorni, conDue.filter((t) => !fissiTutti.includes(t)), candidatiOtt, regole, nuoveSett, fissiTutti);
         // riposi equilibrati (30/11/2026): chi ha meno del minimo passa un turno a chi ne ha di piu', se il conto scende
         const equilibrati = nienteRiposoInFerie(giorni, riequilibraRiposi(giorni, dopoOttimizza, candidatiOtt, regole, nuoveSett, fissiTutti), candidatiOtt, regole, nuoveSett, fissiTutti);
