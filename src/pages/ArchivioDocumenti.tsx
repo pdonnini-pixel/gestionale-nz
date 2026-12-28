@@ -12,6 +12,8 @@ import {
   ChevronDown, ChevronRight, ExternalLink
 } from 'lucide-react';
 import { supabase } from '../lib/supabase';
+import { fetchAllPaged } from '../lib/fetchAllPaged';
+import { fineConservazione, giorniAllaFine, statoConservazione, tipoFattura } from '../lib/conservazione';
 import { useAuth } from '../hooks/useAuth';
 import Tooltip from '../components/Tooltip';
 import InvoiceViewer from '../components/InvoiceViewer';
@@ -37,17 +39,13 @@ interface RetentionDoc {
   invoice_number?: string | null
   invoice_date?: string | null
   supplier_name?: string | null
-  customer_name?: string | null
-  total_amount?: number | null
-  direction?: string | null
-  sdi_status?: string | null
+  gross_amount?: number | null
+  tipo_documento?: string | null
   retention_start?: string | null
   retention_end?: string | null
   retention_status?: string | null
-  storage_path?: string | null
-  xml_file_path?: string | null
   created_at?: string | null
-  title?: string | null
+  description?: string | null
   category?: string | null
   file_name?: string | null
   file_path?: string | null
@@ -99,6 +97,7 @@ export default function ArchivioDocumenti() {
   // ── Conservazione state (invariato rispetto alla versione precedente) ──
   const [retentionDocs, setRetentionDocs] = useState<RetentionDoc[]>([]);
   const [retentionLoading, setRetentionLoading] = useState(false);
+  const [retentionErrore, setRetentionErrore] = useState<string | null>(null);
   const [retentionFilter, setRetentionFilter] = useState('all');
   const [retentionSearch, setRetentionSearch] = useState('');
 
@@ -110,49 +109,41 @@ export default function ArchivioDocumenti() {
   async function loadRetention() {
     if (!COMPANY_ID) return;
     setRetentionLoading(true);
-    const results: RetentionDoc[] = [];
+    setRetentionErrore(null);
     try {
-      // NOTE: il select include 'direction' e 'total_amount' che non sono colonne
-      // reali dello schema (BUG-001 e BUG-002 documentati): il select restituirà
-      // SelectQueryError. Cast strutturale per allinearsi ai tipi locali finché
-      // la query non viene aggiornata in un task separato.
-      const sb = supabase as unknown as { from: (t: string) => { select: (s: string) => { eq: (k: string, v: string) => { not: (k: string, op: string, v: null) => { order: (k: string, opts: { ascending: boolean }) => { limit: (n: number) => Promise<{ data: RetentionDoc[] | null }> } } } } } }
-      const { data } = await sb
-        .from('electronic_invoices')
-        .select('id, company_id, invoice_number, invoice_date, supplier_name, customer_name, total_amount, direction, sdi_status, retention_start, retention_end, retention_status, storage_path, xml_file_path, created_at')
-        .eq('company_id', COMPANY_ID)
-        .not('retention_start', 'is', null)
-        .order('retention_end', { ascending: true })
-        .limit(1000);
-      (data || []).forEach(d => results.push({ ...d, _source: 'invoice' }));
-    } catch (e: unknown) { console.warn('retention invoices:', e instanceof Error ? e.message : e); }
-    try {
-      const { data } = await supabase
-        .from('documents')
-        .select('id, company_id, title, category, file_name, file_path, storage_bucket, retention_start, retention_end, retention_status, created_at')
-        .eq('company_id', COMPANY_ID)
-        .not('retention_start', 'is', null)
-        .order('retention_end', { ascending: true })
-        .limit(1000);
-      (data || []).forEach(d => results.push({ ...(d as object), _source: 'document' } as RetentionDoc));
-    } catch (e: unknown) { console.warn('retention documents:', e instanceof Error ? e.message : e); }
-    setRetentionDocs(results);
+      // Fatture: tutte (la scadenza si ricava dalla data, vedi lib/conservazione).
+      // Documenti generici: solo quelli con una conservazione scritta a database,
+      // perché contratti e allegati non hanno l'obbligo dei 10 anni e gli XML
+      // caricati a mano sono copie senza data.
+      const [fatture, documenti] = await Promise.all([
+        fetchAllPaged<Omit<RetentionDoc, '_source'>>((da, a) => supabase
+          .from('electronic_invoices')
+          .select('id, invoice_number, invoice_date, supplier_name, gross_amount, tipo_documento, retention_start, retention_end, retention_status, created_at')
+          .eq('company_id', COMPANY_ID)
+          .order('invoice_date', { ascending: true }).order('id', { ascending: true })
+          .range(da, a), 'fatture in conservazione'),
+        fetchAllPaged<Omit<RetentionDoc, '_source'>>((da, a) => supabase
+          .from('documents')
+          .select('id, description, category, file_name, retention_start, retention_end, retention_status, created_at')
+          .eq('company_id', COMPANY_ID)
+          .not('retention_start', 'is', null)
+          .order('id', { ascending: true })
+          .range(da, a), 'documenti in conservazione'),
+      ]);
+      setRetentionDocs([
+        ...fatture.map(d => ({ ...d, _source: 'invoice' }) as RetentionDoc),
+        ...documenti.map(d => ({ ...d, _source: 'document' }) as RetentionDoc),
+      ]);
+    } catch (e: unknown) {
+      setRetentionDocs([]);
+      setRetentionErrore(e instanceof Error ? e.message : String(e));
+    }
     setRetentionLoading(false);
   }
 
-  const today = new Date();
-  const sixMonthsFromNow = new Date(today.getTime() + 180 * 86400000);
-  function getRetentionStatus(doc: RetentionDoc): 'unknown' | 'expired' | 'expiring' | 'active' {
-    if (!doc.retention_end) return 'unknown';
-    const end = new Date(doc.retention_end);
-    if (end < today) return 'expired';
-    if (end < sixMonthsFromNow) return 'expiring';
-    return 'active';
-  }
-  function daysUntilExpiry(doc: RetentionDoc) {
-    if (!doc.retention_end) return null;
-    return Math.ceil((new Date(doc.retention_end).getTime() - today.getTime()) / 86400000);
-  }
+  const oggiRoma = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Rome' }).format(new Date());
+  const getRetentionStatus = (doc: RetentionDoc) => statoConservazione(doc, oggiRoma);
+  const daysUntilExpiry = (doc: RetentionDoc) => giorniAllaFine(doc, oggiRoma);
   const retentionStats = useMemo(() => {
     const active = retentionDocs.filter(d => getRetentionStatus(d) === 'active').length;
     const expiring = retentionDocs.filter(d => getRetentionStatus(d) === 'expiring').length;
@@ -169,8 +160,7 @@ export default function ArchivioDocumenti() {
       docs = docs.filter(d =>
         (d.invoice_number || '').toLowerCase().includes(q) ||
         (d.supplier_name || '').toLowerCase().includes(q) ||
-        (d.customer_name || '').toLowerCase().includes(q) ||
-        (d.title || '').toLowerCase().includes(q) ||
+        (d.description || '').toLowerCase().includes(q) ||
         (d.file_name || '').toLowerCase().includes(q)
       );
     }
@@ -179,8 +169,10 @@ export default function ArchivioDocumenti() {
 
   async function updateRetentionStatus(docId: string, source: string, newStatus: string) {
     const table = source === 'invoice' ? 'electronic_invoices' : 'documents';
-    const { error } = await supabase.from(table).update({ retention_status: newStatus }).eq('id', docId);
+    const { data, error } = await supabase.from(table).update({ retention_status: newStatus }).eq('id', docId).select('id');
     if (error) { showToast('Errore aggiornamento: ' + error.message, 'error'); return; }
+    // Chi non ha il permesso di scrivere aggiorna zero righe, senza errore.
+    if (!data?.length) { showToast('Non hai i permessi per archiviare questo documento', 'error'); return; }
     showToast('Stato conservazione aggiornato');
     loadRetention();
   }
@@ -239,6 +231,8 @@ export default function ArchivioDocumenti() {
           docs={filteredRetention}
           stats={retentionStats}
           loading={retentionLoading}
+          errore={retentionErrore}
+          onRiprova={() => void loadRetention()}
           filter={retentionFilter}
           setFilter={setRetentionFilter}
           search={retentionSearch}
@@ -790,7 +784,9 @@ function KpiCard({ label, value, icon: Icon, color, sub }: { label: string; valu
 // ═══════════════════════════════════════════════════════════════
 
 // TODO: tighten type
-function ConservazioneTab({ docs, stats, loading, filter, setFilter, search, setSearch, getRetentionStatus, daysUntilExpiry, updateStatus }: { docs: any[]; stats: any; loading: boolean; filter: string; setFilter: (v: string) => void; search: string; setSearch: (v: string) => void; getRetentionStatus: (d: any) => string; daysUntilExpiry: (d: any) => number | null; updateStatus: (id: string, source: string, status: string) => void }) {
+function ConservazioneTab({ docs, stats, loading, errore, onRiprova, filter, setFilter, search, setSearch, getRetentionStatus, daysUntilExpiry, updateStatus }: { docs: any[]; stats: any; loading: boolean; errore: string | null; onRiprova: () => void; filter: string; setFilter: (v: string) => void; search: string; setSearch: (v: string) => void; getRetentionStatus: (d: any) => string; daysUntilExpiry: (d: any) => number | null; updateStatus: (id: string, source: string, status: string) => void }) {
+  // Righe disegnate: le altre si aprono con «Mostra altri».
+  const [quante, setQuante] = useState(500);
   return (
     <>
       <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-6 gap-3">
@@ -804,7 +800,7 @@ function ConservazioneTab({ docs, stats, loading, filter, setFilter, search, set
         <div className="bg-white rounded-xl border border-emerald-200 p-3 shadow-sm">
           <div className="flex items-center gap-2 mb-1">
             <Lock size={14} className="text-emerald-500" />
-            <span className="text-xs font-semibold text-emerald-600 uppercase">In conservazione</span>
+            <span className="text-xs font-semibold text-emerald-600 uppercase">Da conservare</span>
           </div>
           <div className="text-xl font-bold text-emerald-700">{stats.active}</div>
         </div>
@@ -842,10 +838,11 @@ function ConservazioneTab({ docs, stats, loading, filter, setFilter, search, set
       <div className="bg-blue-50 border border-blue-200 rounded-xl p-4 flex items-start gap-3">
         <ShieldCheck size={20} className="text-blue-600 shrink-0 mt-0.5" />
         <div>
-          <p className="text-sm font-semibold text-blue-900">Conservazione sostitutiva a norma</p>
+          <p className="text-sm font-semibold text-blue-900">Scadenze di conservazione</p>
           <p className="text-xs text-blue-700 mt-1">
-            I documenti fiscali (fatture elettroniche, corrispettivi, registri IVA) devono essere conservati per 10 anni dalla data di emissione,
-            secondo l'art. 2220 del Codice Civile e il D.M. 17/06/2014.
+            I documenti fiscali (fatture elettroniche, corrispettivi, registri IVA) devono essere conservati per 10 anni (art. 2220 del Codice Civile).
+            Qui trovi le fatture ricevute con la fine dei 10 anni, indicativa perché contata dalla data della fattura. La conservazione a norma non
+            la fa il gestionale: va attivata sul servizio dell'Agenzia delle Entrate o affidata a un conservatore.
           </p>
         </div>
       </div>
@@ -856,7 +853,7 @@ function ConservazioneTab({ docs, stats, loading, filter, setFilter, search, set
             <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
             <input
               type="text"
-              placeholder="Cerca per numero fattura, fornitore, cliente..."
+              placeholder="Cerca per numero fattura o fornitore..."
               value={search}
               onChange={e => setSearch(e.target.value)}
               className="w-full pl-9 pr-8 py-2 border border-slate-200 rounded-lg text-sm focus:ring-2 focus:ring-blue-500 focus:border-transparent"
@@ -870,7 +867,7 @@ function ConservazioneTab({ docs, stats, loading, filter, setFilter, search, set
           <div className="flex gap-1 bg-slate-100 rounded-lg p-0.5">
             {[
               { key: 'all', label: 'Tutti' },
-              { key: 'active', label: 'Attivi' },
+              { key: 'active', label: 'Da conservare' },
               { key: 'expiring', label: 'In scadenza' },
               { key: 'expired', label: 'Scaduti' },
             ].map(t => (
@@ -894,12 +891,20 @@ function ConservazioneTab({ docs, stats, loading, filter, setFilter, search, set
         </div>
       )}
 
-      {!loading && (
+      {!loading && errore && (
+        <div className="bg-red-50 border border-red-200 rounded-xl p-4 flex flex-wrap items-center gap-3 text-sm text-red-800">
+          <AlertCircle size={18} className="shrink-0" />
+          <span className="flex-1 min-w-[200px]">Impossibile leggere i documenti: {errore}</span>
+          <button onClick={onRiprova} className="px-3 py-1.5 rounded-lg border border-red-300 bg-white text-xs font-medium hover:bg-red-100">Riprova</button>
+        </div>
+      )}
+
+      {!loading && !errore && (
         <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
           {docs.length === 0 ? (
             <div className="text-center py-16">
               <ShieldCheck className="w-12 h-12 text-slate-300 mx-auto mb-4" />
-              <p className="text-slate-500 font-medium">Nessun documento in conservazione</p>
+              <p className="text-slate-500 font-medium">Nessun documento con questi filtri</p>
             </div>
           ) : (
             <div className="overflow-x-auto scroll-shadow-x">
@@ -916,11 +921,11 @@ function ConservazioneTab({ docs, stats, loading, filter, setFilter, search, set
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
-                  {docs.map(doc => {
+                  {docs.slice(0, quante).map(doc => {
                     const status = getRetentionStatus(doc);
                     const days = daysUntilExpiry(doc);
                     const isInvoice = doc._source === 'invoice';
-                    const name = isInvoice ? (doc.invoice_number || 'Fattura') : (doc.title || doc.file_name || 'Documento');
+                    const name = isInvoice ? (doc.invoice_number || 'Fattura') : (doc.description || doc.file_name || 'Documento');
                     return (
                       <tr key={doc._source + '-' + doc.id} className="hover:bg-slate-50/60 group">
                         <td className="px-4 py-3">
@@ -931,10 +936,8 @@ function ConservazioneTab({ docs, stats, loading, filter, setFilter, search, set
                             <div className="min-w-0">
                               <Tooltip content={name}><div className="text-sm font-medium text-slate-800 truncate max-w-xs">{name}</div></Tooltip>
                               {isInvoice && (
-                                <Tooltip content={(doc.direction === 'inbound' ? doc.supplier_name : doc.customer_name) ?? ''}>
-                                  <div className="text-xs text-slate-400 truncate">
-                                    {doc.direction === 'inbound' ? doc.supplier_name : doc.customer_name}
-                                  </div>
+                                <Tooltip content={doc.supplier_name ?? ''}>
+                                  <div className="text-xs text-slate-400 truncate max-w-xs">{doc.supplier_name}</div>
                                 </Tooltip>
                               )}
                             </div>
@@ -942,21 +945,26 @@ function ConservazioneTab({ docs, stats, loading, filter, setFilter, search, set
                         </td>
                         <td className="px-4 py-3">
                           <span className={`text-xs font-medium px-2 py-0.5 rounded-full ${isInvoice ? 'bg-violet-50 text-violet-700' : 'bg-slate-100 text-slate-600'}`}>
-                            {isInvoice ? (doc.direction === 'inbound' ? 'Fatt. passiva' : 'Fatt. attiva') : 'Documento'}
+                            {isInvoice ? tipoFattura(doc.tipo_documento) : 'Documento'}
                           </span>
                         </td>
                         <td className="px-4 py-3 text-sm text-slate-600">{formatDate(doc.invoice_date || doc.created_at)}</td>
-                        <td className="px-4 py-3 text-sm font-medium text-slate-800">{doc.total_amount ? formatCurrency(doc.total_amount) : '-'}</td>
-                        <td className="px-4 py-3 text-sm text-slate-600">{formatDate(doc.retention_end)}</td>
+                        <td className="px-4 py-3 text-sm font-medium text-slate-800">{formatCurrency(doc.gross_amount)}</td>
+                        <td className="px-4 py-3 text-sm text-slate-600">{formatDate(fineConservazione(doc))}</td>
                         <td className="px-4 py-3">
                           {status === 'active' && (
                             <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium bg-emerald-50 text-emerald-700 border border-emerald-200">
-                              <Lock size={10} /> Conservato
+                              <Lock size={10} /> Da conservare
                             </span>
                           )}
                           {status === 'expiring' && (
                             <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium bg-amber-50 text-amber-700 border border-amber-200">
                               <AlertTriangle size={10} /> Scade tra {days}gg
+                            </span>
+                          )}
+                          {status === 'archived' && (
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium bg-slate-50 text-slate-600 border border-slate-200">
+                              Archiviato
                             </span>
                           )}
                           {status === 'expired' && (
@@ -967,17 +975,9 @@ function ConservazioneTab({ docs, stats, loading, filter, setFilter, search, set
                         </td>
                         <td className="px-4 py-3 text-right">
                           <div className="flex items-center justify-end gap-1 opacity-100 md:opacity-0 md:group-hover:opacity-100 transition">
-                            {status === 'expired' && doc.retention_status !== 'extended' && (
-                              <button
-                                onClick={() => updateStatus(doc.id, doc._source, 'extended')}
-                                className="px-2 py-1 rounded-lg text-xs font-medium bg-blue-50 text-blue-700 hover:bg-blue-100 border border-blue-200"
-                              >
-                                Estendi
-                              </button>
-                            )}
                             {status === 'expired' && (
                               <button
-                                onClick={() => updateStatus(doc.id, doc._source, 'dismissed')}
+                                onClick={() => updateStatus(doc.id, doc._source, 'archived')}
                                 className="px-2 py-1 rounded-lg text-xs font-medium bg-slate-50 text-slate-600 hover:bg-slate-100 border border-slate-200"
                               >
                                 Archivia
@@ -990,6 +990,14 @@ function ConservazioneTab({ docs, stats, loading, filter, setFilter, search, set
                   })}
                 </tbody>
               </table>
+              {docs.length > quante && (
+                <div className="px-4 py-2 text-xs text-slate-500 bg-slate-50 border-t border-slate-100 flex items-center gap-3">
+                  <span>Mostrati {quante} documenti su {docs.length}.</span>
+                  <button onClick={() => setQuante(q => q + 500)} className="px-2.5 py-1 rounded-lg border border-slate-300 bg-white text-blue-600 hover:bg-blue-50">
+                    Mostra altri {Math.min(500, docs.length - quante)}
+                  </button>
+                </div>
+              )}
             </div>
           )}
         </div>
