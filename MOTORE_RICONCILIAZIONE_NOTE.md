@@ -34,11 +34,31 @@ nessuna fattura lasciata aperta, solo il pagamento attribuito alla rata vicina i
 quella giusta. A gennaio l'addebito della rata di gennaio trovera' il posto occupato e
 probabilmente finira' su quella di dicembre: uno scambio, non una perdita.
 
-**La correzione naturale**, se Patrizio la vuole: quando le date fattura sono uguali, decidere
-sulla **scadenza** (`due_date`), che e' il campo che distingue una rata dall'altra. Si aggiunge
-alla sottoquery della 594 come secondo criterio, con la stessa forma: cede il posto solo a chi e'
-**strettamente** piu' vicino, prima per data fattura e, a parita', per scadenza. Finche' non lo
-decide lui il motore resta com'e': il difetto non muove un centesimo.
+**Corretto il 28/12/2026**, con il via libera di Patrizio, dalla
+`20261228_617_rata_piu_vicina_quando_la_data_fattura_e_uguale` (NZ + Zago, innesto sul testo
+vivo): quando le date fattura sono uguali decide la **scadenza**, che e' il campo che distingue
+una rata dall'altra. Due livelli, tutti e due **stretti**: prima la data fattura, a parita' la
+scadenza, e a parita' piena resta l'ordine di prima, cosi' nessuna coppia si blocca a vicenda.
+
+**Verifiche.** Sul caso vero, con la regola nuova la rata del 20/01 cede il posto (quella del
+20/12 e' a un giorno dal movimento) e la rata del 20/12 non cede a nessuno. Esecuzione vera del
+motore dentro una transazione poi annullata: su NZ **le stesse 2 coppie di prima, in 4,0 secondi**
+(erano 3,7-3,9 senza il livello nuovo), su Zago nessuna coppia e **nessuna scadenza che cede il
+posto** per la regola nuova. Impronta uguale sui due tenant: 507 funzioni,
+`cde3afc9f63d3d30d1c8f9741070c720`.
+
+**Una trappola di lettura, da ricordare.** Stamattina la misura approssimata con una LATERAL
+diceva «1 coppia» su Zago, e dopo la 617 il motore vero ne dava 0: sembrava una regressione. Non
+lo era: la LATERAL non ripete tutte le condizioni del giro (la 366 sul numero in causale, il
+beneficiario della 444, le coppie escluse, le condizioni della 594 e della 595), quindi **conta
+piu' coppie di quante il motore ne faccia**. Il confronto giusto e' motore contro motore, nella
+stessa transazione annullata, oppure la verifica mirata: «esiste una scadenza che cede il posto
+per la regola nuova?». Su Zago la risposta e' no, e questo chiude il dubbio. Non confondere mai
+la misura che somiglia al criterio con il criterio.
+
+**Gli agganci gia' fatti non cambiano**: il movimento del 21/12 resta sulla rata di gennaio,
+perche' e' gia' riconciliato e il motore non lo riguarda piu'. Spostarlo sarebbe una correzione di
+dati a parte, come e' stato per VAIMO.
 
 ## Controllo settimanale del 21/12/2026: parita' rotta da una migration mai committata
 
