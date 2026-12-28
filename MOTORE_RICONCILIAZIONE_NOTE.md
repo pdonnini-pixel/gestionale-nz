@@ -106,9 +106,26 @@ vicina). Misurato: in tutto lo storico **un caso solo**, Tanesini 8/1791, e li' 
 da una **distinta** (il PDF della banca dice quali effetti contiene), quindi decide il documento,
 non la vicinanza. Nessun caso vero di pagamento in ritardo finito sulla rata sbagliata.
 
-**Gli agganci gia' fatti non cambiano**: il movimento del 21/12 resta sulla rata di gennaio,
-perche' e' gia' riconciliato e il motore non lo riguarda piu'. Spostarlo sarebbe una correzione di
-dati a parte, come e' stato per VAIMO.
+**L'aggancio spostato il 28/12/2026**, su richiesta di Patrizio («sposta l'aggancio»), dalla
+`NZ_ONLY_20261228_620_torino_sdd_sulla_rata_di_dicembre`. Il motore da solo non ci arrivava: il
+movimento e' gia' riconciliato, quindi non e' piu' fra i candidati. Com'era: l'SDD del 21/12 da
+452,82 (451,82 piu' 1,00 di commissione) sulla rata del **20/01/2027**, e quella del **20/12**
+«pagata provvisoria» senza movimento (`is_provisional_paid`, il segno dei RID arrivati a scadenza
+senza addebito). Com'e' adesso: la rata del 20/12 e' pagata davvero con quel movimento il 21/12,
+non piu' provvisoria; quella del 20/01/2027 e' tornata **aperta** (`da_pagare`, importo pagato a
+zero) e aspetta il suo addebito. Qui la regola «un aggancio tolto non riapre la scadenza» non
+valeva: la rata di gennaio era chiusa **solo** da quell'aggancio, non da un pagamento suo.
+
+La riga di log dell'aggancio sbagliato e' passata a `rejected`; quella della coppia giusta
+**esisteva gia'** (il motore l'aveva proposta e poi messa da parte come `superseded`, perche' il
+movimento risultava gia' abbinato) ed e' tornata `applied` con il suo importo, invece di crearne
+una nuova. Il movimento punta alla rata del 20/12.
+
+**Controlli dopo lo spostamento**: la fattura 2084 ha 903,63 pagati su 1.355,45 e un residuo di
+451,82, cioe' la rata di gennaio; una sola riga `applied` per quel movimento; **nessun movimento
+libero** da dicembre in poi con quell'importo, quindi la rata riaperta non rischia un aggancio
+sbagliato prima del 20/01; i tre backup sono chiusi ad `anon` e `authenticated` con la RLS accesa;
+il motore a vuoto fa le stesse 2 coppie di prima, quindi non tocca la rata riaperta.
 
 ## Controllo settimanale del 21/12/2026: parita' rotta da una migration mai committata
 
