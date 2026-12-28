@@ -1,3 +1,88 @@
+## Controllo settimanale del 28/12/2026: pulito, e il bordo che resta sulle rate
+
+**Esito.** Sette giri del cron `reconcile-recurring-daily`, tutti riusciti, fra 49 e 50 secondi:
+**la regola nuova della 594 e 595 non e' costata niente** (prima del cambiamento erano 46-52).
+Nessun giro fallito in tutta la settimana, su nessun cron. 25 agganci applicati, 4 proposte nuove
+`to_confirm`, 2 sostituite. Controllo d'insieme sulle 22 fatture toccate: nessuna pagata piu' del
+dovuto, nessun residuo negativo, nessuna «pagato» con residuo, nessuna aperta senza residuo.
+Parita' NZ/Zago identica: **507 funzioni, impronta `456703b2c1207926e814e5a57e0eadab`** su tutti
+e due (16 funzioni in piu' rispetto alla settimana scorsa, aggiunte da altre sessioni, e arrivate
+su tutti e due).
+
+**Gli agganci tengono.** Nessuno su causale anonima. I 7 addebiti SDD (Torino Fashion Village,
+Wind Tre, Fastweb, Enel, ENEGAN) hanno il fornitore scritto in causale e tornano al centesimo
+con l'euro di commissione: i due SDD di ENEGAN sommano cinque e due fatture esatte
+(2.095,83 + 1,00 e 1.644,99 + 1,00). UnipolTech ha il numero di fattura in causale. I dieci di
+POGGESI (Ferramenta Soldi) nascono dalle migration 612 e 614 di un'altra sessione e dall'estratto
+della carta: sono pagamenti al banco che compongono la fattura del mese, e ogni fattura torna
+esatta (433 = 29,60 + 19,20, 833 = 12,00 + 7,00, 1901 = 28,25 + 54,00, e cosi' via). Le 8
+proposte `to_confirm` ferme aspettano per un motivo buono: l'euro di commissione SDD o un
+beneficiario non confermato. Nessun movimento resta appeso per colpa della regola nuova: dei 7
+movimenti non riconciliati degli ultimi dieci giorni, **nessuno** ha una scadenza aperta dello
+stesso importo.
+
+**Il bordo che resta: le rate della stessa fattura.** La regola della 594 sceglie la scadenza con
+la **data fattura** piu' vicina al movimento. Le rate di una stessa fattura hanno tutte la stessa
+data fattura, quindi fra loro la regola non decide niente e vince l'ordine del giro. Questa
+settimana e' successo con **Torino Fashion Village, fattura 2084** in tre rate da 451,82: l'SDD
+del 21/12 e' finito sulla rata del **20/01/2027**, mentre quella del **20/12** e' rimasta senza
+movimento (pagata, ma senza il suo addebito). Misura su tutta la storia di quel percorso: **101
+agganci, 3 su una rata la cui scadenza non era la piu' vicina al movimento** (Colette 292/2026
+con due rate a tre settimane, DWS 26VAL-1129 con due rate a tre giorni, e questa). In tutti e tre
+i casi sono **rate della stessa fattura e dello stesso importo**: nessun importo sbagliato,
+nessuna fattura lasciata aperta, solo il pagamento attribuito alla rata vicina invece che a
+quella giusta. A gennaio l'addebito della rata di gennaio trovera' il posto occupato e
+probabilmente finira' su quella di dicembre: uno scambio, non una perdita.
+
+**Corretto il 28/12/2026**, con il via libera di Patrizio, dalla
+`20261228_617_rata_piu_vicina_quando_la_data_fattura_e_uguale` (NZ + Zago, innesto sul testo
+vivo): a parita' di **distanza** della data fattura dal movimento decide la **scadenza**, che e' il
+campo che distingue una rata dall'altra (il confronto e' sulla distanza, non sull'uguaglianza
+delle date: due fatture a cinque giorni prima e cinque giorni dopo il movimento passano anche loro
+al secondo livello). Due livelli, tutti e due **stretti**: prima la data fattura, a parita' la
+scadenza, e a parita' piena resta l'ordine di prima, cosi' nessuna coppia si blocca a vicenda.
+
+**Verifiche.** Sul caso vero, con la regola nuova la rata del 20/01 cede il posto (quella del
+20/12 e' a un giorno dal movimento) e la rata del 20/12 non cede a nessuno. Esecuzione vera del
+motore dentro una transazione poi annullata: su NZ **le stesse 2 coppie di prima, in 4,0 secondi**
+(erano 3,7-3,9 senza il livello nuovo), su Zago nessuna coppia e **nessuna scadenza che cede il
+posto** per la regola nuova. Impronta uguale sui due tenant: 507 funzioni,
+`cde3afc9f63d3d30d1c8f9741070c720`.
+
+**Una trappola di lettura, da ricordare.** Stamattina la misura approssimata con una LATERAL
+diceva «1 coppia» su Zago, e dopo la 617 il motore vero ne dava 0: sembrava una regressione. Non
+lo era: la LATERAL non ripete tutte le condizioni del giro (la 366 sul numero in causale, il
+beneficiario della 444, le coppie escluse, le condizioni della 594 e della 595), quindi **conta
+piu' coppie di quante il motore ne faccia**. Il confronto giusto e' motore contro motore, nella
+stessa transazione annullata, oppure la verifica mirata: «esiste una scadenza che cede il posto
+per la regola nuova?». Su Zago la risposta e' no, e questo chiude il dubbio. Non confondere mai
+la misura che somiglia al criterio con il criterio.
+
+**Dove la regola NON arriva, e il motivo** (rilievo del revisore del database, misurato subito).
+Il confronto della 594 e della 617 si salta del tutto quando la causale **cita il numero della
+fattura**: e' la prova piu' forte, ma le rate di una stessa fattura hanno tutte lo **stesso
+numero**, quindi la citazione non distingue una rata dall'altra e torna a decidere l'ordine del
+giro. Misura su tutto lo storico: le rate agganciate a un movimento che cita il loro numero sono
+**35**, e fra queste **4** avevano una sorella con la scadenza piu' vicina (Torino Fashion Village
+2084, Wolf Group 357, DWS 26VAL-1129, Colette 292/2026). Tre delle quattro sono le stesse gia'
+contate sopra: la misura non cambia di scala, sono sempre scambi fra rate della stessa fattura e
+dello stesso importo, senza un centesimo sbagliato. Da notare che in due casi la «citazione» non
+e' nemmeno vera: nel SDD di Torino Fashion Village il numero riconosciuto sta dentro il codice del
+mandato, non e' il numero della fattura. **La correzione sarebbe stretta**: chi ha il numero
+citato salta il confronto solo se nessuna sorella libera, con lo stesso numero e lo stesso
+importo, ha la scadenza piu' vicina. Non e' stata fatta: aspetta una parola di Patrizio.
+
+**E una cosa che sembrava un difetto e non lo era**: il revisore del codice ha chiesto che cosa
+succede a un pagamento in ritardo quando una rata piu' vecchia e' ancora aperta (la convenzione
+contabile vorrebbe chiudere prima la piu' vecchia, la regola nuova sceglie la scadenza piu'
+vicina). Misurato: in tutto lo storico **un caso solo**, Tanesini 8/1791, e li' l'aggancio nasce
+da una **distinta** (il PDF della banca dice quali effetti contiene), quindi decide il documento,
+non la vicinanza. Nessun caso vero di pagamento in ritardo finito sulla rata sbagliata.
+
+**Gli agganci gia' fatti non cambiano**: il movimento del 21/12 resta sulla rata di gennaio,
+perche' e' gia' riconciliato e il motore non lo riguarda piu'. Spostarlo sarebbe una correzione di
+dati a parte, come e' stato per VAIMO.
+
 ## Controllo settimanale del 21/12/2026: parita' rotta da una migration mai committata
 
 **Esito.** Sette giri del cron `reconcile-recurring-daily`, tutti riusciti, fra 46 e 49 secondi;
