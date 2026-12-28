@@ -1,3 +1,45 @@
+## Controllo settimanale del 28/12/2026: pulito, e il bordo che resta sulle rate
+
+**Esito.** Sette giri del cron `reconcile-recurring-daily`, tutti riusciti, fra 49 e 50 secondi:
+**la regola nuova della 594 e 595 non e' costata niente** (prima del cambiamento erano 46-52).
+Nessun giro fallito in tutta la settimana, su nessun cron. 25 agganci applicati, 4 proposte nuove
+`to_confirm`, 2 sostituite. Controllo d'insieme sulle 22 fatture toccate: nessuna pagata piu' del
+dovuto, nessun residuo negativo, nessuna «pagato» con residuo, nessuna aperta senza residuo.
+Parita' NZ/Zago identica: **507 funzioni, impronta `456703b2c1207926e814e5a57e0eadab`** su tutti
+e due (16 funzioni in piu' rispetto alla settimana scorsa, aggiunte da altre sessioni, e arrivate
+su tutti e due).
+
+**Gli agganci tengono.** Nessuno su causale anonima. I 7 addebiti SDD (Torino Fashion Village,
+Wind Tre, Fastweb, Enel, ENEGAN) hanno il fornitore scritto in causale e tornano al centesimo
+con l'euro di commissione: i due SDD di ENEGAN sommano cinque e due fatture esatte
+(2.095,83 + 1,00 e 1.644,99 + 1,00). UnipolTech ha il numero di fattura in causale. I dieci di
+POGGESI (Ferramenta Soldi) nascono dalle migration 612 e 614 di un'altra sessione e dall'estratto
+della carta: sono pagamenti al banco che compongono la fattura del mese, e ogni fattura torna
+esatta (433 = 29,60 + 19,20, 833 = 12,00 + 7,00, 1901 = 28,25 + 54,00, e cosi' via). Le 8
+proposte `to_confirm` ferme aspettano per un motivo buono: l'euro di commissione SDD o un
+beneficiario non confermato. Nessun movimento resta appeso per colpa della regola nuova: dei 7
+movimenti non riconciliati degli ultimi dieci giorni, **nessuno** ha una scadenza aperta dello
+stesso importo.
+
+**Il bordo che resta: le rate della stessa fattura.** La regola della 594 sceglie la scadenza con
+la **data fattura** piu' vicina al movimento. Le rate di una stessa fattura hanno tutte la stessa
+data fattura, quindi fra loro la regola non decide niente e vince l'ordine del giro. Questa
+settimana e' successo con **Torino Fashion Village, fattura 2084** in tre rate da 451,82: l'SDD
+del 21/12 e' finito sulla rata del **20/01/2027**, mentre quella del **20/12** e' rimasta senza
+movimento (pagata, ma senza il suo addebito). Misura su tutta la storia di quel percorso: **101
+agganci, 3 su una rata la cui scadenza non era la piu' vicina al movimento** (Colette 292/2026
+con due rate a tre settimane, DWS 26VAL-1129 con due rate a tre giorni, e questa). In tutti e tre
+i casi sono **rate della stessa fattura e dello stesso importo**: nessun importo sbagliato,
+nessuna fattura lasciata aperta, solo il pagamento attribuito alla rata vicina invece che a
+quella giusta. A gennaio l'addebito della rata di gennaio trovera' il posto occupato e
+probabilmente finira' su quella di dicembre: uno scambio, non una perdita.
+
+**La correzione naturale**, se Patrizio la vuole: quando le date fattura sono uguali, decidere
+sulla **scadenza** (`due_date`), che e' il campo che distingue una rata dall'altra. Si aggiunge
+alla sottoquery della 594 come secondo criterio, con la stessa forma: cede il posto solo a chi e'
+**strettamente** piu' vicino, prima per data fattura e, a parita', per scadenza. Finche' non lo
+decide lui il motore resta com'e': il difetto non muove un centesimo.
+
 ## Controllo settimanale del 21/12/2026: parita' rotta da una migration mai committata
 
 **Esito.** Sette giri del cron `reconcile-recurring-daily`, tutti riusciti, fra 46 e 49 secondi;
