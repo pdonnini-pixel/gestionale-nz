@@ -11,9 +11,12 @@
 -- (is_provisional_paid, il segno dei RID arrivati a scadenza senza movimento), mentre
 -- quella di gennaio risultava pagata con un mese di anticipo.
 -- La causa nel motore l'hanno corretta la 617 (a parita' di data fattura decide la
--- scadenza) e la 618 con la 619 (il numero citato non salta il confronto fra rate: qui
--- la «citazione» era per giunta falsa, il numero riconosciuto stava dentro il codice
--- del mandato E10.07362100484). Questa migration sposta l'aggancio dove va.
+-- scadenza) e la 618 con la 619 (il numero citato non salta il confronto fra rate).
+-- La citazione, qui, e' verissima: la causale dice «FATT. EMESSE 9/2084 DEL 04-11-2026
+-- SCADENZA 20-12-2026». Proprio per questo non bastava: il numero dice quale FATTURA,
+-- non quale rata, e le tre rate portano lo stesso numero. (La scadenza scritta in
+-- causale sarebbe la prova diretta, ma oggi il motore non la legge: vedi la nota.)
+-- Questa migration sposta l'aggancio dove va.
 --
 -- COSA FA:
 --   1. backup delle tre rate, del movimento e delle tre righe di log (fuori dall'API);
@@ -41,6 +44,11 @@ SELECT * FROM public.payables
               '98fe5b54-b317-4b4c-93ed-6224054dfdc4',
               'de3af084-f04f-4f1f-a670-83a09329ad70');
 
+-- Tre righe di log: quella dell'aggancio sbagliato (da9a31f8), quella della coppia
+-- giusta messa da parte (176fc201) e, per completezza del quadro, una vecchia proposta
+-- fuzzy sulla rata di dicembre nata da un F24 del 16/12 (af29aec5, gia' 'superseded'):
+-- questa la 620 non la tocca, sta nel backup solo perche' chi guardera' domani trovi
+-- tutto il log di quelle righe in un posto solo.
 CREATE TABLE IF NOT EXISTS public._bkp_torino_620_log_20261228 AS
 SELECT * FROM public.reconciliation_log
  WHERE id IN ('da9a31f8-8f7e-4400-8cd6-de61db4667e0',

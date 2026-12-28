@@ -4,9 +4,11 @@
 -- della 617 si salta del tutto quando la causale cita il numero della fattura: e' la
 -- prova piu' forte. Ma le rate di una stessa fattura hanno tutte lo **stesso numero**,
 -- quindi fra loro la citazione non distingue niente e torna a decidere l'ordine del
--- giro. Esempi veri: Wolf Group 357 («CF-357» in causale), Colette 292/2026 («CF 292»),
--- e due SDD dove il numero riconosciuto stava dentro il codice del mandato (Torino
--- Fashion Village 2084, DWS 26VAL-1129).
+-- giro. Esempi veri: Wolf Group 357 («CF-357» e «SALDO FATTURA 357» in causale),
+-- Colette 292/2026 («CF 292»), Torino Fashion Village 2084 («FATT. EMESSE 9/2084») e
+-- DWS 26VAL-1129 («Fattura NEW ZAGO SRL ,26VAL-1129», su tre SDD identici: sono le tre
+-- rate). Le citazioni sono tutte vere: il punto non e' che il motore legga male, e' che
+-- il numero della fattura non distingue una rata dall'altra.
 --
 -- MISURA (28/12/2026, su NZ): le rate agganciate a un movimento che cita il loro
 -- numero sono **35**, e fra queste **4** avevano una sorella libera con la scadenza
