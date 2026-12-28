@@ -11,6 +11,7 @@ import { useCompanyLabels } from '../../hooks/useCompanyLabels';
 import { adattaTermini } from '../../lib/terminiPdv';
 import { ChevronDown, ChevronRight, ExternalLink, Search, FolderOpen, RefreshCw } from 'lucide-react';
 import { supabase } from '../../lib/supabase';
+import { fetchAllPaged } from '../../lib/fetchAllPaged';
 import { formatEuro } from '../../lib/cashClosings';
 import { giornoOraRoma } from '../../lib/storicoDistinte';
 
@@ -53,6 +54,11 @@ const caricatoLeggibile = (r: RigaArchivio) => {
   return { giorno: giorno.split('-').reverse().join('/'), ora };
 };
 
+const messaggio = (e: unknown) => (e instanceof Error ? e.message : String(e));
+
+// Righe disegnate alla volta in una sezione: le altre si aprono col pulsante.
+const PASSO = 500;
+
 export default function ArchivioUnificato({ companyId, showToast, onApriFattura }: {
   companyId?: string;
   showToast: (msg: string, type?: string) => void;
@@ -63,6 +69,7 @@ export default function ArchivioUnificato({ companyId, showToast, onApriFattura 
   // Totale scritto sulla distinta RiBa, per id del file archiviato (import_documents).
   const [importi, setImporti] = useState<Map<string, number>>(new Map());
   const [caricando, setCaricando] = useState(false);
+  const [mostrate, setMostrate] = useState<Record<string, number>>({});
   const [aperte, setAperte] = useState<Set<string>>(new Set());
   const [anno, setAnno] = useState('tutti');
   const [ricerca, setRicerca] = useState('');
@@ -71,48 +78,50 @@ export default function ArchivioUnificato({ companyId, showToast, onApriFattura 
   const carica = useCallback(async () => {
     if (!companyId) return;
     setCaricando(true);
-    const { data, error } = await supabase
-      .from('v_archivio_documenti')
-      .select('id, sezione, titolo, file_name, storage_bucket, storage_path, ha_file, anno, mese, funzione, fonte, riferimento_id, data, file_size')
-      .eq('company_id', companyId)
-      .order('data', { ascending: false })
-      .limit(5000);
-    if (error) showToast(`Impossibile leggere l'archivio: ${error.message}`, 'error');
+    // Il server risponde al massimo 1.000 righe per richiesta, senza errore: con
+    // .limit(5000) New Zago (2.786 documenti) perdeva le fatture più vecchie e il
+    // bilancio. Si legge a pagine finché l'archivio è finito (28/12/2026).
+    let tutte: RigaArchivio[];
+    try {
+      tutte = await fetchAllPaged<RigaArchivio>((da, a) => supabase
+        .from('v_archivio_documenti')
+        .select('id, sezione, titolo, file_name, storage_bucket, storage_path, ha_file, anno, mese, funzione, fonte, riferimento_id, data, file_size')
+        .eq('company_id', companyId)
+        .order('data', { ascending: false })
+        .order('id', { ascending: true })
+        .range(da, a), 'archivio documenti');
+    } catch (e: unknown) {
+      showToast(`Impossibile leggere l'archivio: ${messaggio(e)}`, 'error');
+      setCaricando(false);
+      return;
+    }
     // Un file ricaricato per lo stesso periodo sostituisce il precedente
     // (sostituisciPrecedenti in archivioFile.ts): il vecchio resta nel database,
     // marcato, ma qui si mostra solo la versione corrente (Zago 16/11/2026: lo
-    // stesso «Elenco netti» compariva due volte).
-    const { data: vecchi, error: errVecchi } = await supabase
-      .from('import_documents')
-      .select('id')
-      .eq('company_id', companyId)
-      .not('superseded_at', 'is', null)
-      .limit(5000);
-    if (errVecchi) console.warn('[archivio] versioni sostituite non lette, le mostro tutte:', errVecchi.message);
-    const sostituiti = new Set(((vecchi || []) as { id: string }[]).map((v) => v.id));
-    // Anche un bilancio ricaricato segna il precedente come 'sostituito'
-    // (ContoEconomico, nessuna cancellazione): in archivio resta solo il corrente.
-    const { data: bilVecchi, error: errBil } = await supabase
-      .from('balance_sheet_imports')
-      .select('id')
-      .eq('company_id', companyId)
-      .eq('status', 'sostituito')
-      .limit(5000);
-    if (errBil) console.warn('[archivio] bilanci sostituiti non letti, li mostro tutti:', errBil.message);
-    const bilSostituiti = new Set(((bilVecchi || []) as { id: string }[]).map((v) => v.id));
-    const { data: distinte, error: errDist } = await supabase
-      .from('riba_distinte')
-      .select('import_document_id, declared_total')
-      .eq('company_id', companyId)
-      .not('import_document_id', 'is', null)
-      .limit(5000);
-    if (errDist) console.warn('[archivio] importi delle distinte non letti:', errDist.message);
+    // stesso «Elenco netti» compariva due volte). Anche un bilancio ricaricato
+    // segna il precedente come 'sostituito' (ContoEconomico, nessuna
+    // cancellazione). Se una di queste letture fallisce l'elenco esce comunque.
+    const [vecchi, bilVecchi, distinte] = await Promise.all([
+      fetchAllPaged<{ id: string }>((da, a) => supabase
+        .from('import_documents').select('id').eq('company_id', companyId)
+        .not('superseded_at', 'is', null).order('id').range(da, a), 'versioni sostituite')
+        .catch((e: unknown) => { console.warn('[archivio] versioni sostituite non lette, le mostro tutte:', messaggio(e)); return []; }),
+      fetchAllPaged<{ id: string }>((da, a) => supabase
+        .from('balance_sheet_imports').select('id').eq('company_id', companyId)
+        .eq('status', 'sostituito').order('id').range(da, a), 'bilanci sostituiti')
+        .catch((e: unknown) => { console.warn('[archivio] bilanci sostituiti non letti, li mostro tutti:', messaggio(e)); return []; }),
+      fetchAllPaged<{ import_document_id: string | null; declared_total: number | null }>((da, a) => supabase
+        .from('riba_distinte').select('import_document_id, declared_total').eq('company_id', companyId)
+        .not('import_document_id', 'is', null).order('id').range(da, a), 'importi distinte')
+        .catch((e: unknown) => { console.warn('[archivio] importi delle distinte non letti:', messaggio(e)); return []; }),
+    ]);
+    const sostituiti = new Set(vecchi.map((v) => v.id));
+    const bilSostituiti = new Set(bilVecchi.map((v) => v.id));
     const perFile = new Map<string, number>();
-    ((distinte || []) as { import_document_id: string | null; declared_total: number | null }[]).forEach((d) => {
+    distinte.forEach((d) => {
       if (d.import_document_id && d.declared_total != null) perFile.set(d.import_document_id, Number(d.declared_total));
     });
     setImporti(perFile);
-    const tutte = ((data as unknown) as RigaArchivio[]) || [];
     setRighe(tutte.filter((r) => {
       if (!r.riferimento_id) return true;
       if (r.fonte === 'import_documents' && sostituiti.has(r.riferimento_id)) return false;
@@ -208,6 +217,7 @@ export default function ArchivioUnificato({ companyId, showToast, onApriFattura 
         <div className="space-y-3">
           {sezioni.map(([sezione, elenco]) => {
             const aperta = aperte.has(sezione);
+            const quante = mostrate[sezione] ?? PASSO;
             const conImporti = elenco.some(r => importoDi(r) != null);
             const senzaFile = elenco.filter(r => !r.ha_file).length;
             return (
@@ -241,7 +251,7 @@ export default function ArchivioUnificato({ companyId, showToast, onApriFattura 
                         </tr>
                       </thead>
                       <tbody>
-                        {elenco.slice(0, 500).map(r => {
+                        {elenco.slice(0, quante).map(r => {
                           const caricato = caricatoLeggibile(r);
                           const importo = importoDi(r);
                           return (
@@ -272,9 +282,13 @@ export default function ArchivioUnificato({ companyId, showToast, onApriFattura 
                         })}
                       </tbody>
                     </table>
-                    {elenco.length > 500 && (
-                      <div className="px-4 py-2 text-xs text-slate-500 bg-slate-50 border-t border-slate-100">
-                        Mostrati i 500 più recenti su {elenco.length}. Restringi con l&rsquo;anno o la ricerca.
+                    {elenco.length > quante && (
+                      <div className="px-4 py-2 text-xs text-slate-500 bg-slate-50 border-t border-slate-100 flex items-center gap-3">
+                        <span>Mostrati {quante} documenti su {elenco.length}.</span>
+                        <button onClick={() => setMostrate(m => ({ ...m, [sezione]: quante + PASSO }))}
+                          className="px-2.5 py-1 rounded-lg border border-slate-300 bg-white text-blue-600 hover:bg-blue-50">
+                          Mostra altri {Math.min(PASSO, elenco.length - quante)}
+                        </button>
                       </div>
                     )}
                   </div>
