@@ -79,11 +79,25 @@ Una parentesi di troppo, al primo tentativo, ha fatto rispondere a Postgres «sy
 near ")"»: la transazione si e' annullata da sola e nessun database e' rimasto a meta'. La
 parentesi in piu' del ramo del numero citato si chiude **dentro** il ramo, non in fondo al blocco.
 
-**Verifiche della 618.** Impronta uguale sui due tenant dopo l'innesto: 507 funzioni,
-`08b7320540ca5495cc1312b1b4b566a7`. Esecuzione vera del motore dentro una transazione poi
-annullata su NZ: **le stesse 2 coppie di prima** (i due SDD Enel del 28/12, scadenza uguale alla
-data del movimento), in 4,0 secondi, quindi la regola nuova non toglie niente di buono e non
-costa niente.
+**Subito stretta ancora un po': la 619.** Tutti e due i revisori hanno fatto lo stesso rilievo:
+la 618 riconosceva le sorelle da fornitore e numero, senza la **data della fattura**. Un fornitore
+che riparte dalla numerazione ogni anno (la 5 del 2025 e la 5 del 2026, stesso importo) avrebbe
+avuto due fatture diverse trattate come rate della stessa. Non si perdeva nessun aggancio (la
+scelta tornava al confronto della 594 e della 617), ma la regola era piu' larga di quello che
+diceva. La `20261228_619_stessa_fattura_anche_nella_data` aggiunge
+`r.invoice_date IS NOT DISTINCT FROM v_pay.invoice_date` e, gia' che c'era, la precondizione sulla
+617 (senza quella la 618 non avrebbe effetto fra sorelle, perche' fra loro la data fattura e'
+pari).
+
+**Verifiche della 618 e della 619.** Impronta uguale sui due tenant dopo i due innesti: 507
+funzioni, `1a90d8896444596e3ab1a16d9507ed68`, con `SECURITY DEFINER` e la guardia della 380
+intatti. **Verifica mirata sul caso vero** (la prova che conta, perche' il motore a vuoto non
+esercita il ramo nuovo): per l'SDD del 21/12 di Torino Fashion Village la rata del **20/01/2027
+cede il posto** (`cede_il_posto` = true: la citazione non la salva piu'), mentre quella del
+**20/12 non cede a nessuno**. Esecuzione vera del motore dentro una transazione poi annullata: su
+NZ **le stesse 2 coppie di prima** (i due SDD Enel del 28/12, scadenza uguale alla data del
+movimento) in 4,1 secondi, su Zago nessuna coppia in 0,3 secondi. Il motore a vuoto da solo non
+dimostra che la regola funzioni: dimostra solo che non toglie niente di buono e non costa niente.
 
 **E una cosa che sembrava un difetto e non lo era**: il revisore del codice ha chiesto che cosa
 succede a un pagamento in ritardo quando una rata piu' vecchia e' ancora aperta (la convenzione

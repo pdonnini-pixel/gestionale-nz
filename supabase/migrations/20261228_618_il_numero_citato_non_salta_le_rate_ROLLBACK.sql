@@ -3,8 +3,9 @@
 -- Rimette l'apertura di prima: la causale che cita il numero della fattura torna a
 -- saltare del tutto il confronto fra candidate, anche fra rate della stessa fattura.
 -- Si ferma senza toccare niente se il blocco non c'e' o non e' unico. Non tocca la 617
--- ne' la 594: ognuna ha il suo rollback, da eseguire DOPO questo (ordine: 618, 617,
--- 595, 594).
+-- ne' la 594: ognuna ha il suo rollback, da eseguire DOPO questo (ordine: 619, 618, 617,
+-- 595, 594). Il rollback della 619 va eseguito PRIMA di questo, altrimenti qui il blocco
+-- non si trova (la 619 ha aggiunto due righe dentro la sottoquery delle sorelle).
 --
 -- Dopo il rollback torna possibile che un addebito con il numero in causale finisca
 -- sulla rata sbagliata della stessa fattura, come il 21/12/2026 con Torino Fashion
