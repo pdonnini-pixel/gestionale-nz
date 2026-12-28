@@ -11,6 +11,8 @@ import { useCompanyLabels } from '../../hooks/useCompanyLabels';
 import { adattaTermini } from '../../lib/terminiPdv';
 import { ChevronDown, ChevronRight, ExternalLink, Search, FolderOpen, RefreshCw } from 'lucide-react';
 import { supabase } from '../../lib/supabase';
+import { formatEuro } from '../../lib/cashClosings';
+import { giornoOraRoma } from '../../lib/storicoDistinte';
 
 export type RigaArchivio = {
   id: string;
@@ -43,6 +45,14 @@ const periodoLeggibile = (r: RigaArchivio) => {
   return r.mese ? `${MESI[r.mese - 1]} ${r.anno}` : String(r.anno);
 };
 
+// Giorno e ora (di Roma) in cui il file è stato caricato. Le fatture elettroniche
+// arrivano da sole e nella vista portano la data del documento, non un caricamento.
+const caricatoLeggibile = (r: RigaArchivio) => {
+  if (!r.data || r.fonte === 'electronic_invoices') return null;
+  const { giorno, ora } = giornoOraRoma(r.data);
+  return { giorno: giorno.split('-').reverse().join('/'), ora };
+};
+
 export default function ArchivioUnificato({ companyId, showToast, onApriFattura }: {
   companyId?: string;
   showToast: (msg: string, type?: string) => void;
@@ -50,6 +60,8 @@ export default function ArchivioUnificato({ companyId, showToast, onApriFattura 
 }) {
   const labels = useCompanyLabels();
   const [righe, setRighe] = useState<RigaArchivio[]>([]);
+  // Totale scritto sulla distinta RiBa, per id del file archiviato (import_documents).
+  const [importi, setImporti] = useState<Map<string, number>>(new Map());
   const [caricando, setCaricando] = useState(false);
   const [aperte, setAperte] = useState<Set<string>>(new Set());
   const [anno, setAnno] = useState('tutti');
@@ -88,6 +100,18 @@ export default function ArchivioUnificato({ companyId, showToast, onApriFattura 
       .limit(5000);
     if (errBil) console.warn('[archivio] bilanci sostituiti non letti, li mostro tutti:', errBil.message);
     const bilSostituiti = new Set(((bilVecchi || []) as { id: string }[]).map((v) => v.id));
+    const { data: distinte, error: errDist } = await supabase
+      .from('riba_distinte')
+      .select('import_document_id, declared_total')
+      .eq('company_id', companyId)
+      .not('import_document_id', 'is', null)
+      .limit(5000);
+    if (errDist) console.warn('[archivio] importi delle distinte non letti:', errDist.message);
+    const perFile = new Map<string, number>();
+    ((distinte || []) as { import_document_id: string | null; declared_total: number | null }[]).forEach((d) => {
+      if (d.import_document_id && d.declared_total != null) perFile.set(d.import_document_id, Number(d.declared_total));
+    });
+    setImporti(perFile);
     const tutte = ((data as unknown) as RigaArchivio[]) || [];
     setRighe(tutte.filter((r) => {
       if (!r.riferimento_id) return true;
@@ -126,6 +150,9 @@ export default function ArchivioUnificato({ companyId, showToast, onApriFattura 
     });
     return [...m.entries()].sort((a, b) => rangoSezione(a[0]) - rangoSezione(b[0]) || a[0].localeCompare(b[0], 'it'));
   }, [filtrate]);
+
+  const importoDi = (r: RigaArchivio): number | null =>
+    r.fonte === 'import_documents' && r.riferimento_id ? importi.get(r.riferimento_id) ?? null : null;
 
   const toggle = (s: string) => setAperte(prev => {
     const n = new Set(prev);
@@ -181,6 +208,7 @@ export default function ArchivioUnificato({ companyId, showToast, onApriFattura 
         <div className="space-y-3">
           {sezioni.map(([sezione, elenco]) => {
             const aperta = aperte.has(sezione);
+            const conImporti = elenco.some(r => importoDi(r) != null);
             const senzaFile = elenco.filter(r => !r.ha_file).length;
             return (
               <div key={sezione} className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
@@ -206,12 +234,17 @@ export default function ArchivioUnificato({ companyId, showToast, onApriFattura 
                           <th className="px-4 py-2 text-left font-medium">Documento</th>
                           <th className="px-4 py-2 text-left font-medium">Da dove arriva</th>
                           <th className="px-4 py-2 text-left font-medium">Periodo</th>
+                          <th className="px-4 py-2 text-left font-medium">Caricato il</th>
+                          {conImporti && <th className="px-4 py-2 text-right font-medium whitespace-nowrap">Importo distinta</th>}
                           <th className="px-4 py-2 text-right font-medium">Peso</th>
                           <th className="px-4 py-2 text-center font-medium">Apri</th>
                         </tr>
                       </thead>
                       <tbody>
-                        {elenco.slice(0, 500).map(r => (
+                        {elenco.slice(0, 500).map(r => {
+                          const caricato = caricatoLeggibile(r);
+                          const importo = importoDi(r);
+                          return (
                           <tr key={r.id} className="border-t border-slate-50 hover:bg-slate-50">
                             <td className="px-4 py-2 text-slate-700 max-w-[320px]">
                               <div className="truncate" title={r.titolo || r.file_name || ''}>{r.titolo || r.file_name || '—'}</div>
@@ -221,6 +254,12 @@ export default function ArchivioUnificato({ companyId, showToast, onApriFattura 
                             </td>
                             <td className="px-4 py-2 text-slate-500 max-w-[240px] truncate" title={adattaTermini(r.funzione || '', labels)}>{r.funzione ? adattaTermini(r.funzione, labels) : '—'}</td>
                             <td className="px-4 py-2 text-slate-600 whitespace-nowrap">{periodoLeggibile(r)}</td>
+                            <td className="px-4 py-2 text-slate-600 whitespace-nowrap">
+                              {caricato ? <>{caricato.giorno} <span className="text-slate-400">{caricato.ora}</span></> : '—'}
+                            </td>
+                            {conImporti && (
+                              <td className="px-4 py-2 text-right text-slate-700 font-medium whitespace-nowrap tabular-nums">{importo != null ? formatEuro(importo) : ''}</td>
+                            )}
                             <td className="px-4 py-2 text-right text-slate-500 whitespace-nowrap">{pesoLeggibile(r.file_size)}</td>
                             <td className="px-4 py-2 text-center">
                               <button onClick={() => apri(r)} disabled={aprendo === r.id || !r.ha_file}
@@ -229,7 +268,8 @@ export default function ArchivioUnificato({ companyId, showToast, onApriFattura 
                               </button>
                             </td>
                           </tr>
-                        ))}
+                          );
+                        })}
                       </tbody>
                     </table>
                     {elenco.length > 500 && (
