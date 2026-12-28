@@ -132,9 +132,38 @@ una nuova. Il movimento punta alla rata del 20/12.
 di quell'SDD finisce cosi': «FATT. EMESSE 9/2084 DEL 04-11-2026 **SCADENZA 20-12-2026**». La banca
 scrive la **scadenza della rata**, cioe' esattamente il dato che a noi mancava, e il motore oggi
 **non la legge**: sceglie per vicinanza di data (594, 617, 618, 619) quando la risposta era scritta
-nel movimento. Da misurare quante causali SDD la portano e, se sono tante, farla leggere: sarebbe
-una prova diretta, non piu' un'euristica, e verrebbe prima di tutte le altre. **Non fatto: e' una
-regola nuova del motore e la decide Patrizio.**
+nel movimento.
+
+### La misura della scadenza in causale (28/12/2026, su richiesta di Patrizio: «misura e proponi»)
+
+Su **NZ**, uscite del 2026: 1.942 movimenti, di cui **378 SDD**.
+- **11 causali** portano «SCADENZA gg-mm-aaaa», e sono **tutte e 11 SDD di TORINO FASHION
+  VILLAGE**: un fornitore solo. In **11 casi su 11** la scadenza scritta coincide con la rata
+  agganciata; una volta a un giorno di distanza («SCADENZA 01-12-2026» su una rata del 02/12,
+  perche' l'addebito e' arrivato il giorno prima).
+- Altri **11 movimenti** portano «SCAD. gg-mm-aaaa», ma **non sono fatture**: sono rate di mutuo
+  («RIMBORSO FINANZIAMENTI … ADD. RATA FINANZ. N 0994309234 SCAD. 31-01-2026»). Chi scrive la
+  regola cerchi la parola intera **SCADENZA**, mai «SCAD.», altrimenti si aggancia un mutuo.
+- Nessun altro modo di scrivere la scadenza: zero «DATA SCADENZA», zero con le barre, un solo
+  «RATA n».
+- Su **Zago**: **zero** causali con la scadenza, su 719 uscite e 174 SDD. Li' la regola non
+  servirebbe a niente, e non farebbe danno.
+
+**Il rischio pero' e' ricorrente, non un caso isolato.** Torino Fashion Village fattura in **tre
+rate di importo uguale a meno di un centesimo** (1721: 2.212,26 + 2.212,27 + 2.212,27; 1829:
+1.935,73 × 2 + 1.935,74; 1936: 6.913,33 × 2 + 6.913,34; 2084: 451,81 + 451,82 × 2): da ottobre sono
+**12 rate**, e ogni mese ne arrivano tre insieme. E' esattamente il caso in cui nessuna delle
+regole attuali distingue le rate con certezza: funzionano finche' la data del movimento resta
+vicina alla scadenza giusta, e il 21/12 non lo e' stata.
+
+**La proposta.** Una regola nuova, **prima di tutte le altre** nel giro: se la causale porta
+«SCADENZA <data>» e fra le candidate c'e' una rata con quella `due_date`, si prende quella e il
+confronto per vicinanza non si fa nemmeno. E' una **prova diretta**, come il numero di fattura, ma
+a differenza del numero distingue la rata. Da decidere con Patrizio: la tolleranza (esatta, oppure
+qualche giorno, visto il caso 01/12 su rata 02/12 — proposta: **3 giorni**, come filtro fra le
+candidate e non come prova da sola) e se la regola deve scartare le candidate che la
+contraddicono, nello stile della 617 e della 618. Costo: un innesto come i precedenti, con il suo
+rollback. **Non fatto: la regola la decide Patrizio.**
 
 **Controlli dopo lo spostamento**: la fattura 2084 ha 903,63 pagati su 1.355,45 e un residuo di
 451,82, cioe' la rata di gennaio; una sola riga `applied` per quel movimento; **nessun movimento
