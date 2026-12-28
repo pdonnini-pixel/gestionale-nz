@@ -891,6 +891,155 @@ export function weekendSenzaRiposi(
   return out;
 }
 
+/**
+ * Nel weekend lavorano tutte, e la regola vince sul contratto (Patrizio, 28/12/2026: «nel weekend vince
+ * la regola, anche oltre il contratto ma cercando di recuperare le ore nei feriali»). Ultimo passo del
+ * piano del mese e della proposta settimanale, dopo l'ottimizzatore, che per non andare oltre il
+ * contratto lasciava a casa il sabato chi aveva finito le ore della settimana (gennaio 2027: Brugnato,
+ * Palmanova, Franciacorta il 6/1; nella settimana a cavallo i feriali erano nel mese chiuso).
+ *
+ * Chi può lavorare il sabato, la domenica o un festivo (nessuna ferie, permesso, trasferta o accordo:
+ * `nonDisponibile`) e non ha un turno lo riceve: le ore che gli restano, almeno il turno minimo,
+ * messe dove mancano più persone. Se ha già 6 giorni nella settimana (contando quelli dell'altro mese,
+ * `giorniGia`, con le trasferte della settimana) il riposo di legge vince: si prova a spostare un suo turno feriale, e se non si può la
+ * persona resta a casa. Poi le ore oltre il contratto si recuperano nei feriali della stessa settimana,
+ * accorciando o togliendo turni suoi dove il negozio resta coperto: mai sotto il turno minimo, mai sotto
+ * il minimo delle fasce o MODA, mai una persona sola, mai il turno da 7 ore e mezza pagate nei feriali; chi
+ * apre o chiude resta, e un turno intero si toglie solo in un feriale vero (non il lunedì, non nei giorni
+ * di ferie di una collega, di evento o speciali). Quello che non si recupera resta straordinario. I turni
+ * fissi non si toccano.
+ */
+export function weekendLavoranoTutte(
+  giorni: GiornoPiano[], turni: Turno[], persone: PersonaTurni[], regole: RegoleTurni = REGOLE_DEFAULT, fissi: Turno[] = [],
+  giorniGia: Map<string, number> = new Map(), giorniFerie: Set<string> = new Set(),
+): Turno[] {
+  let out = [...turni];
+  const tutti = () => [...out, ...fissi];
+  const perData = new Map(giorni.map((g) => [g.data, g]));
+  const oreDi = (id: string) => tutti().filter((t) => t.employeeId === id && perData.has(t.data)).reduce((a, t) => a + oreLavorate(t), 0);
+  const giorniDi = (id: string) => new Set(tutti().filter((t) => t.employeeId === id).map((t) => t.data)).size + (giorniGia.get(id) ?? 0);
+  const minimoTurno = regole.turnoMinOre * 60;
+  // il giorno resta a posto senza quel pezzo di turno: nessuna mezz'ora tolta dove si scende sotto una persona,
+  // sotto il minimo delle fasce o sotto MODA (anche se lo era gia': non si toglie ancora), due persone se c'erano
+  const reggeSenza = (g: GiornoPiano, prima: Turno[], dopo: Turno[]) => {
+    const a = coperturaLorda(g, prima);
+    const b = coperturaLorda(g, dopo);
+    for (let k = 0; k < b.length; k++) {
+      if (b[k] >= a[k]) continue;
+      if (b[k] < 1 || b[k] < (g.minimo?.[k] ?? 0) || b[k] < g.fabbisogno[k]) return false;
+    }
+    const pa = new Set(prima.filter((t) => t.data === g.data).map((t) => t.employeeId)).size;
+    const pb = new Set(dopo.filter((t) => t.data === g.data).map((t) => t.employeeId)).size;
+    return !(pa >= 2 && pb < 2);
+  };
+  // chi apre e chi chiude resta: le chiavi e la responsabile del lunedi' non si perdono accorciando
+  const apreOChiude = (t: Turno, g: GiornoPiano) => minuti(t.inizio) <= g.apre || minuti(t.fine) >= g.chiude;
+  // un turno feriale si puo' togliere intero solo in un feriale vero: non il lunedi' (responsabile o vice),
+  // non nei giorni di ferie di una collega, di evento, speciali o caldi, dove lavorano tutte
+  const siPuoTogliere = (t: Turno, g: GiornoPiano) => eFeriale(g) && !g.tutti && giornoIso(g.data) !== 1 && !giorniFerie.has(g.data) && !apreOChiude(t, g);
+  // il turno nel weekend: dove mancano piu' persone, tutto nell'orario del giorno e nella fascia della persona
+  const turnoNel = (g: GiornoPiano, p: PersonaTurni, lavoro: number): Turno | null => {
+    const l = limitiPersona(p, g);
+    const durata = lavoro + pausaPer(lavoro, regole);
+    const cop = coperturaLorda(g, tutti());
+    let meglio: { s: number; v: number } | null = null;
+    for (let s0 = l.apre; s0 + durata <= l.chiude; s0 += SLOT_MINUTI) {
+      let v = 0;
+      for (let k = 0; k < cop.length; k++) {
+        const m = g.apre + k * SLOT_MINUTI;
+        if (m >= s0 && m < s0 + durata) v += Math.max(0, g.fabbisogno[k] - cop[k]) ** 2;
+      }
+      if (!meglio || v > meglio.v) meglio = { s: s0, v };
+    }
+    if (!meglio) return null;
+    const f = finestraLavoro(g, meglio.s, lavoro, regole);
+    return { employeeId: p.id, data: g.data, inizio: hhmm(f.inizio), fine: hhmm(f.fine), pausaMinuti: f.pausa };
+  };
+  for (const g of giorni) {
+    if (g.chiuso || !weekendOFestivo(g.data)) continue;
+    for (const p of persone) {
+      if (p.nonDisponibile.has(g.data) || tutti().some((t) => t.employeeId === p.id && t.data === g.data)) continue;
+      const l = limitiPersona(p, g);
+      const massimo = lavoroMassimoGiorno(l, regole);
+      if (massimo < minimoTurno - 1e-9) continue;
+      // i giorni del weekend (questo compreso) in cui non ha ancora un turno
+      const ancora = giorni.filter((x) => x.data >= g.data && !x.chiuso && weekendOFestivo(x.data) && !p.nonDisponibile.has(x.data)
+        && !tutti().some((t) => t.employeeId === p.id && t.data === x.data)).length;
+      // Riposo di legge: se i giorni del weekend non ci stanno tutti nei 6 della settimana, il turno del
+      // weekend si prende da un suo feriale, se quel giorno regge senza; altrimenti, se c'e' ancora posto,
+      // si aggiunge, e i giorni del weekend restano coperti (il negozio mai vuoto viene prima).
+      if (giorniDi(p.id) + ancora > regole.giorniLavoroMax) {
+        let scelta: Turno[] | null = null;
+        for (const t of out.filter((x) => x.employeeId === p.id && !weekendOFestivo(x.data))) {
+          const da = perData.get(t.data);
+          if (!da || !siPuoTogliere(t, da)) continue;
+          const senza = out.filter((x) => x !== t);
+          if (!reggeSenza(da, tutti(), [...senza, ...fissi])) continue;
+          const lavoro = Math.max(minimoTurno, Math.min(oreLavorate(t) * 60, massimo));
+          const prima = out;
+          out = senza;
+          const nuovo = turnoNel(g, p, lavoro);
+          out = prima;
+          if (nuovo) { scelta = [...senza, nuovo]; break; }
+        }
+        if (scelta) { out = scelta; continue; }
+        if (giorniDi(p.id) >= regole.giorniLavoroMax) continue;
+      }
+      // l'ultimo giorno che le resta serve a un altro giorno del weekend della settimana ancora vuoto: lo tiene
+      // per quello, e il negozio mai vuoto lo copre dopo
+      const vuoto = giorniDi(p.id) + 1 >= regole.giorniLavoroMax && giorni.some((x) => x.data !== g.data && !x.chiuso && weekendOFestivo(x.data)
+        && !p.nonDisponibile.has(x.data) && !tutti().some((t) => t.employeeId === p.id && t.data === x.data) && coperturaLorda(x, tutti()).some((c) => c < 1));
+      if (vuoto) continue;
+      // le ore che restano si dividono fra i giorni del weekend ancora senza turno, non tutte sul primo
+      const residuo = Math.floor(Math.max(0, p.ore - oreDi(p.id)) / Math.max(1, ancora) * 2) / 2 * 60;
+      const lavoro = Math.min(massimo, Math.max(minimoTurno, residuo));
+      const nuovo = turnoNel(g, p, lavoro);
+      if (!nuovo) continue;
+      out = [...out, nuovo];
+      // le ore oltre il contratto si recuperano nei feriali della stessa settimana
+      for (let giro = 0; giro < 40; giro++) {
+        const oltre = oreDi(p.id) - p.ore;
+        if (oltre < 0.5 - 1e-9) break;
+        let meglio: { lista: Turno[]; tolte: number } | null = null;
+        out.forEach((t, idx) => {
+          if (t.employeeId !== p.id || weekendOFestivo(t.data)) return;
+          const da = perData.get(t.data);
+          if (!da || da.chiuso) return;
+          const lav = oreLavorate(t) * 60;
+          const prova = (lista: Turno[], tolte: number) => {
+            if (tolte > oltre * 60 + 1e-9 || (meglio && tolte <= meglio.tolte)) return;
+            if (!reggeSenza(da, tutti(), [...lista, ...fissi])) return;
+            meglio = { lista, tolte };
+          };
+          // togliere il turno intero (il giorno diventa un riposo feriale)
+          if (siPuoTogliere(t, da)) prova(out.filter((_, k) => k !== idx), lav);
+          // accorciarlo di mezz'ora o di un'ora, dall'inizio o dalla fine
+          const lp = limitiPersona(p, da);
+          for (const passo of [SLOT_MINUTI, 2 * SLOT_MINUTI]) {
+            const nuovoLav = lav - passo;
+            if (nuovoLav < minimoTurno - 1e-9) continue;
+            if (eFeriale(da) && nuovoLav === LAVORO_VIETATO_FERIALE_MINUTI) continue;
+            const daFine = finestraLavoro(da, minuti(t.inizio), nuovoLav, regole);
+            const inizioTardi = minuti(t.fine) - nuovoLav - pausaPer(nuovoLav, regole);
+            const daInizio = finestraLavoro(da, inizioTardi, nuovoLav, regole);
+            for (const f of [daFine, daInizio]) {
+              if (f.inizio < lp.apre || f.fine > lp.chiude) continue;
+              // chi apriva apre ancora, chi chiudeva chiude ancora
+              if ((minuti(t.inizio) <= da.apre && f.inizio > minuti(t.inizio)) || (minuti(t.fine) >= da.chiude && f.fine < minuti(t.fine))) continue;
+              const v: Turno = { ...t, inizio: hhmm(f.inizio), fine: hhmm(f.fine), pausaMinuti: f.pausa };
+              if (Math.abs(oreLavorate(v) * 60 - nuovoLav) > 1e-6) continue;
+              prova(out.map((x, k) => (k === idx ? v : x)), passo);
+            }
+          }
+        });
+        if (!meglio) break;
+        out = (meglio as { lista: Turno[] }).lista;
+      }
+    }
+  }
+  return out;
+}
+
 export function usaOreResidue(
   giorni: GiornoPiano[], turni: Turno[], persone: PersonaTurni[], atteso: Map<string, number[]>, regole: RegoleTurni = REGOLE_DEFAULT,
 ): Turno[] {
@@ -1746,6 +1895,17 @@ function pianificaMeseConRegola(args: {
     if (!args.fabbisognoFisso) {
       const fissiRefSett = new Set(fissiSett);
       esito = [...allungaVersoModa(gg, esito.filter((t) => !fissiRefSett.has(t)), candidatiOtt, regole, fissiSett), ...fissiSett];
+    }
+    // Nel weekend lavorano tutte, anche oltre il contratto, con le ore recuperate nei feriali (Patrizio, 28/12/2026)
+    {
+      const fissiRefSett = new Set(fissiSett);
+      // i giorni gia' lavorati: quelli dell'altro mese e le trasferte della settimana
+      const giorniGia = new Map(candidatiOtt.map((c) => {
+        const p = contrattuali.find((x) => x.id === c.id);
+        return [c.id, giorniDellaSettimana(lun).filter((d) => (!nelMese(d) && (args.oreFuoriMese?.get(c.id)?.get(d) ?? 0) > 0) || (nelMese(d) && (p?.oreTrasferta?.get(d) ?? 0) > 0)).length];
+      }));
+      const giorniFerie = new Set(gg.map((g) => g.data).filter((d) => contrattuali.some((p) => p.nonDisponibile.has(d) && (p.oreFerie.get(d) ?? 0) > 0)));
+      esito = [...weekendLavoranoTutte(gg, esito.filter((t) => !fissiRefSett.has(t)), candidatiOtt, regole, fissiSett, giorniGia, giorniFerie), ...fissiSett];
     }
     // Rete di sicurezza: nessun turno fuori dagli accordi della scheda.
     const fissiRef = new Set(fissiSett);
