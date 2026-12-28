@@ -32,7 +32,8 @@ con due rate a tre settimane, DWS 26VAL-1129 con due rate a tre giorni, e questa
 i casi sono **rate della stessa fattura e dello stesso importo**: nessun importo sbagliato,
 nessuna fattura lasciata aperta, solo il pagamento attribuito alla rata vicina invece che a
 quella giusta. A gennaio l'addebito della rata di gennaio trovera' il posto occupato e
-probabilmente finira' su quella di dicembre: uno scambio, non una perdita.
+probabilmente finira' su quella di dicembre: uno scambio, non una perdita. (Superato: l'aggancio
+e' stato spostato il 28/12/2026, vedi piu' sotto.)
 
 **Corretto il 28/12/2026**, con il via libera di Patrizio, dalla
 `20261228_617_rata_piu_vicina_quando_la_data_fattura_e_uguale` (NZ + Zago, innesto sul testo
@@ -66,9 +67,15 @@ giro. Misura su tutto lo storico: le rate agganciate a un movimento che cita il 
 **35**, e fra queste **4** avevano una sorella con la scadenza piu' vicina (Torino Fashion Village
 2084, Wolf Group 357, DWS 26VAL-1129, Colette 292/2026). Tre delle quattro sono le stesse gia'
 contate sopra: la misura non cambia di scala, sono sempre scambi fra rate della stessa fattura e
-dello stesso importo, senza un centesimo sbagliato. Da notare che in due casi la «citazione» non
-e' nemmeno vera: nel SDD di Torino Fashion Village il numero riconosciuto sta dentro il codice del
-mandato, non e' il numero della fattura. **Corretto il 28/12/2026**, su richiesta di Patrizio
+dello stesso importo, senza un centesimo sbagliato.
+
+**Le citazioni erano tutte vere** (verificato il 28/12/2026, rilievo del revisore del codice, che
+aveva ragione: la prima versione di questa nota diceva che in due casi il numero riconosciuto
+stava dentro il codice del mandato, e non e' cosi'). Le causali dicono «CF-357» e «SALDO FATTURA
+357» (Wolf Group), «CF 292» (Colette), «FATT. EMESSE 9/2084» (Torino Fashion Village) e «Fattura
+NEW ZAGO SRL ,26VAL-1129» su tre SDD identici (DWS: sono le tre rate). Il motore non legge male:
+il numero della fattura, da solo, non distingue una rata dall'altra. **Da non ripetere**: quella
+frase avrebbe mandato chi indaga a cercare un difetto che non esiste. **Corretto il 28/12/2026**, su richiesta di Patrizio
 («chiudi il limite»), dalla `20261228_618_il_numero_citato_non_salta_le_rate` (NZ + Zago, innesto
 sul testo vivo): chi ha il numero citato salta il confronto solo se nessuna rata **libera della
 stessa fattura**, dello stesso importo, ha la scadenza **strettamente** piu' vicina al movimento.
@@ -106,9 +113,34 @@ vicina). Misurato: in tutto lo storico **un caso solo**, Tanesini 8/1791, e li' 
 da una **distinta** (il PDF della banca dice quali effetti contiene), quindi decide il documento,
 non la vicinanza. Nessun caso vero di pagamento in ritardo finito sulla rata sbagliata.
 
-**Gli agganci gia' fatti non cambiano**: il movimento del 21/12 resta sulla rata di gennaio,
-perche' e' gia' riconciliato e il motore non lo riguarda piu'. Spostarlo sarebbe una correzione di
-dati a parte, come e' stato per VAIMO.
+**L'aggancio spostato il 28/12/2026**, su richiesta di Patrizio («sposta l'aggancio»), dalla
+`NZ_ONLY_20261228_620_torino_sdd_sulla_rata_di_dicembre`. Il motore da solo non ci arrivava: il
+movimento e' gia' riconciliato, quindi non e' piu' fra i candidati. Com'era: l'SDD del 21/12 da
+452,82 (451,82 piu' 1,00 di commissione) sulla rata del **20/01/2027**, e quella del **20/12**
+«pagata provvisoria» senza movimento (`is_provisional_paid`, il segno dei RID arrivati a scadenza
+senza addebito). Com'e' adesso: la rata del 20/12 e' pagata davvero con quel movimento il 21/12,
+non piu' provvisoria; quella del 20/01/2027 e' tornata **aperta** (`da_pagare`, importo pagato a
+zero) e aspetta il suo addebito. Qui la regola «un aggancio tolto non riapre la scadenza» non
+valeva: la rata di gennaio era chiusa **solo** da quell'aggancio, non da un pagamento suo.
+
+La riga di log dell'aggancio sbagliato e' passata a `rejected`; quella della coppia giusta
+**esisteva gia'** (il motore l'aveva proposta e poi messa da parte come `superseded`, perche' il
+movimento risultava gia' abbinato) ed e' tornata `applied` con il suo importo, invece di crearne
+una nuova. Il movimento punta alla rata del 20/12.
+
+**E una cosa trovata guardando la causale vera, che vale piu' di tutta l'euristica.** La causale
+di quell'SDD finisce cosi': «FATT. EMESSE 9/2084 DEL 04-11-2026 **SCADENZA 20-12-2026**». La banca
+scrive la **scadenza della rata**, cioe' esattamente il dato che a noi mancava, e il motore oggi
+**non la legge**: sceglie per vicinanza di data (594, 617, 618, 619) quando la risposta era scritta
+nel movimento. Da misurare quante causali SDD la portano e, se sono tante, farla leggere: sarebbe
+una prova diretta, non piu' un'euristica, e verrebbe prima di tutte le altre. **Non fatto: e' una
+regola nuova del motore e la decide Patrizio.**
+
+**Controlli dopo lo spostamento**: la fattura 2084 ha 903,63 pagati su 1.355,45 e un residuo di
+451,82, cioe' la rata di gennaio; una sola riga `applied` per quel movimento; **nessun movimento
+libero** da dicembre in poi con quell'importo, quindi la rata riaperta non rischia un aggancio
+sbagliato prima del 20/01; i tre backup sono chiusi ad `anon` e `authenticated` con la RLS accesa;
+il motore a vuoto fa le stesse 2 coppie di prima, quindi non tocca la rata riaperta.
 
 ## Controllo settimanale del 21/12/2026: parita' rotta da una migration mai committata
 
