@@ -36,8 +36,10 @@ probabilmente finira' su quella di dicembre: uno scambio, non una perdita.
 
 **Corretto il 28/12/2026**, con il via libera di Patrizio, dalla
 `20261228_617_rata_piu_vicina_quando_la_data_fattura_e_uguale` (NZ + Zago, innesto sul testo
-vivo): quando le date fattura sono uguali decide la **scadenza**, che e' il campo che distingue
-una rata dall'altra. Due livelli, tutti e due **stretti**: prima la data fattura, a parita' la
+vivo): a parita' di **distanza** della data fattura dal movimento decide la **scadenza**, che e' il
+campo che distingue una rata dall'altra (il confronto e' sulla distanza, non sull'uguaglianza
+delle date: due fatture a cinque giorni prima e cinque giorni dopo il movimento passano anche loro
+al secondo livello). Due livelli, tutti e due **stretti**: prima la data fattura, a parita' la
 scadenza, e a parita' piena resta l'ordine di prima, cosi' nessuna coppia si blocca a vicenda.
 
 **Verifiche.** Sul caso vero, con la regola nuova la rata del 20/01 cede il posto (quella del
@@ -55,6 +57,27 @@ piu' coppie di quante il motore ne faccia**. Il confronto giusto e' motore contr
 stessa transazione annullata, oppure la verifica mirata: «esiste una scadenza che cede il posto
 per la regola nuova?». Su Zago la risposta e' no, e questo chiude il dubbio. Non confondere mai
 la misura che somiglia al criterio con il criterio.
+
+**Dove la regola NON arriva, e il motivo** (rilievo del revisore del database, misurato subito).
+Il confronto della 594 e della 617 si salta del tutto quando la causale **cita il numero della
+fattura**: e' la prova piu' forte, ma le rate di una stessa fattura hanno tutte lo **stesso
+numero**, quindi la citazione non distingue una rata dall'altra e torna a decidere l'ordine del
+giro. Misura su tutto lo storico: le rate agganciate a un movimento che cita il loro numero sono
+**35**, e fra queste **4** avevano una sorella con la scadenza piu' vicina (Torino Fashion Village
+2084, Wolf Group 357, DWS 26VAL-1129, Colette 292/2026). Tre delle quattro sono le stesse gia'
+contate sopra: la misura non cambia di scala, sono sempre scambi fra rate della stessa fattura e
+dello stesso importo, senza un centesimo sbagliato. Da notare che in due casi la «citazione» non
+e' nemmeno vera: nel SDD di Torino Fashion Village il numero riconosciuto sta dentro il codice del
+mandato, non e' il numero della fattura. **La correzione sarebbe stretta**: chi ha il numero
+citato salta il confronto solo se nessuna sorella libera, con lo stesso numero e lo stesso
+importo, ha la scadenza piu' vicina. Non e' stata fatta: aspetta una parola di Patrizio.
+
+**E una cosa che sembrava un difetto e non lo era**: il revisore del codice ha chiesto che cosa
+succede a un pagamento in ritardo quando una rata piu' vecchia e' ancora aperta (la convenzione
+contabile vorrebbe chiudere prima la piu' vecchia, la regola nuova sceglie la scadenza piu'
+vicina). Misurato: in tutto lo storico **un caso solo**, Tanesini 8/1791, e li' l'aggancio nasce
+da una **distinta** (il PDF della banca dice quali effetti contiene), quindi decide il documento,
+non la vicinanza. Nessun caso vero di pagamento in ritardo finito sulla rata sbagliata.
 
 **Gli agganci gia' fatti non cambiano**: il movimento del 21/12 resta sulla rata di gennaio,
 perche' e' gia' riconciliato e il motore non lo riguarda piu'. Spostarlo sarebbe una correzione di
