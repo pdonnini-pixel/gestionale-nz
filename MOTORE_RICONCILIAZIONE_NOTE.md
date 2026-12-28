@@ -68,9 +68,22 @@ giro. Misura su tutto lo storico: le rate agganciate a un movimento che cita il 
 contate sopra: la misura non cambia di scala, sono sempre scambi fra rate della stessa fattura e
 dello stesso importo, senza un centesimo sbagliato. Da notare che in due casi la «citazione» non
 e' nemmeno vera: nel SDD di Torino Fashion Village il numero riconosciuto sta dentro il codice del
-mandato, non e' il numero della fattura. **La correzione sarebbe stretta**: chi ha il numero
-citato salta il confronto solo se nessuna sorella libera, con lo stesso numero e lo stesso
-importo, ha la scadenza piu' vicina. Non e' stata fatta: aspetta una parola di Patrizio.
+mandato, non e' il numero della fattura. **Corretto il 28/12/2026**, su richiesta di Patrizio
+(«chiudi il limite»), dalla `20261228_618_il_numero_citato_non_salta_le_rate` (NZ + Zago, innesto
+sul testo vivo): chi ha il numero citato salta il confronto solo se nessuna rata **libera della
+stessa fattura**, dello stesso importo, ha la scadenza **strettamente** piu' vicina al movimento.
+La correzione e' stretta per costruzione: guarda solo le sorelle con lo stesso numero di fattura,
+quindi per tutto il resto (fatture diverse che citano il proprio numero) non cambia niente.
+
+Una parentesi di troppo, al primo tentativo, ha fatto rispondere a Postgres «syntax error at or
+near ")"»: la transazione si e' annullata da sola e nessun database e' rimasto a meta'. La
+parentesi in piu' del ramo del numero citato si chiude **dentro** il ramo, non in fondo al blocco.
+
+**Verifiche della 618.** Impronta uguale sui due tenant dopo l'innesto: 507 funzioni,
+`08b7320540ca5495cc1312b1b4b566a7`. Esecuzione vera del motore dentro una transazione poi
+annullata su NZ: **le stesse 2 coppie di prima** (i due SDD Enel del 28/12, scadenza uguale alla
+data del movimento), in 4,0 secondi, quindi la regola nuova non toglie niente di buono e non
+costa niente.
 
 **E una cosa che sembrava un difetto e non lo era**: il revisore del codice ha chiesto che cosa
 succede a un pagamento in ritardo quando una rata piu' vecchia e' ancora aperta (la convenzione
