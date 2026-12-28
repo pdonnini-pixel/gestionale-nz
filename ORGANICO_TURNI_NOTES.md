@@ -1897,8 +1897,10 @@ nel piano del mese (`pianificaMese`) e nella proposta del piano settimanale (`Pi
   lo tiene per quello e `negozioMaiScoperto` lo copre dopo.
 - **Recupero nei feriali.** Le ore oltre il contratto si recuperano nei feriali della stessa settimana,
   accorciando di mezz'ora o un'ora un suo turno, oppure togliendolo intero. Limiti: mai sotto il turno
-  minimo, mai sotto il minimo delle fasce, mai una persona sola, mai mezz'ore nuove sotto MODA, mai il turno
-  da 7 ore e mezza pagate nei feriali. Quello che non si recupera resta straordinario. I turni fissi
+  minimo, mai una mezz'ora tolta dove si scende sotto il minimo delle fasce o sotto MODA (anche se lo era
+  già), mai una persona sola, mai il turno da 7 ore e mezza pagate nei feriali. Chi apre o chiude resta
+  (chiavi e responsabile). Un turno intero si toglie solo in un feriale vero: non il lunedì, non nei
+  giorni di ferie di una collega, di evento, speciali o caldi. Quello che non si recupera resta straordinario. I turni fissi
   (lunedì fisso, a mano, pubblicati, trasferte) non si toccano.
 
 Misura del 28/12/2026 sui turni salvati di gennaio 2027 (8 negozi; lunedì trattati come fissi):

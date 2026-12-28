@@ -39,8 +39,20 @@ describe('nel weekend lavorano tutte, anche oltre il contratto', () => {
     expect(out.some((t) => t.data === '2027-01-16' || t.data === '2027-01-17')).toBe(false);
   });
 
-  it('ferie, permessi, accordi e riposi messi a mano restano', () => {
+  it('ferie, permessi, trasferte e accordi restano', () => {
     const out = suoi(weekendLavoranoTutte(giorni, feriali(4), [persona(['2027-01-16', '2027-01-17'])], regole, collega));
     expect(out).toEqual(feriali(4));
+  });
+
+  it('il recupero non toglie ore dove il negozio e\' gia\' sotto MODA', () => {
+    const sotto = giorni.map((g) => ({ ...g, fabbisogno: g.fabbisogno.map(() => 3) }));
+    const out = suoi(weekendLavoranoTutte(sotto, feriali(4), [persona()], regole, collega));
+    expect(out.filter((t) => sett.slice(0, 4).includes(t.data)).every((t) => oreLavorate(t) === 5)).toBe(true);
+  });
+
+  it('una trasferta conta come giorno lavorato: niente settimo giorno', () => {
+    const cinque = sett.slice(1, 6).map((d) => ({ employeeId: 'a', data: d, inizio: '10:00', fine: '15:00', pausaMinuti: 0 }));
+    const out = suoi(weekendLavoranoTutte(giorni, cinque, [persona([sett[0]])], regole, collega, new Map([['a', 1]])));
+    expect(out.some((t) => t.data === '2027-01-17')).toBe(false);
   });
 });

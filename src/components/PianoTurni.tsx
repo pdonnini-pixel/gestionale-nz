@@ -723,11 +723,13 @@ export default function PianoTurni({ companyId, outletId, nomeNegozio, dati, puo
           // giorni caldi, apertura e chiusura fra responsabile e vice, riposi, straordinari pari: vuoto dove il negozio non li ha
           ...sceltePerLaSettimana({ giorni, regole, responsabile: guidaTurni.responsabile, vice: guidaTurni.vice, riposi: riposiMotore, giorniFuori: 7 - date.length }),
         };
+        // i giorni gia' lavorati nella settimana: quelli dell'altro mese e le trasferte
+        const giorniGiaConTrasferte = new Map(candidatiOtt.map((c) => [c.id, (giorniFuori.get(c.id) ?? 0) + new Set(trasferte.filter((x) => x.employeeId === c.id && date.includes(x.data)).map((x) => x.data)).size]));
         const dopoOttimizza = ottimizzaSettimana(giorni, conDue.filter((t) => !fissiTutti.includes(t)), candidatiOtt, regole, nuoveSett, fissiTutti);
         // riposi equilibrati (30/11/2026): chi ha meno del minimo passa un turno a chi ne ha di piu', se il conto scende
         const equilibrati = nienteRiposoInFerie(giorni, riequilibraRiposi(giorni, dopoOttimizza, candidatiOtt, regole, nuoveSett, fissiTutti), candidatiOtt, regole, nuoveSett, fissiTutti);
         // nel weekend lavorano tutte, anche oltre il contratto, con le ore recuperate nei feriali (Patrizio, 28/12/2026)
-        const ottimizzati = applicaChiusure(giorni, weekendLavoranoTutte(giorni, allungaVersoModa(giorni, equilibrati, candidatiOtt, regole, fissiTutti), candidatiOtt, regole, fissiTutti, giorniFuori), regole);
+        const ottimizzati = applicaChiusure(giorni, weekendLavoranoTutte(giorni, allungaVersoModa(giorni, equilibrati, candidatiOtt, regole, fissiTutti), candidatiOtt, regole, fissiTutti, giorniGiaConTrasferte, nuoveSett.giorniFerie), regole);
         // i due turni del lunedì fisso sono turni della proposta come gli altri
         sistemati = [...ottimizzati, ...lunFissi];
       }
