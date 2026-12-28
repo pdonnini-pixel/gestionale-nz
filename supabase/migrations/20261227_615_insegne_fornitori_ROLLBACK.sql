@@ -1,5 +1,9 @@
 -- Rollback 615: il giro quotidiano torna com'era e la funzione sparisce.
 -- La colonna suppliers.insegne resta (dato, nessuno la legge piu').
+--
+-- ATTENZIONE: le fatture gia' chiuse dal motore delle insegne RESTANO CHIUSE. Questo
+-- rollback spegne il motore, non disfa il suo lavoro: per riaprire una fattura chiusa
+-- cosi' serve una correzione a mano, una per una, come le 611, 612 e 614.
 BEGIN;
 CREATE OR REPLACE FUNCTION public.run_daily_reconciliation()
  RETURNS jsonb

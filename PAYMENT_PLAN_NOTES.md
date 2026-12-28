@@ -11,12 +11,33 @@
 >   qualunque ferramenta. Per questo `fn_text_overlap` e `supplier_confirmed_in_text` non la leggono.
 > - Riprende i POS già chiusi come «non-fornitore: carte»; mai fatture chiuse a mano, in distinta o
 >   già legate a un movimento.
-> - Se la spesa potrebbe essere di un'altra fattura aperta dello stesso fornitore non sceglie. Un
->   movimento `pending` vale solo dopo 10 giorni e senza gemello contabilizzato (19 su NZ non sono mai
->   passati a `booked`). L'UPDATE scrive `status = 'pagato'` di proposito: senza, su una MP01 aperta
->   `fn_payable_auto_debit` rimette «contanti».
+> - Se la spesa potrebbe essere di un'altra fattura aperta dello stesso fornitore non sceglie. Il
+>   controllo e' pero' **stretto** (rilievo del revisore, 28/12/2026): guarda un'altra fattura aperta
+>   di importo uguale, oppure uguale a una singola spesa scelta, non alla somma di piu' spese. Con
+>   fattura A da 50 e fattura B da 35, e spese da 30, 20 e 15, il motore da' 30+20 ad A senza
+>   accorgersi che 20+15 farebbe B. Fino a oggi non e' mai capitato (un fornitore con due fatture
+>   aperte insieme e le spese che compongono tutte e due), ma e' il primo punto da stringere se
+>   succede.
+> - Un movimento `pending` vale solo dopo 10 giorni e senza gemello contabilizzato (19 su NZ non sono
+>   mai passati a `booked`). L'UPDATE scrive `status = 'pagato'` di proposito: senza, su una MP01
+>   aperta `fn_payable_auto_debit` rimette «contanti».
 > - Prova: le otto Poggesi riportate ad «aperta, contanti» si richiudono tutte come nelle
 >   correzioni a mano 611, 612 e 614.
+>
+> **Debiti noti, da sistemare con una migration quando se ne tocca un'altra volta il codice**
+> (rilievi dei revisori del 28/12/2026, su codice gia' vivo):
+> - Il **secondo ciclo** della funzione, quello che appoggia la fattura all'addebito mensile della
+>   carta, non esclude `closed_manually` e sta **fuori** dal blocco `EXCEPTION` del primo: un errore
+>   li' annullerebbe l'intero giro quotidiano, con tutti gli altri motori. Nessun errore concreto
+>   individuato, ma la protezione va messa.
+> - Finche' l'addebito mensile non arriva, l'abbinamento vive solo sulla riga della carta e **non
+>   nasce nessuna riga in `reconciliation_log`**: in quella finestra l'annullo da Tesoreria, che
+>   parte proprio da quelle righe, non lo raggiunge.
+> - Il **rollback** toglie la funzione e la chiamata, ma le fatture gia' chiuse dal motore **restano
+>   chiuse**: per riaprirle servono le correzioni a mano, una per una.
+> - `NZ_ONLY_20261223_611` porta un numero gia' usato su `main`
+>   (`20261223_611_mese_chiuso_turni_prova`). E' gia' applicata e il «611» e' scritto nelle note sul
+>   database: si lascia com'e', qui resta la traccia.
 
 > ## RiBa da ottobre 2025 a luglio 2026: addebiti riconciliati ma scadenze «a mano» (04/12/2026)
 >
