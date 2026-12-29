@@ -7,10 +7,12 @@
 --   - «la disposizione del 10/11/2026 di 70,43 € (1 bonifico) non corrisponde…»
 --   - «le buste paga di ottobre 2026 di VALMONTONE (7 persone, 7.152,86 €) non
 --      trovano una disposizione in banca»
--- I numeri tornano perfettamente: le sette buste di Valmontone fanno 1.656,00 +
--- 1.499,00 + 1.365,00 + 1.342,00 + 1.150,00 + 70,43 + 70,43 = 7.152,86, cioe'
--- 7.082,43 (sei bonifici il 09/11) + 70,43 (un bonifico il 10/11). Il dato c'era
--- tutto: nessuno doveva chiedere niente a nessuno.
+-- I numeri tornano perfettamente: le sette buste di quel mese fanno 7.152,86 in
+-- tutto, cioe' 7.082,43 (sei bonifici il 09/11) + 70,43 (un bonifico il 10/11), e
+-- due di quelle buste hanno lo stesso identico netto. Il dato c'era tutto: nessuno
+-- doveva chiedere niente a nessuno. I netti delle singole buste non si scrivono
+-- qui: il repository e' pubblico e su sette persone sarebbero riconducibili a chi
+-- ci lavora (rilievo del revisore di sicurezza). Si leggono in Dipendenti.
 --
 -- PERCHE' NON LE TROVAVA. `fn_payroll_subset` rifiuta la soluzione quando ci sono
 -- piu' combinazioni con lo stesso numero di buste che fanno l'importo cercato

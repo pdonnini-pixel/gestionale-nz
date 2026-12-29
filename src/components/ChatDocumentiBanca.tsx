@@ -19,12 +19,18 @@ type Domanda = {
   created_at: string
 }
 type Messaggio = { id: string; question_id: string; author: 'sistema' | 'utente'; body: string; created_at: string }
+type Chiusa = { id: string; question: string; resolution: string | null; resolved_at: string | null }
 
 const quando = (iso: string): string =>
   new Date(iso).toLocaleString('it-IT', { timeZone: 'Europe/Rome', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })
 
 export default function ChatDocumentiBanca({ companyId }: { companyId: string | null }) {
   const [domande, setDomande] = useState<Domanda[]>([])
+  // Le domande che il gestionale ha chiuso da solo negli ultimi 15 giorni: senza
+  // questo elenco una domanda sparirebbe dal riquadro senza che nessuno sappia
+  // perche' (rilievo dei revisori, 29/12/2026).
+  const [chiuse, setChiuse] = useState<Chiusa[]>([])
+  const [mostraChiuse, setMostraChiuse] = useState(false)
   const [messaggi, setMessaggi] = useState<Messaggio[]>([])
   const [carico, setCarico] = useState(false)
   const [attiva, setAttiva] = useState<string | null>(null)
@@ -39,9 +45,10 @@ export default function ChatDocumentiBanca({ companyId }: { companyId: string | 
       // Prima di mostrare l'elenco: chiude le domande il cui problema e' stato
       // risolto altrove (collegamento busta-disposizione fatto nelle paghe, effetto
       // abbinato nella distinta, fattura sganciata nello Scadenzario). Lo stesso
-      // controllo gira ogni mattina alle 07:40; qui serve a non far leggere una
-      // domanda gia' risolta a chi apre la pagina adesso. Se la chiamata non
-      // riesce (permessi, rete) l'elenco si carica lo stesso, com'era prima.
+      // controllo gira ogni mattina col cron delle 07:40 UTC; qui serve a non far
+      // leggere una domanda gia' risolta a chi apre la pagina adesso. Se la chiamata
+      // non riesce (permessi, rete, o il tenant dove la funzione non c'e') l'elenco
+      // si carica lo stesso, com'era prima.
       await supabase.rpc('bank_doc_chiudi_risolte').then(
         () => undefined,
         () => undefined,
@@ -62,6 +69,13 @@ export default function ChatDocumentiBanca({ companyId }: { companyId: string | 
         setMessaggi([])
       }
       setAttiva((a) => (a && lista.some((q) => q.id === a) ? a : lista[0]?.id ?? null))
+      const da = new Date(Date.now() - 15 * 24 * 60 * 60 * 1000).toISOString()
+      const { data: ch } = await supabase.from('bank_document_questions')
+        .select('id, question, resolution, resolved_at')
+        .eq('company_id', companyId).eq('status', 'risolta')
+        .gte('resolved_at', da)
+        .order('resolved_at', { ascending: false }).limit(20)
+      setChiuse(((ch ?? []) as Chiusa[]).filter((c) => (c.resolution ?? '').startsWith('Chiusa da sola')))
       window.dispatchEvent(new Event('banche-domande-aggiornate'))
     } finally {
       setCarico(false)
@@ -167,6 +181,35 @@ export default function ChatDocumentiBanca({ companyId }: { companyId: string | 
               </button>
             </form>
           </div>
+        </div>
+      )}
+
+      {chiuse.length > 0 && (
+        <div className="border-t border-slate-100">
+          <button
+            type="button" onClick={() => setMostraChiuse((v) => !v)}
+            className="w-full px-4 py-2.5 text-left text-xs text-slate-600 hover:bg-slate-50 flex items-center gap-2"
+          >
+            <CheckCircle2 size={14} className="text-emerald-600 shrink-0" />
+            <span>
+              {chiuse.length === 1
+                ? 'Una domanda si è chiusa da sola negli ultimi 15 giorni'
+                : `${chiuse.length} domande si sono chiuse da sole negli ultimi 15 giorni`}
+            </span>
+            <span className="ml-auto text-slate-400">{mostraChiuse ? 'nascondi' : 'vedi perché'}</span>
+          </button>
+          {mostraChiuse && (
+            <ul className="px-4 pb-3 space-y-2">
+              {chiuse.map((c) => (
+                <li key={c.id} className="text-xs text-slate-600 border-l-2 border-emerald-200 pl-3">
+                  <div className="text-slate-500">
+                    {c.question.length > 120 ? `${c.question.slice(0, 120)}…` : c.question}
+                  </div>
+                  <div className="mt-0.5 text-slate-800">{c.resolution}</div>
+                </li>
+              ))}
+            </ul>
+          )}
         </div>
       )}
     </div>

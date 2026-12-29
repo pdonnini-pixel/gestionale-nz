@@ -6,8 +6,8 @@
 -- risponde in chat**. Se invece il problema viene risolto altrove (il collegamento
 -- busta-disposizione nasce nelle paghe, l'effetto si abbina nella distinta, la
 -- fattura si sgancia nello Scadenzario), la domanda resta li' a chiedere una cosa
--- gia' fatta. E' successo tre volte in un mese e ogni volta si e' chiusa a mano con
--- una migration (493, 504, 506, 520).
+-- gia' fatta. E' successo due volte, il 01 e il 02/12, e tutte e due si sono chiuse a
+-- mano con una migration (506 e 520, sulla distinta).
 --
 -- LA REGOLA, come la 1a regola granitica del progetto: il gestionale non chiede
 -- all'utente un dato che puo' ricavare da solo, e **non lascia aperta una domanda
@@ -44,6 +44,13 @@
 -- NON TOCCA: le domande il cui problema c'e' ancora, quelle di tipo `quadratura`,
 -- i dati di banca, le buste, le rate. Non cancella niente: cambia solo lo stato di
 -- una domanda, e lo scrive.
+--
+-- CORRETTA DALLA 625 (stesso giorno, rilievi dei revisori): il criterio della carta
+-- guardava solo `ct.payable_id` e non `extra_payable_ids`, il ramo della distinta
+-- usava `riga_ambigua` al posto di `riba_ambigua`, i due rami che cercano un
+-- movimento sparito non scattavano (la colonna e' ON DELETE SET NULL) e l'UPDATE non
+-- ricontrollava lo stato. Questo file resta com'e' stato applicato: la versione viva
+-- della funzione e' quella della 625.
 --
 -- Rollback: 20261229_622_domande_banca_si_chiudono_da_sole_ROLLBACK.sql
 

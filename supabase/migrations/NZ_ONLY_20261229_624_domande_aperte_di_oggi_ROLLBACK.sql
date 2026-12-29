@@ -20,6 +20,12 @@ BEGIN
   END IF;
 END $$;
 
+-- Solo le domande che ha chiuso la 624, cioe' quelle con la risoluzione scritta dal
+-- controllo automatico e senza una persona che le abbia decise. Senza questi due
+-- filtri si riaprivano anche quelle a cui Sabrina ha risposto dopo il 29/12,
+-- cancellandone la risposta (rilievo del revisore del database). L'ultimo NOT EXISTS
+-- evita di violare l'indice unico sulle domande aperte, se nel frattempo ne e' nata
+-- una nuova con la stessa chiave.
 UPDATE public.bank_document_questions q SET
   status      = b.status,
   resolution  = b.resolution,
@@ -27,6 +33,12 @@ UPDATE public.bank_document_questions q SET
   updated_at  = now()
 FROM public._bkp_domande_624_20261229 b
 WHERE q.id = b.id
-  AND q.status <> b.status;
+  AND q.status <> b.status
+  AND q.resolution LIKE 'Chiusa da sola%'
+  AND q.resolved_by IS NULL
+  AND NOT EXISTS (
+    SELECT 1 FROM public.bank_document_questions a
+     WHERE a.company_id = q.company_id AND a.subject_key = q.subject_key
+       AND a.status = 'aperta' AND a.id <> q.id);
 
 COMMIT;
