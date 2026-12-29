@@ -2,6 +2,10 @@
 // che solo una persona puo' sapere. Il sistema chiede una cosa alla volta,
 // Sabrina risponde a parole sue, l'edge function `bank-doc-chat` capisce cosa
 // ha detto, lo applica con traccia e risponde.
+//
+// Dal 29/12/2026 (migration 622) una domanda non aspetta per forza una risposta:
+// se il problema viene risolto altrove nel gestionale, si chiude da sola e nel
+// thread resta scritto che cosa l'ha risolta.
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { MessageSquare, Send, Loader2, CheckCircle2 } from 'lucide-react'
@@ -32,6 +36,16 @@ export default function ChatDocumentiBanca({ companyId }: { companyId: string | 
     if (!companyId) return
     setCarico(true)
     try {
+      // Prima di mostrare l'elenco: chiude le domande il cui problema e' stato
+      // risolto altrove (collegamento busta-disposizione fatto nelle paghe, effetto
+      // abbinato nella distinta, fattura sganciata nello Scadenzario). Lo stesso
+      // controllo gira ogni mattina alle 07:40; qui serve a non far leggere una
+      // domanda gia' risolta a chi apre la pagina adesso. Se la chiamata non
+      // riesce (permessi, rete) l'elenco si carica lo stesso, com'era prima.
+      await supabase.rpc('bank_doc_chiudi_risolte').then(
+        () => undefined,
+        () => undefined,
+      )
       const { data: qs } = await supabase.from('bank_document_questions')
         .select('id, kind, question, status, created_at')
         .eq('company_id', companyId).eq('status', 'aperta')
