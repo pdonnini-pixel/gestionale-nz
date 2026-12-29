@@ -1017,3 +1017,57 @@ Nata dal conteggio delle 92 scadenze chiuse in via provvisoria su NZ (87.985,05 
   carta BCC (serve l'estratto carta del mese); ENEGAN 28/11, da addebitare. Gli addebiti mensili «NEXI PAYMENTS» e
   «AMERICAN EXPRESS ... UTILIZZO CARTE DI CREDITO» sui conti MPS sono le commissioni dei POS (stessi mandati delle
   fatture Nexi trimestrali), non carte di credito aziendali.
+
+### R-622 — Una domanda si chiude da sola quando il problema è risolto altrove (29/12/2026)
+- **Il fatto:** in Banche → Documenti banca c'erano otto domande aperte, alcune di inizio novembre.
+  Una domanda nasce da un caricamento, ma si chiudeva **solo rispondendo in chat** (R28). Se invece
+  il problema veniva risolto altrove (il collegamento busta-disposizione nasce nelle paghe,
+  l'effetto si abbina nella distinta, la fattura si sgancia nello Scadenzario), la domanda restava
+  lì a chiedere una cosa già fatta. Era già successo **due volte**, il 01 e il 02/12, e tutte e due
+  le volte si era chiusa a mano con una migration (506 e 520, sulla distinta). La 493 e la 504, che
+  in una prima versione di questa nota erano elencate con loro, non chiudono niente: riscrivono solo
+  il testo di domande che restano aperte (rilievo dei revisori, 29/12/2026).
+- **Regola (migration 622 e 623, NZ e Zago):** `bank_doc_questions_chiudi_risolte(company)` guarda
+  le domande aperte e, per i tipi di cui sa verificare l'esito, controlla sui dati veri se il
+  problema c'è ancora. Se non c'è più: `status = 'risolta'`, `resolution` con **cosa** l'ha risolta
+  e **quando**, e un messaggio di sistema nel thread. In fondo al riquadro della pagina una riga
+  elenca le domande chiuse da sole negli ultimi 15 giorni con la loro risoluzione, così nessuna
+  sparisce senza spiegazione. Gira con il cron `bank-doc-domande-risolte` alle **07:40 UTC**, cioè
+  le **8:40 in Italia** d'inverno (pg_cron gira in UTC: `reconcile-recurring-daily` è `45 5`, cioè
+  le 6:45 italiane; le paghe `20 7`, cioè le 8:20), quindi **dopo** riconciliazione, fatture e
+  paghe, e a ogni apertura della pagina, con la RPC `bank_doc_chiudi_risolte()`.
+- **I criteri, tipo per tipo** (chi aggiunge un tipo di domanda aggiunga qui il suo):
+
+  | tipo | si chiude quando |
+  |---|---|
+  | `stipendio_non_abbinato` | la disposizione ha ora buste collegate (`payroll_payment_links`) |
+  | `buste_non_pagate` | nessuna busta di quel mese e filiale è più scoperta |
+  | `carta_residuo_addebito` | il residuo fra addebito e spese degli estratti è sceso a zero (un centesimo di tolleranza) |
+  | `carta_fattura_gia_pagata` | il doppio pagamento non c'è più (spesa carta staccata, o movimento tolto dalla fattura) |
+  | `riba_non_trovata`, `riba_ambigua` | la riga della distinta è `matched`/`confirmed` e le rate tornano con il suo importo |
+  | `movimento_non_in_estratto` | il movimento non c'è più (era un doppione) |
+  | `quadratura`, `f24_paghe`, `riga_ambigua` (estratto conto), `importo_corretto_su_abbinato`, `riga_su_altro_conto` | **mai da sole**: restano finché qualcuno non risponde |
+
+  Attenzione ai due nomi che si somigliano: **`riba_ambigua`** è l'effetto ambiguo di una distinta
+  (migration 267 e 347, ha `riba_distinta_id` e `row_no`), **`riga_ambigua`** è la riga ambigua di un
+  estratto conto (263) e non ha distinta. La prima versione della 622 usava il secondo nome nel ramo
+  della distinta, quindi quel ramo non poteva scattare: corretto dalla 625.
+
+- **Non tocca** le domande il cui problema c'è ancora, i dati di banca, le buste e le rate: cambia
+  solo lo stato di una domanda, e lo scrive.
+
+### R-621 — Due buste con lo stesso netto non bloccano l'abbinamento (29/12/2026)
+- **Il fatto:** tre delle otto domande aperte erano la stessa cosa. Le sette buste di VALMONTONE
+  ottobre 2026 fanno 1.656,00 + 1.499,00 + 1.365,00 + 1.342,00 + 1.150,00 + 70,43 + 70,43 =
+  **7.152,86**, cioè **7.082,43** (sei bonifici il 09/11) + **70,43** (un bonifico il 10/11). Il dato
+  c'era tutto: nessuno doveva chiedere niente a nessuno.
+- **Perché non le trovava:** `fn_payroll_subset` rifiutava la soluzione quando più combinazioni con
+  lo stesso numero di buste facevano l'importo cercato (`v_ties > 1 → NULL`). Prudenza giusta: due
+  gruppi diversi di persone non si scelgono a caso. Ma le due combinazioni da sei erano fatte degli
+  **stessi importi**, cambiava solo quale delle due buste da 70,43 stava dentro.
+- **Regola (migration 621, NZ e Zago):** il pareggio conta solo se le combinazioni hanno importi
+  **diversi**. Quando l'elenco ordinato degli importi coincide, la soluzione è unica nei fatti e si
+  prende. Verificato: `{60,40}` contro `{50,50}` resta rifiutato, le due da 70,43 passano.
+- **Cosa si accetta:** con due buste di pari netto, stessa filiale e stesso mese, quale persona
+  risulti pagata da quale disposizione è una convenzione. Importo, mese, filiale e il fatto che
+  siano pagate tutte e due sono esatti; prima non risultava pagata **nessuna** delle due.

@@ -32814,6 +32814,7 @@ export type Database = {
       rerun_bijective_reconciliation: { Args: never; Returns: Json }
       rerun_cash_card_provisional_close: { Args: never; Returns: Json }
       rerun_distinta_reconciliation: { Args: never; Returns: Json }
+      bank_doc_chiudi_risolte: { Args: never; Returns: Json }
       rerun_insegne_reconciliation: { Args: never; Returns: Json }
       rerun_group_reconciliation: { Args: never; Returns: Json }
       rerun_reconciliation: { Args: never; Returns: Json }
