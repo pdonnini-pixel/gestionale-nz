@@ -180,6 +180,8 @@ describe('messaggio di fine caricamento', () => {
     })
   })
   it('manca il conto: quasi finito', () => {
+    // Distinte lasciate fuori: mai il verde «tutti i dati sono aggiornati».
+    expect(chiusuraCaricamento({ ...zero, fatti: 1, effettiInAttesa: 3 })).toMatchObject({ tono: 'attenzione', titolo: 'Finito' })
     const c = chiusuraCaricamento({ ...zero, fatti: 1, daScegliere: 1 })
     expect(c?.tono).toBe('attenzione')
     expect(c?.titolo).toBe('Quasi finito')

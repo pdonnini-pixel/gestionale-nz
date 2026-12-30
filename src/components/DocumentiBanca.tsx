@@ -45,6 +45,8 @@ type Voce = {
   frase?: string
   /** Domande nuove aperte da questo file, per il messaggio di fine percorso. */
   domande?: number
+  /** Effetti RiBa rimasti fuori perche' la banca non li ha ancora ricevuti. */
+  effettiInAttesa?: number
   // dati letti, tenuti per applicare dopo la scelta del conto
   righe?: ReturnType<typeof righePerDb>
   saldi?: { iniziale: number | null; finale: number | null }
@@ -312,6 +314,10 @@ export default function DocumentiBanca({ companyId, accounts, onRefresh }: Props
         if (iErr) throw iErr
         distintaId = (ins as { id: string }).id
         await collegaFileArchiviato(arch.id, 'riba_distinte', distintaId)
+      } else if (dist.numeri?.length) {
+        // Riga riusata: i numeri delle distinte MPS si scrivono anche qui, se mancano.
+        const { error: nErr } = await supabase.from('riba_distinte').update({ note: notaNumeriDistinte(dist.numeri) }).eq('id', distintaId).is('note', null)
+        if (nErr) throw nErr
       }
       const { data: esito, error } = await supabase.rpc('apply_riba_distinta', {
         p_distinta_id: distintaId,
@@ -407,7 +413,7 @@ export default function DocumentiBanca({ companyId, accounts, onRefresh }: Props
           else aggiorna(key, { stato: 'fatto', tipo: 'distinta_riba', frase })
           return
         }
-        aggiorna(key, { tipo: 'distinta_riba' })
+        aggiorna(key, { tipo: 'distinta_riba', effettiInAttesa: nonPresi })
         await applicaDistinta({ ...voce, tipo: 'distinta_riba' }, distinta, hash, false, avvisi)
         return
       }
@@ -515,6 +521,7 @@ export default function DocumentiBanca({ companyId, accounts, onRefresh }: Props
     errori: voci.filter((v) => v.stato === 'errore').length,
     daScegliere: voci.filter((v) => v.stato === 'scegli_conto').length,
     domande: voci.reduce((n, v) => n + (v.stato === 'fatto' ? v.domande ?? 0 : 0), 0),
+    effettiInAttesa: voci.reduce((n, v) => n + (v.stato === 'fatto' ? v.effettiInAttesa ?? 0 : 0), 0),
   }), [voci])
 
   const caricaFile = useCallback(async (lista: FileList | File[] | null) => {

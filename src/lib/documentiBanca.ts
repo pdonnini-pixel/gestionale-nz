@@ -380,6 +380,8 @@ export type ConteggioCaricamento = {
   errori: number
   daScegliere: number
   domande: number
+  /** Effetti RiBa lasciati fuori perche' la banca non li ha ancora ricevuti. */
+  effettiInAttesa?: number
 }
 
 export type Chiusura = { tono: 'ok' | 'attenzione' | 'errore'; titolo: string; testo: string }
@@ -399,6 +401,7 @@ export function chiusuraCaricamento(c: ConteggioCaricamento): Chiusura | null {
   if (c.daScegliere) resto.push(`per ${file(c.daScegliere)} manca solo il conto: sceglilo qui sopra`)
   if (c.errori) resto.push(`${file(c.errori)} non ${c.errori === 1 ? 'è riuscito' : 'sono riusciti'}: il motivo è scritto in rosso accanto`)
   if (c.nonCaricati) resto.push(`${file(c.nonCaricati)} non ${c.nonCaricati === 1 ? 'è stato caricato' : 'sono stati caricati'}: il motivo è scritto accanto`)
+  if (c.effettiInAttesa) resto.push(`${c.effettiInAttesa === 1 ? 'resta fuori 1 effetto RiBa' : `restano fuori ${c.effettiInAttesa} effetti RiBa`} che la banca non ha ancora ricevuto: scarica di nuovo l'elenco quando lo saranno`)
   if (c.domande) resto.push(`${c.domande === 1 ? 'resta 1 cosa' : `restano ${c.domande} cose`} da chiarire nel riquadro «Da chiarire» qui sotto`)
 
   if (c.fatti === 0) {
@@ -408,7 +411,7 @@ export function chiusuraCaricamento(c: ConteggioCaricamento): Chiusura | null {
   if (resto.length === 0) {
     return { tono: 'ok', titolo: 'Finito, tutti i dati sono aggiornati', testo: `${base} Non c'è niente da chiarire.` }
   }
-  return { tono: c.errori || c.daScegliere ? 'attenzione' : 'ok', titolo: c.daScegliere ? 'Quasi finito' : 'Finito', testo: `${base} ${capitalizza(resto.join('; '))}.` }
+  return { tono: c.errori || c.daScegliere || c.effettiInAttesa ? 'attenzione' : 'ok', titolo: c.daScegliere ? 'Quasi finito' : 'Finito', testo: `${base} ${capitalizza(resto.join('; '))}.` }
 }
 
 const capitalizza = (t: string): string => (t ? t[0].toUpperCase() + t.slice(1) : t)

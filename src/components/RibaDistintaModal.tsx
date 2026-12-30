@@ -184,12 +184,12 @@ export default function RibaDistintaModal({
       }
       // Anche l'Excel MPS «Effetti - Disposizioni» entra solo da Documenti banca: registrato qui
       // non avrebbe i numeri delle distinte e gli effetti finirebbero dentro due volte.
-      if (!gia && /\.xlsx?$/i.test(file.name)) {
+      if ((!gia || gia.status === 'bozza') && /\.(xlsx?|csv)$/i.test(file.name)) {
         const XLSX = await import('xlsx')
         const wb = XLSX.read(new Uint8Array(await file.arrayBuffer()), { type: 'array', cellDates: true })
         const fogli = wb.SheetNames.map((n: string) => XLSX.utils.sheet_to_json(wb.Sheets[n], { header: 1, raw: true, defval: null }) as unknown[][])
         if (leggiElencoEffetti(fogli)) {
-          toast({ type: 'warning', duration: 12000, message: 'Questo elenco di effetti RiBa non è ancora stato caricato: caricalo in Banche → Documenti banca. Qui poi, con lo stesso file, abbini a mano gli effetti rimasti.' })
+          toast({ type: 'warning', duration: 12000, message: 'Questo elenco di effetti RiBa non è ancora stato registrato: caricalo in Banche → Documenti banca. Qui poi, con lo stesso file, abbini a mano gli effetti rimasti.' })
           setBusy(false)
           return
         }
