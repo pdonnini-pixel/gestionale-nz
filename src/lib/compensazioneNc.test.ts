@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { descrizioneCompensazione, etichettaCompensazione, quoteCompensate, type LegameNc } from './compensazioneNc'
+import { creditoConsumato, descrizioneCompensazione, etichettaCompensazione, quoteCompensate, type LegameNc } from './compensazioneNc'
 
 const numeri: Record<string, string> = { r1: '554', r2: '554', nc: '670', nc2: '671', f9: '900' }
 const legame = (payable_id: string, credit_note_payable_id: string, amount: number, status = 'applied'): LegameNc =>
@@ -62,5 +62,22 @@ describe('descrizioneCompensazione', () => {
   it('tace se le quote non coprono tutto l\'importo o non ci sono', () => {
     expect(descrizioneCompensazione({ ...base, nota: true, importo: -90, quote: [{ numero: '554', importo: 30 }] })).toBeNull()
     expect(descrizioneCompensazione({ ...base, quote: [] })).toBeNull()
+  })
+})
+
+describe('creditoConsumato', () => {
+  it('di una nota a rate conta solo le rate chiuse o usate', () => {
+    const rate = [
+      { gross_amount: -100, amount_paid: 0, closed_manually: true },
+      { gross_amount: -100, amount_paid: -40, closed_manually: false },
+      { gross_amount: -100, amount_paid: 0, closed_manually: false },
+    ]
+    expect(rate.map(creditoConsumato)).toEqual([100, 40, 0])
+    expect(creditoConsumato({ gross_amount: 100, amount_paid: 100, closed_manually: true })).toBe(0)
+  })
+
+  it('la descrizione dice che la nota e\' usata in parte', () => {
+    expect(descrizioneCompensazione({ nota: true, numero: '670', importo: 100, inParte: true, data: '30/12/2026', quote: [{ numero: '554', importo: 100 }] }))
+      .toBe('Nota di credito usata in parte sulla fattura 554 il 30/12/2026, rif. NC 670')
   })
 })

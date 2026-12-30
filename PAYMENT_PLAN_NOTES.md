@@ -7,8 +7,11 @@
 > - Solo etichetta: flag, importi e calcoli non cambiano. La Prima Nota non è toccata.
 > - Anche la scheda contabile del fornitore: `descrizioneCompensazione` scrive i numeri dei documenti,
 >   solo se le quote coprono tutto l'importo della riga; altrimenti resta la dicitura di prima.
-> - **Aperto**: nella scheda contabile una nota divisa in rate con una sola rata chiusa va in AVERE
->   per l'intero lordo e non per la quota usata (GRUPPO FB 6191, MIAN 194 e 171, S.B.A. 157NC).
+> - Una nota divisa in rate va in AVERE solo per le rate chiuse o usate (`creditoConsumato`), il resto
+>   e' credito disponibile. Prima bastava una rata chiusa e andava tutto il lordo: GRUPPO FB 6191,
+>   MIAN 194 e 171, S.B.A. 157NC2026, debito gonfiato in tutto di 6.246,46 €.
+>   Debito noto: in una nota a rate con una rata chiusa, un'altra rata con solo `bank_transaction_id` o
+>   solo `payment_date` risulterebbe credito residuo. Al 30/12/2026 non ce n'e' nessuna.
 > - Chi scrive da una sessione passa `p_operator = 'Claude Code su richiesta di Patrizio'`, mai il solo
 >   nome di Patrizio (corretto nel registro con la `NZ_ONLY_20261230_645`).
 
