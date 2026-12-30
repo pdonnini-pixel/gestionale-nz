@@ -18,6 +18,7 @@ type ContoInAttesa = {
   iban: string | null
   provider_name: string | null
   account_name: string | null
+  intestatario?: string | null
   saldo: number | null
   visto_il: string
 }
@@ -42,7 +43,7 @@ export default function ContiDaRiconoscere({ companyId, onRefresh }: { companyId
     setCarico(true)
     try {
       const { data, error } = await supabase.from('bank_conti_da_riconoscere')
-        .select('id, iban, provider_name, account_name, saldo, visto_il')
+        .select('*')
         .eq('company_id', companyId).eq('stato', 'in_attesa')
         .order('visto_il', { ascending: false }).limit(50)
       // Tabella assente (tenant non ancora allineato) o lettura non permessa:
@@ -119,6 +120,11 @@ export default function ContiDaRiconoscere({ companyId, onRefresh }: { companyId
               <span className="text-slate-600">saldo {soldi(c.saldo)}</span>
               <span className="text-xs text-slate-400">arrivato il {giorno(c.visto_il)}</span>
             </div>
+            {c.intestatario && (
+              <div className="mt-1 text-sm text-slate-700">
+                Intestato a <span className="font-semibold text-slate-900">{c.intestatario}</span>, secondo la banca
+              </div>
+            )}
 
             <div className="mt-2 flex flex-wrap items-center gap-2">
               <button

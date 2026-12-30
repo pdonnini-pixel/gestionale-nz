@@ -1130,6 +1130,27 @@ Nata dal conteggio delle 92 scadenze chiuse in via provvisoria su NZ (87.985,05 
   `bank_accounts`, 1 in attesa, 2 notifiche (i due Super Advisor); conto conosciuto che si aggiorna →
   nessuna regressione, niente in attesa.
 
+### R-641/642 — Un conto resta acceso solo se riconosciuto (30/12/2026)
+- **Il fatto:** il consenso BCC di New Zago vede tre conti: quello aziendale, uno di un'altra attività
+  (tolto con la 627) e uno **personale**. Il 28/12, al rinnovo, si sono accesi i due estranei ed è
+  rimasto fuori quello aziendale. La 633 fermava solo i conti mai visti; quello personale era in
+  elenco da maggio, spento, e il cron lo ha riacceso (`is_active = enabled`).
+- **La regola:** `conto_ammesso(azienda, iban, uuid)`: non fra gli esclusi **e** «riconosciuto» in
+  `bank_conti_da_riconoscere`. Vale su INSERT e UPDATE di `bank_accounts` e sui movimenti con
+  `source = 'acube_ob'`. «È già in elenco» non basta più. I conti attivi del 30/12 con intestatario
+  uguale all'azienda, o non dichiarato dalla banca (Intesa), sono stati riconosciuti dalla 642.
+- **Dall'API** solo il Super Advisor può cambiare IBAN o collegamento di un conto della banca
+  (`fn_conto_collegamento_fermo`): altrimenti un conto escluso si travestirebbe da uno riconosciuto.
+- **L'intestatario** lo dichiara la banca in `acube_accounts.extra->'extra'->>'accountName'` e si vede
+  nel riquadro dei conti in attesa. Il confronto è per uguaglianza: «NEW ZAGO» contiene «ZAGO».
+- **Conto fermo:** `avvisa_conti_banca_fermi()` (cron `conti-banca-fermi`) avvisa i Super Advisor se un
+  conto attivo è spento sulla banca o non riceve dati da 26 ore. Guarda `acube_accounts.updated_at`,
+  non `balance_updated_at`, che «Aggiorna movimenti» riscrive comunque.
+- **`acube-ob-accounts-sync`** salta i conti spenti sulla banca: scriveva saldo 0 e li nascondeva.
+- **I dati tolti** (NZ_ONLY 641, con conferma di Patrizio): 142 movimenti e 12 righe di
+  riconciliazione, copiati in `_bkp_641_*`. La riga del conto resta, spenta e scollegata, perché
+  sotto ci sono 1.066 movimenti storici dell'azienda.
+
 ### R-633 — Il blocco nel punto unico, e cosa resta aperto (30/12/2026)
 - **Un conto senza IBAN** (una carta) ora si può mettere in attesa e riconoscere: la riga si
   identifica anche con l'uuid A-Cube (`iban` non è più NOT NULL, indice unico su
