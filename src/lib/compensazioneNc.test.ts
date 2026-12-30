@@ -81,3 +81,17 @@ describe('creditoConsumato', () => {
       .toBe('Nota di credito usata in parte sulla fattura 554 il 30/12/2026, rif. NC 670')
   })
 })
+
+describe('nota a rate con una rata scalata in banca', () => {
+  const nota = { nota: true, numero: '670', importo: 300, inParte: false, data: '31/10/2026', quote: [{ numero: '554', importo: 100 }, { numero: '555', importo: 100 }] }
+
+  it('nomina le fatture e l\'addebito', () => {
+    expect(descrizioneCompensazione({ ...nota, banca: [{ importo: 100, data: '31/8/2026' }] }))
+      .toBe("Nota di credito usata sulle fatture 554, 555 e nell'addebito di banca del 31/8/2026, chiusa il 31/10/2026, rif. NC 670")
+  })
+
+  it('tace se manca ancora una quota, o se nessuna fattura e\' nota', () => {
+    expect(descrizioneCompensazione({ ...nota, banca: [{ importo: 50, data: '31/8/2026' }] })).toBeNull()
+    expect(descrizioneCompensazione({ ...nota, quote: [], banca: [{ importo: 300, data: '31/8/2026' }] })).toBeNull()
+  })
+})
