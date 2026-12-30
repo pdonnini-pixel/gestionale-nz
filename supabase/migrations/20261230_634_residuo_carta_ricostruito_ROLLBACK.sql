@@ -1,6 +1,9 @@
 -- ROLLBACK della 20261230_634 — il residuo della carta torna a guardare solo gli
 -- estratti del contesto della domanda.
 --
+-- SUPERATO: dopo le migration 636-639 il blocco della 634 non esiste piu' in quella
+-- forma. Per tornare indietro sul ramo del residuo carta si riapplica
+-- `20261229_625_domande_chiuse_bene.sql`, che contiene la funzione intera.
 -- Da eseguire solo se la chiusura automatica dovesse chiudere domande che invece
 -- servono. Rimette il blocco com'era dopo la 625: il residuo si ricalcola solo sugli
 -- estratti scritti nel contesto e la quota fissa non chiude piu' la domanda.

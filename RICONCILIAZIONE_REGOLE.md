@@ -1197,3 +1197,33 @@ fare domande. È certo, vuol dire che il gestionale per qualche motivo ha sbagli
   Mancano 13,70, che non è la stessa cifra: è un'altra fattura, non questa.
 - **Esito sulle domande aperte di NZ:** da 4 a 1. Resta solo la disposizione per emolumenti del
   12/11/2026 da 918,66 €, che è giusto chiedere.
+
+### R-636/637/638/639 — Rifiniture dopo la revisione (30/12/2026)
+I revisori hanno trovato tre buchi nella 634 e una cosa non fatta. Tutto corretto:
+
+- **La fattura che l'estratto dice pagata con la carta non si chiede più** (636, parte A). La 635
+  correggeva il solo caso Trenitalia: al prossimo estratto il motore avrebbe rifatto la stessa
+  domanda, quella che Patrizio ha detto di non volere. Ora, nel ramo 4 di `apply_card_statement`:
+  se il movimento del conto a cui la fattura è agganciata **paga anche altre fatture**, l'aggancio
+  di questa era un di più preso largo e si stacca da sola (traccia in `document_corrections`, riga
+  di riconciliazione archiviata), e la riprende l'addebito della carta più avanti nella stessa
+  funzione. **Si chiede solo quando quel movimento ha solo questa fattura**: lì i soldi sono usciti
+  davvero due volte e lo deve guardare una persona.
+- **La «quota fissa» non è più un importo uguale qualsiasi** (636 parte B, 637, 638). Prima bastava
+  che lo stesso importo comparisse come residuo di un qualunque altro addebito, anche di un'altra
+  carta, anche se quel residuo era il parziale salvato di allora (il 72,49 di ottobre) o una
+  differenza mai spiegata (il 53,29 di agosto): due anomalie uguali si chiudevano a vicenda. Ora:
+  **stessa carta** (stesso emittente, come fa la 473) e **residuo ricalcolato dal vivo** per ogni
+  altro addebito, mai letto da `applied_summary`.
+  - La 637 chiedeva anche che l'altro addebito non avesse una domanda aperta. Misurato: con quel
+    filtro due domande sulla stessa quota fissa si bloccavano a vicenda e restavano aperte per
+    sempre. Tolto dalla 638.
+  - **Limite noto:** due differenze anomale uguali al centesimo sulla stessa carta si chiuderebbero
+    a vicenda. Fra chiedere ogni mese una cosa nota e questo rischio, Patrizio ha scelto il secondo.
+- **Messaggi in italiano** (639): «la stessa su altri 1 addebiti» diventa «su un altro addebito»;
+  via la coda «(il problema è stato risolto fuori da questa pagina, migration 622)», che si
+  attaccava a ogni chiusura anche quando nessuno aveva risolto niente altrove, e che citava il
+  numero di una migration a chi legge.
+- **Un errore mio da non ripetere:** avevo scritto nel file della 634 un testo diverso da quello
+  applicato («3,29 €» invece di «3,29»), e il rollback cercava la forma del database. Il file e il
+  database devono dire la stessa cosa al carattere: l'innesto si fa su stringhe, non su intenzioni.

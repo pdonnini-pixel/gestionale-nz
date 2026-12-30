@@ -91,7 +91,7 @@ BEGIN
 '                      || '': il residuo non c''''e'''' piu''''.'';' || E'\n' ||
 '        ELSE' || E'\n' ||
 '          -- 634: la stessa differenza gia'' vista su un altro addebito e'' la quota' || E'\n' ||
-'          -- fissa della carta (BCC: 3,29 € al mese). Il gestionale lo sa gia'' e non' || E'\n' ||
+'          -- fissa della carta (BCC: 3,29 al mese). Il gestionale lo sa gia'' e non' || E'\n' ||
 '          -- lo chiede piu''.' || E'\n' ||
 '          SELECT count(*) INTO v_n' || E'\n' ||
 '            FROM (SELECT (s634.applied_summary->''addebito''->>''residuo'') AS r' || E'\n' ||
