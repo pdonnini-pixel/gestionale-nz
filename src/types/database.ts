@@ -32861,6 +32861,7 @@ export type Database = {
       rerun_distinta_reconciliation: { Args: never; Returns: Json }
       bank_doc_chiudi_risolte: { Args: never; Returns: Json }
       conto_riconosci: { Args: { p_iban: string }; Returns: Json }
+      conto_in_attesa_decidi: { Args: { p_id: string; p_nostro: boolean; p_motivo: string | null }; Returns: Json }
       conto_non_e_nostro: { Args: { p_iban: string; p_motivo: string }; Returns: Json }
       rerun_insegne_reconciliation: { Args: never; Returns: Json }
       rerun_group_reconciliation: { Args: never; Returns: Json }

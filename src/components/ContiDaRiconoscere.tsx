@@ -15,7 +15,7 @@ import { supabase } from '../lib/supabase'
 
 type ContoInAttesa = {
   id: string
-  iban: string
+  iban: string | null
   provider_name: string | null
   account_name: string | null
   saldo: number | null
@@ -34,6 +34,7 @@ export default function ContiDaRiconoscere({ companyId, onRefresh }: { companyId
   const [inCorso, setInCorso] = useState<string | null>(null)
   const [motivo, setMotivo] = useState<Record<string, string>>({})
   const [chiedoMotivo, setChiedoMotivo] = useState<string | null>(null)
+  const [nota, setNota] = useState<string | null>(null)
   const [errore, setErrore] = useState<string | null>(null)
 
   const carica = useCallback(async () => {
@@ -61,13 +62,18 @@ export default function ContiDaRiconoscere({ companyId, onRefresh }: { companyId
     if (!nostro && perche === '') { setChiedoMotivo(conto.id); return }
     setInCorso(conto.id)
     try {
-      const { data, error } = nostro
-        ? await supabase.rpc('conto_riconosci', { p_iban: conto.iban })
-        : await supabase.rpc('conto_non_e_nostro', { p_iban: conto.iban, p_motivo: perche })
+      // 633: si decide sulla riga in attesa, non sull'IBAN: cosi' vale anche per un
+      // conto che l'IBAN non ce l'ha (una carta).
+      const { data, error } = await supabase.rpc('conto_in_attesa_decidi', {
+        p_id: conto.id,
+        p_nostro: nostro,
+        p_motivo: nostro ? null : perche,
+      })
       if (error) { setErrore(error.message); return }
-      const esito = data as { fatto?: boolean; motivo?: string } | null
+      const esito = data as { fatto?: boolean; motivo?: string; nota?: string } | null
       if (esito && esito.fatto === false) { setErrore(esito.motivo ?? 'Non sono riuscito a registrare la decisione.'); return }
       setChiedoMotivo(null)
+      setNota(esito?.nota ?? null)
       await carica()
       onRefresh?.()
     } finally {
@@ -75,7 +81,15 @@ export default function ContiDaRiconoscere({ companyId, onRefresh }: { companyId
     }
   }, [carica, motivo, onRefresh])
 
-  if (!companyId || conti.length === 0) return null
+  if (!companyId || (conti.length === 0 && !nota)) return null
+
+  if (conti.length === 0) {
+    return (
+      <div className="bg-white rounded-xl border border-emerald-300 px-4 py-3 text-sm text-slate-700">
+        {nota}
+      </div>
+    )
+  }
 
   return (
     <div className="bg-white rounded-xl border border-amber-300">
@@ -99,7 +113,9 @@ export default function ContiDaRiconoscere({ companyId, onRefresh }: { companyId
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
               <span className="font-semibold text-slate-900">{c.provider_name ?? 'Banca'}</span>
               <span className="text-slate-600">{c.account_name ?? 'Conto'}</span>
-              <span className="font-mono text-xs text-slate-500">…{c.iban.slice(-6)}</span>
+              <span className="font-mono text-xs text-slate-500">
+                {c.iban ? `…${c.iban.slice(-6)}` : 'senza IBAN'}
+              </span>
               <span className="text-slate-600">saldo {soldi(c.saldo)}</span>
               <span className="text-xs text-slate-400">arrivato il {giorno(c.visto_il)}</span>
             </div>
@@ -139,6 +155,7 @@ export default function ContiDaRiconoscere({ companyId, onRefresh }: { companyId
         ))}
       </ul>
 
+      {nota && <div className="px-4 pb-3 text-xs text-slate-600">{nota}</div>}
       {errore && <div className="px-4 pb-3 text-xs text-red-700">{errore}</div>}
     </div>
   )

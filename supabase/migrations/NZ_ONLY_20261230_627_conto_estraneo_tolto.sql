@@ -1,9 +1,9 @@
--- NZ_ONLY_20261230_627_conto_mi_amor_tolto.sql — solo NZ.
+-- NZ_ONLY_20261230_627_conto_estraneo_tolto.sql — solo NZ.
 -- Correzione di dati vivi, autorizzata da Patrizio il 30/12/2026 («togli tutto, con
 -- backup»).
 --
 -- IL CASO. Fra i conti di New Zago c'e' un conto BCC che **non e' di New Zago**: tutti
--- i suoi incassi portano l'insegna di un'altra attivita' (MI AMOR SHOP, terminale che
+-- i suoi incassi portano l'insegna di un'altra attivita' (insegna diversa, terminale che
 -- finisce 00006) e dal conto partono persino bonifici **verso** New Zago e verso GGZ.
 -- E' arrivato con lo scarico A-Cube del 21/05/2026 insieme agli altri conti BCC.
 -- E' lo stesso caso del conto finale 4177 tolto da Zago il 18/12/2026 (ZAGO_ONLY 582).
@@ -38,7 +38,7 @@
 -- DOPO: le 30 chiusure di Franciacorta torneranno a mostrare 38 righe senza riscontro
 -- bancario. E' la verita': quei soldi non sono mai arrivati sui conti di New Zago.
 --
--- Rollback: NZ_ONLY_20261230_627_conto_mi_amor_tolto_ROLLBACK.sql
+-- Rollback: NZ_ONLY_20261230_627_conto_estraneo_tolto_ROLLBACK.sql
 
 BEGIN;
 
