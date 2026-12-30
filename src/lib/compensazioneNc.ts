@@ -96,17 +96,23 @@ export function descrizioneCompensazione(r: {
   data: string
   motivo?: string | null
   quote: QuotaCompensata[]
+  /** Rate della nota scalate in un addebito di banca, senza legame con una fattura */
+  banca?: { importo: number; data: string | null }[]
 }): string | null {
   if (!r.quote.length) return null
-  const compensato = r.quote.reduce((s, q) => s + q.importo, 0)
+  const banca = r.banca ?? []
+  const compensato = [...r.quote, ...banca].reduce((s, q) => s + q.importo, 0)
   // Dividendo un documento in rate ogni quota puo' portare un centesimo di arrotondamento.
-  if (Math.abs(Math.abs(r.importo) - compensato) > 0.005 + 0.01 * (r.quote.length - 1)) return null
+  if (Math.abs(Math.abs(r.importo) - compensato) > 0.005 + 0.01 * (r.quote.length + banca.length - 1)) return null
   const numeri = [...new Set(r.quote.map((q) => q.numero?.replace(/\s+/g, ' ')).filter(Boolean))]
   const elenco = numeri.length ? ` ${numeri.join(', ')}` : ''
   // Il motivo scritto dal sistema («Compensata su fattura 554») ripeterebbe la frase.
   const scritto = r.motivo?.replace(/\s+/g, ' ').trim() ?? ''
   const ripetuto = numeri.some((n) => /^Compensata (con nota di credito|su fattura|nella fattura) /i.test(scritto) && scritto.endsWith(` ${n}`))
-  const coda = ` il ${r.data}${scritto && !ripetuto ? ` (${scritto})` : ''}, rif. ${r.nota ? 'NC' : 'Fatt.'} ${r.numero}`
+  const giorni = [...new Set(banca.map((b) => b.data).filter(Boolean))]
+  const inBanca = !banca.length ? ''
+    : ` e ${giorni.length > 1 ? 'negli addebiti' : "nell'addebito"} di banca${giorni.length ? ` del ${giorni.join(', ')}` : ''}, chiusa`
+  const coda = `${inBanca} il ${r.data}${scritto && !ripetuto ? ` (${scritto})` : ''}, rif. ${r.nota ? 'NC' : 'Fatt.'} ${r.numero}`
   if (r.nota) return `Nota di credito usata${r.inParte ? ' in parte' : ''} ${numeri.length > 1 ? 'sulle fatture' : 'sulla fattura'}${elenco}${coda}`
   return `Compensata${r.inParte ? ' in parte' : ''} con ${numeri.length > 1 ? 'note' : 'nota'} di credito${elenco}${coda}`
 }

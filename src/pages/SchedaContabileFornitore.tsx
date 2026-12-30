@@ -408,6 +408,7 @@ export default function SchedaContabileFornitore() {
       manualCloseDate: string | null;
       quoteNc: QuotaCompensata[];        // quote compensate con note/fatture su tutte le rate
       quoteNcChiuse: QuotaCompensata[];  // le stesse, solo sulle rate con closed_manually
+      ncInBanca: { importo: number; data: string | null }[]; // rate di NC scalate in un addebito, senza legame
       isProvisional: boolean;        // true se il pagamento e' una RiBa chiusa in via provvisoria
       bankLinked: boolean;           // almeno una rata ha un movimento bancario agganciato
       bankMovementDate: string | null;   // data del movimento bancario (vince sulla data di chiusura a mano)
@@ -416,7 +417,9 @@ export default function SchedaContabileFornitore() {
     }
     const map = new Map<string, InvoiceAgg>();
     for (const p of filteredPayables) {
-      const key = p.invoice_number || p.id;
+      // Una nota e una fattura possono avere lo stesso numero (FUTURA IMMOBILIARE, «1»):
+      // sono due documenti e hanno ciascuno la sua riga.
+      const key = p.invoice_number ? `${p.invoice_number}|${Number(p.gross_amount || 0) < 0 ? 'NC' : 'FT'}` : p.id;
       let agg = map.get(key);
       if (!agg) {
         agg = {
@@ -437,6 +440,7 @@ export default function SchedaContabileFornitore() {
           manualCloseDate: null,
           quoteNc: [],
           quoteNcChiuse: [],
+          ncInBanca: [],
           isProvisional: false,
           bankLinked: false,
           bankMovementDate: null,
@@ -465,6 +469,11 @@ export default function SchedaContabileFornitore() {
       const pManual = p as Payable & { closed_manually?: boolean | null; manual_close_reason?: string | null };
       const quoteRata = quoteNc.get(p.id) || [];
       agg.quoteNc.push(...quoteRata);
+      if (p.bank_transaction_id && !pManual.closed_manually && !quoteRata.length) {
+        const importo = creditoConsumato(p);
+        const giorno = bankTxById[p.bank_transaction_id]?.date || p.payment_date;
+        if (importo > 0) agg.ncInBanca.push({ importo, data: giorno ? new Date(giorno).toLocaleDateString('it-IT') : null });
+      }
       if (pManual.closed_manually) {
         agg.quoteNcChiuse.push(...quoteRata);
         agg.closedManually = true;
@@ -554,7 +563,7 @@ export default function SchedaContabileFornitore() {
             avere: usataNC,
             descrizione: (descrizioneCompensazione({
               nota: true, numero: agg.invoiceNumber, importo: usataNC, inParte: parzialeNC,
-              data: dataChiusuraNC, motivo: agg.manualCloseReason, quote: agg.quoteNc,
+              data: dataChiusuraNC, motivo: agg.manualCloseReason, quote: agg.quoteNc, banca: agg.ncInBanca,
             }) ?? `Chiusura ${parzialeNC ? 'parziale ' : ''}nota di credito — chiusa a mano il ${dataChiusuraNC}${agg.manualCloseReason ? ` — ${agg.manualCloseReason}` : ''} — rif. NC ${agg.invoiceNumber}`) + codaResiduo,
             aliquotaIVA: '—',
             tipo: 'pagamento',
