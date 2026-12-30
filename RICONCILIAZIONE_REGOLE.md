@@ -1161,3 +1161,11 @@ Nata dal conteggio delle 92 scadenze chiuse in via provvisoria su NZ (87.985,05 
    GROUP BY 1, 2 HAVING count(DISTINCT bt.bank_account_id) > 1;
   ```
   Se un giorno dovesse uscire qualcosa, si aggiunge `bt.bank_account_id` al `GROUP BY` dei tre rami.
+
+- **Provato il 30/12/2026 su NZ e Zago**, in transazione annullata, su tutte e tre le strade:
+  entrati in `bank_accounts` 0, in attesa 3 (uno senza IBAN), 6 avvisi; un conto riconosciuto entra;
+  un conto conosciuto si aggiorna senza regressioni. Impronta delle funzioni identica sui due tenant.
+- **Le tabelle di backup** `_bkp_627_*` e `_bkp_628_canali` non sono leggibili da `authenticated`
+  né da `anon`. Restano leggibili da `service_role`, come tutte le 206 tabelle di backup del
+  progetto: è lo standard, non un'eccezione di questa migration. Nota a margine, da guardare a
+  parte: di quelle 206, **44 sono leggibili anche da `authenticated`** (debito storico, non di qui).

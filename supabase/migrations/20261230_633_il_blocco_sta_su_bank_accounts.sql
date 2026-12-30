@@ -350,5 +350,13 @@ COMMIT;
 -- VERIFICA, su NZ e Zago, in transazione annullata. Vanno provate le tre strade:
 --   1) trigger A-Cube:  INSERT in acube_accounts con IBAN nuovo
 --   2) cron SQL:        INSERT INTO bank_accounts (... acube_account_uuid ...) a mano
---   3) edge function:   stesso INSERT del punto 2
+--   3) edge function:   stesso INSERT del punto 2, e uno con iban NULL (una carta)
 -- In tutti e tre i casi: 0 righe in bank_accounts, 1 in bank_conti_da_riconoscere.
+--
+-- Esito del 30/12/2026, identico sui due tenant:
+--   tre strade insieme -> entrati in bank_accounts 0, in attesa 3 (uno senza IBAN),
+--                         avvisi 6 (tre conti per due Super Advisor);
+--   conto riconosciuto -> entra (1), i conti attivi salgono di uno, niente resta in attesa;
+--   conto conosciuto che si aggiorna -> nessuna regressione.
+-- Impronta md5 di tutte le funzioni di public: 888ea215c89f3a94a79793312446756b (516
+-- funzioni) su NZ e su Zago.
