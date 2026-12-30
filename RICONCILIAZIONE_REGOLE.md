@@ -1169,3 +1169,61 @@ Nata dal conteggio delle 92 scadenze chiuse in via provvisoria su NZ (87.985,05 
   né da `anon`. Restano leggibili da `service_role`, come tutte le 206 tabelle di backup del
   progetto: è lo standard, non un'eccezione di questa migration. Nota a margine, da guardare a
   parte: di quelle 206, **44 sono leggibili anche da `authenticated`** (debito storico, non di qui).
+
+### R-634/635 — La differenza della carta si ricostruisce, non si chiede (30/12/2026)
+Patrizio, leggendo le quattro domande aperte: «se hai un estratto conto devi ricostruire l'importo,
+vedere la differenza, c'è scritto 72,49, accanto ci sarà una descrizione di qualcosa», e sul caso della
+fattura pagata con la carta: «se l'estratto della carta dice che è stata pagata con la carta, non c'è da
+fare domande. È certo, vuol dire che il gestionale per qualche motivo ha sbagliato».
+
+- **La differenza è sempre 3,29 €.** Misura su NZ: l'addebito mensile della carta BCC supera la somma
+  degli estratti di 3,29 € il 25/06, il 27/07, il 28/09, il 26/10 e il 25/11 (ad agosto 53,29, cioè
+  3,29 più altro, da guardare a parte). È la quota fissa della carta, non una cosa da chiedere ogni mese.
+- **I 72,49 di novembre non esistevano.** I due estratti di ottobre (*3145 e *5388) sono stati caricati
+  di fila il 04/12. Il primo elaborato ha visto solo sé stesso, 2.253,37, e ha chiesto 72,49. Il secondo
+  ha visto il gruppo intero, 2.322,57, e ha scritto il residuo giusto, 3,29, senza chiedere niente.
+  **69,20 + 3,29 = 72,49**: la domanda era superata nel momento in cui è nata.
+- **Il difetto (634):** `bank_doc_questions_chiudi_risolte` ricalcolava il residuo solo sugli estratti
+  scritti nel contesto della domanda, cioè quelli presenti allora. Ora somma **tutti** gli estratti che
+  il gestionale ha collegato a quell'addebito (`settled_bank_transaction_id`), e se la differenza che
+  resta è una già registrata su un altro addebito la chiude scrivendo quante volte si è vista. Quello
+  che resta davvero senza spiegazione continua a essere chiesto.
+- **La fattura pagata con la carta (NZ_ONLY 635).** La 2026/9002366825 di Trenitalia (13,20 €) è nella
+  riga «TRENITALIA - LEFRECCE ROMA ITA» del 15/09/2026 dell'estratto Carta credito BCC *3145, saldato
+  dall'addebito del 26/10. Era però agganciata al bonifico del 29/09 da 88,50. Il documento della banca
+  comanda: ora è sull'addebito della carta, con la data della spesa, la riga di riconciliazione sul
+  bonifico è archiviata con il motivo e la domanda è chiusa. Backup in `_bkp_635_*`.
+  **Da guardare a parte:** tolta la 13,20, il bonifico del 29/09 resta con 74,80 di fatture su 88,50.
+  Mancano 13,70, che non è la stessa cifra: è un'altra fattura, non questa.
+- **Esito sulle domande aperte di NZ:** da 4 a 1. Resta solo la disposizione per emolumenti del
+  12/11/2026 da 918,66 €, che è giusto chiedere.
+
+### R-636/637/638/639 — Rifiniture dopo la revisione (30/12/2026)
+I revisori hanno trovato tre buchi nella 634 e una cosa non fatta. Tutto corretto:
+
+- **La fattura che l'estratto dice pagata con la carta non si chiede più** (636, parte A). La 635
+  correggeva il solo caso Trenitalia: al prossimo estratto il motore avrebbe rifatto la stessa
+  domanda, quella che Patrizio ha detto di non volere. Ora, nel ramo 4 di `apply_card_statement`:
+  se il movimento del conto a cui la fattura è agganciata **paga anche altre fatture**, l'aggancio
+  di questa era un di più preso largo e si stacca da sola (traccia in `document_corrections`, riga
+  di riconciliazione archiviata), e la riprende l'addebito della carta più avanti nella stessa
+  funzione. **Si chiede solo quando quel movimento ha solo questa fattura**: lì i soldi sono usciti
+  davvero due volte e lo deve guardare una persona.
+- **La «quota fissa» non è più un importo uguale qualsiasi** (636 parte B, 637, 638). Prima bastava
+  che lo stesso importo comparisse come residuo di un qualunque altro addebito, anche di un'altra
+  carta, anche se quel residuo era il parziale salvato di allora (il 72,49 di ottobre) o una
+  differenza mai spiegata (il 53,29 di agosto): due anomalie uguali si chiudevano a vicenda. Ora:
+  **stessa carta** (stesso emittente, come fa la 473) e **residuo ricalcolato dal vivo** per ogni
+  altro addebito, mai letto da `applied_summary`.
+  - La 637 chiedeva anche che l'altro addebito non avesse una domanda aperta. Misurato: con quel
+    filtro due domande sulla stessa quota fissa si bloccavano a vicenda e restavano aperte per
+    sempre. Tolto dalla 638.
+  - **Limite noto:** due differenze anomale uguali al centesimo sulla stessa carta si chiuderebbero
+    a vicenda. Fra chiedere ogni mese una cosa nota e questo rischio, Patrizio ha scelto il secondo.
+- **Messaggi in italiano** (639): «la stessa su altri 1 addebiti» diventa «su un altro addebito»;
+  via la coda «(il problema è stato risolto fuori da questa pagina, migration 622)», che si
+  attaccava a ogni chiusura anche quando nessuno aveva risolto niente altrove, e che citava il
+  numero di una migration a chi legge.
+- **Un errore mio da non ripetere:** avevo scritto nel file della 634 un testo diverso da quello
+  applicato («3,29 €» invece di «3,29»), e il rollback cercava la forma del database. Il file e il
+  database devono dire la stessa cosa al carattere: l'innesto si fa su stringhe, non su intenzioni.
