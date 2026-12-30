@@ -1,0 +1,71 @@
+// Che cosa ha chiuso una scadenza segnata `closed_manually`: una persona, oppure
+// una nota di credito. Il database usa lo stesso flag per tutti e due i casi, e lo
+// Scadenzario scriveva «Chiusa a mano · Patrizio» anche sulle compensazioni.
+// La prova sono i legami `applied` di payable_credit_note_links: se coprono tutto
+// il pagato non c'e' stata nessuna chiusura a mano.
+
+export interface LegameNc {
+  payable_id: string | null
+  credit_note_payable_id: string | null
+  amount: number | null
+  status: string | null
+}
+
+export interface QuotaCompensata {
+  /** Numero del documento dall'altra parte del legame, se si conosce */
+  numero: string | null
+  importo: number
+}
+
+export interface RigaCompensabile {
+  status?: string | null
+  gross_amount?: number | null
+  amount_paid?: number | null
+  closed_manually?: boolean | null
+  payment_source?: string | null
+}
+
+/** Per ogni scadenza (fattura o nota) le quote compensate con l'altro documento. */
+export function quoteCompensate(
+  legami: LegameNc[],
+  numeroDi: (id: string) => string | null | undefined,
+): Map<string, QuotaCompensata[]> {
+  const out = new Map<string, QuotaCompensata[]>()
+  const aggiungi = (id: string, altro: string, importo: number) => {
+    const quote = out.get(id) ?? []
+    quote.push({ numero: numeroDi(altro)?.trim() || null, importo })
+    out.set(id, quote)
+  }
+  for (const l of legami) {
+    if (l.status !== 'applied' || !l.payable_id || !l.credit_note_payable_id) continue
+    const importo = Math.abs(Number(l.amount) || 0)
+    aggiungi(l.payable_id, l.credit_note_payable_id, importo)
+    aggiungi(l.credit_note_payable_id, l.payable_id, importo)
+  }
+  return out
+}
+
+/**
+ * Testo dell'etichetta se la scadenza e' chiusa SOLO da compensazioni, altrimenti
+ * null (chiusa a mano davvero, anche in parte, o pagata da un movimento di banca).
+ */
+export function etichettaCompensazione(p: RigaCompensabile, quote: QuotaCompensata[] | undefined): string | null {
+  if (!p.closed_manually || p.payment_source === 'movimento' || !quote?.length) return null
+  const lordo = Number(p.gross_amount) || 0
+  // Alcune note vecchie hanno amount_paid a zero: per loro vale il lordo.
+  const chiuso = Math.abs(Number(p.amount_paid) || lordo)
+  const compensato = quote.reduce((s, q) => s + q.importo, 0)
+  if (Math.abs(chiuso - compensato) > 0.005) return null
+
+  const nota = p.status === 'nota_credito' || lordo < 0
+  // Due rate della stessa fattura sono un documento solo.
+  const numeri = new Set(quote.map((q) => q.numero))
+  const [numero] = numeri
+  if (nota) {
+    if (numeri.size > 1) return `Usata su ${numeri.size} fatture`
+    return numero ? `Usata sulla fattura ${numero}` : 'Usata su una fattura'
+  }
+  const inParte = p.status === 'parziale' ? ' in parte' : ''
+  if (numeri.size > 1) return `Compensata${inParte} con ${numeri.size} note di credito`
+  return numero ? `Compensata${inParte} con NC ${numero}` : `Compensata${inParte} con nota di credito`
+}

@@ -1,0 +1,38 @@
+import { describe, it, expect } from 'vitest'
+import { etichettaCompensazione, quoteCompensate, type LegameNc } from './compensazioneNc'
+
+const numeri: Record<string, string> = { r1: '554', r2: '554', nc: '670', nc2: '671', f9: '900' }
+const legame = (payable_id: string, credit_note_payable_id: string, amount: number, status = 'applied'): LegameNc =>
+  ({ payable_id, credit_note_payable_id, amount, status })
+const quote = (l: LegameNc[]) => quoteCompensate(l, (id) => numeri[id])
+const chiusa = { closed_manually: true, payment_source: 'manuale' }
+
+describe('etichettaCompensazione', () => {
+  const q = quote([legame('r1', 'nc', 100.1), legame('r2', 'nc', 100.2)])
+
+  it('nomina il documento dall\'altra parte, e due rate sono una fattura sola', () => {
+    expect(etichettaCompensazione({ ...chiusa, status: 'pagato', gross_amount: 100.1, amount_paid: 100.1 }, q.get('r1'))).toBe('Compensata con NC 670')
+    expect(etichettaCompensazione({ ...chiusa, status: 'nota_credito', gross_amount: -200.3, amount_paid: -200.3 }, q.get('nc'))).toBe('Usata sulla fattura 554')
+  })
+
+  it('una chiusura a mano vera, anche solo in parte, resta a mano', () => {
+    expect(etichettaCompensazione({ ...chiusa, status: 'pagato', gross_amount: 100, amount_paid: 100 }, undefined)).toBeNull()
+    expect(etichettaCompensazione({ ...chiusa, status: 'pagato', gross_amount: 300, amount_paid: 300 }, q.get('r1'))).toBeNull()
+  })
+
+  it('un movimento di banca vince, una riga riaperta non ha etichetta', () => {
+    expect(etichettaCompensazione({ closed_manually: true, payment_source: 'movimento', gross_amount: 100.1, amount_paid: 100.1 }, q.get('r1'))).toBeNull()
+    expect(etichettaCompensazione({ closed_manually: false, gross_amount: 100.1, amount_paid: 0 }, q.get('r1'))).toBeNull()
+  })
+
+  it('ignora i legami annullati o in attesa', () => {
+    expect(quote([legame('r1', 'nc', 100, 'cancelled'), legame('r1', 'nc', 100, 'pending')]).size).toBe(0)
+  })
+
+  it('piu\' documenti, acconto, numero sconosciuto, amount_paid a zero', () => {
+    const m = quote([legame('r1', 'nc', 10), legame('r1', 'nc2', 20), legame('f9', 'nc', 5), legame('x', 'y', 7)])
+    expect(etichettaCompensazione({ ...chiusa, status: 'parziale', gross_amount: 100, amount_paid: 30 }, m.get('r1'))).toBe('Compensata in parte con 2 note di credito')
+    expect(etichettaCompensazione({ ...chiusa, status: 'nota_credito', gross_amount: -15, amount_paid: 0 }, m.get('nc'))).toBe('Usata su 2 fatture')
+    expect(etichettaCompensazione({ ...chiusa, status: 'pagato', gross_amount: 7, amount_paid: 7 }, m.get('x'))).toBe('Compensata con nota di credito')
+  })
+})
