@@ -1,4 +1,4 @@
--- Migration 649 - Un conto spento sulla banca tiene la data del suo ultimo dato vero.
+-- Migration 651 - Un conto spento sulla banca tiene la data del suo ultimo dato vero.
 --
 -- PERCHE' (30/12/2026). «Aggiorna conti e movimenti» chiama la Edge `acube-ob-tx-sync`, che
 -- alla fine scrive l'ora di adesso in `balance_updated_at` di TUTTI i conti collegati. Il
@@ -9,7 +9,8 @@
 -- (o non lo manda da piu' di 26 ore, come nella 642), la data resta quella di prima. Un saldo messo a mano da una persona passa come sempre.
 -- NON e' SECURITY DEFINER apposta: serve vedere chi scrive davvero (current_user).
 --
--- Tenant: NZ + Zago. Rollback: 20261230_649_conto_fermo_tiene_la_data_vera_ROLLBACK.sql
+-- Applicata il 30/12/2026 col nome 649, numero preso intanto da un'altra migration.
+-- Tenant: NZ + Zago. Rollback: 20261230_651_conto_fermo_tiene_la_data_vera_ROLLBACK.sql
 
 BEGIN;
 

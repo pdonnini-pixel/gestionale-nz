@@ -1155,7 +1155,7 @@ Nata dal conteggio delle 92 scadenze chiuse in via provvisoria su NZ (87.985,05 
   riconciliazione, copiati in `_bkp_641_*`. La riga del conto resta, spenta e scollegata, perché
   sotto ci sono 1.066 movimenti storici dell'azienda.
 
-### R-649 — La data di un conto fermo è quella vera (30/12/2026)
+### R-651 — La data di un conto fermo è quella vera (30/12/2026)
 - `acube-ob-tx-sync` scrive l'ora di adesso su tutti i conti collegati. Se la banca ha il conto spento
   (`acube_accounts.enabled = false`) il trigger `trg_conto_fermo_tiene_la_data` lascia la data
   dell'ultimo dato vero. Vale solo per le Edge Function: un saldo messo a mano passa.
