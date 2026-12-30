@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { etichettaCompensazione, quoteCompensate, type LegameNc } from './compensazioneNc'
+import { descrizioneCompensazione, etichettaCompensazione, quoteCompensate, type LegameNc } from './compensazioneNc'
 
 const numeri: Record<string, string> = { r1: '554', r2: '554', nc: '670', nc2: '671', f9: '900' }
 const legame = (payable_id: string, credit_note_payable_id: string, amount: number, status = 'applied'): LegameNc =>
@@ -39,5 +39,22 @@ describe('etichettaCompensazione', () => {
     expect(etichettaCompensazione({ ...chiusa, status: 'parziale', gross_amount: 100, amount_paid: 30 }, m.get('r1'))).toBe('Compensata in parte con 2 note di credito')
     expect(etichettaCompensazione({ ...chiusa, status: 'nota_credito', gross_amount: -15, amount_paid: 0 }, m.get('nc'))).toBe('Usata su 2 fatture')
     expect(etichettaCompensazione({ ...chiusa, status: 'pagato', gross_amount: 7, amount_paid: 7 }, m.get('x'))).toBe('Compensata con nota di credito')
+  })
+})
+
+describe('descrizioneCompensazione', () => {
+  const base = { nota: false, numero: '554', importo: 30, inParte: false, data: '30/12/2026' }
+
+  it('elenca i documenti della compensazione', () => {
+    expect(descrizioneCompensazione({ ...base, quote: [{ numero: '670', importo: 30 }] })).toBe('Compensata con nota di credito 670 il 30/12/2026, rif. Fatt. 554')
+    expect(descrizioneCompensazione({ ...base, inParte: true, motivo: 'RiBa di dicembre', quote: [{ numero: '670', importo: 10 }, { numero: '671', importo: 20 }] }))
+      .toBe('Compensata in parte con note di credito 670, 671 il 30/12/2026 (RiBa di dicembre), rif. Fatt. 554')
+    expect(descrizioneCompensazione({ ...base, nota: true, numero: '670', importo: -30, quote: [{ numero: '554', importo: 15 }, { numero: '554', importo: 15.01 }] }))
+      .toBe('Nota di credito usata sulla fattura 554 il 30/12/2026, rif. NC 670')
+  })
+
+  it('tace se le quote non coprono tutto l\'importo o non ci sono', () => {
+    expect(descrizioneCompensazione({ ...base, nota: true, importo: -90, quote: [{ numero: '554', importo: 30 }] })).toBeNull()
+    expect(descrizioneCompensazione({ ...base, quote: [] })).toBeNull()
   })
 })

@@ -70,3 +70,29 @@ export function etichettaCompensazione(p: RigaCompensabile, quote: QuotaCompensa
   if (numeri.size > 1) return `Compensata${inParte} con ${numeri.size} note di credito`
   return numero ? `Compensata${inParte} con NC ${numero}` : `Compensata${inParte} con nota di credito`
 }
+
+/**
+ * Descrizione della riga di partitario, dove le rate di un documento sono sommate.
+ * Torna null se le quote compensate non coprono tutto `importo`: allora una parte e'
+ * stata chiusa in altro modo e la riga non puo' dire solo «compensata».
+ */
+export function descrizioneCompensazione(r: {
+  nota: boolean
+  numero: string
+  /** Importo scritto sulla riga del partitario */
+  importo: number
+  inParte: boolean
+  data: string
+  motivo?: string | null
+  quote: QuotaCompensata[]
+}): string | null {
+  if (!r.quote.length) return null
+  const compensato = r.quote.reduce((s, q) => s + q.importo, 0)
+  // Dividendo un documento in rate ogni quota puo' portare un centesimo di arrotondamento.
+  if (Math.abs(Math.abs(r.importo) - compensato) > 0.005 + 0.01 * (r.quote.length - 1)) return null
+  const numeri = [...new Set(r.quote.map((q) => q.numero?.replace(/\s+/g, ' ')).filter(Boolean))]
+  const elenco = numeri.length ? ` ${numeri.join(', ')}` : ''
+  const coda = ` il ${r.data}${r.motivo ? ` (${r.motivo})` : ''}, rif. ${r.nota ? 'NC' : 'Fatt.'} ${r.numero}`
+  if (r.nota) return `Nota di credito usata ${numeri.length > 1 ? 'sulle fatture' : 'sulla fattura'}${elenco}${coda}`
+  return `Compensata${r.inParte ? ' in parte' : ''} con ${numeri.length > 1 ? 'note' : 'nota'} di credito${elenco}${coda}`
+}
