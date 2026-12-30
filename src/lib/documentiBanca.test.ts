@@ -6,6 +6,7 @@ import {
   righePerDb, leggiEstratto, fraseEsito, chiusuraCaricamento, normIban, numeroConto, righeIntestazione,
   contoDaiMovimenti, contoDaiCanali, messaggioErrore, leggiDistintaMps, numeriDallaCausale, fraseEsitoDistinta, righeCartaPerDb,
   fraseEsitoCarta, motivoNonSupportato, excelEstrattoDifettoso, type ContoLite,
+  leggiElencoEffetti, distintaDaElenco, numeriGiaRegistrati, notaNumeriDistinte,
 } from './documentiBanca'
 
 const IBAN_A = 'IT60X0542811101000000123456'
@@ -539,5 +540,56 @@ describe('messaggio di errore in parole', () => {
   })
   it('il tempo massimo del database si spiega', () => {
     expect(messaggioErrore({ message: 'canceling statement due to statement timeout', code: '57014' })).toMatch(/troppo a salvare/)
+  })
+})
+
+// L'Excel «Effetti - Disposizioni» di MPS: il titolo sta solo nel nome del file.
+// Il 29/12/2026 e' stato letto come estratto conto (27 entrate finte).
+describe('Excel MPS «Effetti - Disposizioni»', () => {
+  const testa = ['Creazione', 'Esecuzione', 'Distinta', 'Stato', 'Data Cambio Stato', 'Creditore', 'Codice creditore', 'IBAN Creditore', 'IBAN Ordinante', 'Descrizione', 'Importo', 'Divisa']
+  const riga = (dist: string, stato: string, piva: unknown, causale: string, importo: unknown, conto = '01030 38020 000000123456') =>
+    [new Date(2026, 11, 29, 15, 36), new Date(2026, 11, 31), dist, stato, new Date(2026, 11, 29, 15, 56), 'FORNITORE SRL', piva, '01030 38020 ', conto, causale, importo, 'EUR']
+  const foglio = [testa,
+    riga('140000001', 'Ricevuta Banca', '01234567890', 'FATTURA 470 NC. 250*', 970.5),
+    riga('140000001', 'Ricevuta Banca', 1234567890, '1092FV-1095FV', 100.1),
+    riga('140000002', 'Ricevuta Banca', '01234567890', 'DOC. 999-2026 DEL 30-09-2026', 200.2),
+    riga('140000003', 'Da firmare', '01234567890', 'FATTURA 471', 50)]
+
+  it('legge scadenza dalla colonna Esecuzione, fornitore, fatture e note di credito', () => {
+    const e = leggiElencoEffetti([foglio])!
+    expect(e.effetti).toHaveLength(4)
+    expect(e.effetti[0]).toMatchObject({ row_no: 1, due_date: '2026-12-31', vat: '01234567890', amount: 970.5, fatture: ['470'], note_credito: ['250'], distinta: '140000001' })
+    expect(e.effetti[1]).toMatchObject({ vat: '01234567890', fatture: ['1092', '1095'] })
+    expect(e.dataCreazione).toBe('2026-12-29')
+    expect(e.conti).toEqual(['0103038020000000123456'])
+    expect(e.illeggibili).toBe(0)
+  })
+  it('un estratto conto non e\' un elenco di effetti', () => {
+    expect(leggiElencoEffetti([[['Data contabile', 'Data valuta', 'Causale', 'Descrizione', 'Importo'], [new Date(2026, 11, 1), new Date(2026, 11, 1), 'BONIFICO', 'x', 10]]])).toBeNull()
+  })
+  it('una riga senza scadenza, importo o distinta si conta come illeggibile', () => {
+    const rotta = riga('140000001', 'Ricevuta Banca', '01234567890', 'FATTURA 1', null)
+    expect(leggiElencoEffetti([[testa, rotta]])).toMatchObject({ illeggibili: 1, effetti: [] })
+    expect(leggiElencoEffetti([[testa, [], Array(12).fill(null)]])).toMatchObject({ illeggibili: 0, effetti: [] })
+  })
+  it('due conti di addebito nello stesso file si vedono', () => {
+    const altro = riga('140000004', 'Ricevuta Banca', '01234567890', 'FATTURA 5', 5, '01030 38020 000000999999')
+    expect(leggiElencoEffetti([[...foglio, altro]])!.conti).toHaveLength(2)
+  })
+  it('applica solo gli effetti ricevuti dalla banca e di distinte nuove', () => {
+    const e = leggiElencoEffetti([foglio])!
+    const tutto = distintaDaElenco(e, new Set())
+    expect(tutto.distinta.disposizioni.map((d) => d.row_no)).toEqual([1, 2, 3])
+    expect(tutto.distinta.totale).toBe(1270.8)
+    expect(tutto).toMatchObject({ saltati: 0, nonPresi: 1 })
+    expect(tutto.distinta.numeri).toEqual(['140000001', '140000002'])
+    // Una distinta con un effetto non ancora ricevuto aspetta tutta intera.
+    const mista = leggiElencoEffetti([[...foglio, riga('140000002', 'In lavorazione', '01234567890', 'FATTURA 9', 9)]])!
+    expect(distintaDaElenco(mista, new Set())).toMatchObject({ nonPresi: 3, distinta: { numeri: ['140000001'] } })
+    // Un PDF gia' registrato e un Excel gia' registrato valgono allo stesso modo.
+    expect(distintaDaElenco(e, numeriGiaRegistrati([{ supporto: '140000001', note: null }]))).toMatchObject({ saltati: 2, distinta: { numeri: ['140000002'] } })
+    const gia = numeriGiaRegistrati([{ supporto: null, note: notaNumeriDistinte(tutto.distinta.numeri!) }, { supporto: null, note: 'nota qualunque 140000003' }])
+    expect(gia).toEqual(new Set(['140000001', '140000002']))
+    expect(distintaDaElenco(e, gia).distinta.disposizioni).toEqual([])
   })
 })
