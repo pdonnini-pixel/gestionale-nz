@@ -69,6 +69,18 @@ const AGGIUNTE = [
   { nome: 'bank_doc_chiudi_risolte', origine: 'migration 622' },
 ]
 
+/**
+ * Funzioni di banca riservate al SOLO Super Advisor (piu' strette della guardia
+ * della 380, che lascia passare cinque ruoli): il corpo deve contenere il
+ * controllo su get_my_role() con un RAISE EXCEPTION. Decidono se un conto
+ * corrente entra nei conti dell'azienda: senza quel controllo chiunque sia
+ * autenticato potrebbe farci entrare il conto di un'altra attivita'.
+ */
+const SOLO_SUPER_ADVISOR = [
+  { nome: 'conto_riconosci', origine: 'migration 630' },
+  { nome: 'conto_non_e_nostro', origine: 'migration 630' },
+]
+
 /** Funzione -> chiamata che il suo corpo deve contenere. */
 function regole() {
   const r = new Map()
@@ -77,6 +89,9 @@ function regole() {
   }
   for (const { nome, origine } of AGGIUNTE) {
     r.set(nome, { guardia: 'ruoli_operativi_non_qui', origine })
+  }
+  for (const { nome, origine } of SOLO_SUPER_ADVISOR) {
+    r.set(nome, { soloSuperAdvisor: true, guardia: "serve il controllo get_my_role() <> 'super_advisor' con RAISE EXCEPTION", origine })
   }
   r.set('richiedi_profilo_gestionale', { guardia: 'responsabile_non_qui', origine: 'migration 379' })
   return r
@@ -147,6 +162,14 @@ for (const file of checked) {
     const regola = elenco.get(nome)
     if (!regola) continue
     const corpo = corpoDa(sql, m.index)
+    if (regola.soloSuperAdvisor) {
+      const ok = corpo !== null
+        && /get_my_role\s*\(\s*\)/i.test(corpo)
+        && /'super_advisor'/i.test(corpo)
+        && /raise\s+exception/i.test(corpo)
+      if (!ok) problems.push({ file, nome, ...regola })
+      continue
+    }
     const chiamata = new RegExp(`\\bperform\\s+(?:public\\.)?${regola.guardia}\\s*\\(\\s*\\)`, 'i')
     if (corpo === null || !chiamata.test(corpo)) {
       problems.push({ file, nome, ...regola })

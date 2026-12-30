@@ -26,6 +26,7 @@ import { importaEstrattoCommissioni } from '../lib/commissioniImport'
 import { fetchContratti } from '../lib/acquirerFees'
 import { espandiZip } from '../lib/zipFiles'
 import ChatDocumentiBanca from './ChatDocumentiBanca'
+import ContiDaRiconoscere from './ContiDaRiconoscere'
 
 type Props = { companyId: string | null; accounts: ContoLite[]; onRefresh?: () => void }
 
@@ -484,6 +485,10 @@ export default function DocumentiBanca({ companyId, accounts, onRefresh }: Props
 
   return (
     <div className="space-y-4">
+      {/* 630: i conti arrivati dalla banca che il gestionale non conosce stanno in cima:
+          finche' non si decide restano fuori da ogni calcolo. */}
+      <ContiDaRiconoscere companyId={companyId} onRefresh={onRefresh} />
+
       <div
         onDragOver={(e) => { e.preventDefault(); setTrascina(true) }}
         onDragLeave={() => setTrascina(false)}
