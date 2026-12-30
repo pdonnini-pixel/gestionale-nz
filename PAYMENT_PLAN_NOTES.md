@@ -1,3 +1,24 @@
+> ## L'Excel degli effetti RiBa letto come estratto conto (30/12/2026)
+>
+> Patrizio: «la nota di credito 250 la vedo ancora aperta, come mai?». L'Excel MPS «Effetti -
+> Disposizioni» (una riga per effetto, piu' distinte insieme) porta il titolo solo nel **nome del
+> file**: il classificatore non lo riconosceva, chiedeva il conto e lo applicava come estratto.
+> Risultato: 27 entrate finte per 230.900,41 € e nessun abbinamento.
+> - Ora si riconosce dalle **colonne** (`leggiElencoEffetti` in `src/lib/documentiBanca.ts`) prima
+>   di provare a leggerlo come estratto. La scadenza e' «Esecuzione», non «Creazione».
+> - Nasce **una sola** `riba_distinte` per file, non una per numero: gli addebiti «effetti ritirati»
+>   raggruppano effetti di distinte diverse, e con piu' distinte nella finestra
+>   `try_match_riba_effetti_da_distinta` rinuncia (`piu_distinte`). I numeri stanno in `note`
+>   («Distinte MPS: …») e servono a non registrare due volte la stessa distinta, da Excel o da PDF.
+> - Dati: `NZ_ONLY_20261230_640`. Tolti i 27 movimenti (copia in `_bkp_640_*`), registrata la
+>   distinta (22 effetti legati, 5 da comporre), corretta la nota 1/250 di DISTRIBUZIONE 93 da
+>   369,99 a **369,66** come la fattura elettronica: era lo scarto di 33 centesimi.
+> - **Da comporre**: MIAN 62.112,75 (torna con un terzo della nota 194, a meno di 1 centesimo),
+>   GRUPPO FB 27.324,99 (6431 meno un terzo della 6191, a meno di 1 centesimo), TANESINI 4.707,37
+>   (torna con 2239-2242 e la 5/326), S.B.A. 1.495,87 (1067 meno meta' della 157), SHINE 34.114,25
+>   (mancano 3.123,20: serve il loro scadenzario). Finche' restano cosi', l'addebito che li contiene
+>   non si abbina da solo.
+
 > ## Il fornitore che in banca ha un altro nome: le insegne (27/12/2026)
 >
 > Patrizio: «insegna al gestionale che Ferramenta Soldi è Poggesi». Migration `20261227_615` (NZ e

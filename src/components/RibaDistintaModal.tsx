@@ -12,7 +12,7 @@ import { Modal } from './ui/Modal'
 import { supabase } from '../lib/supabase'
 import { useToast } from './Toast'
 import { extractDistinta, DistintaExtractError, type DistintaExtract } from '../lib/ribaDistintaExtract'
-import { leggiDistintaMps } from '../lib/documentiBanca'
+import { leggiDistintaMps, leggiElencoEffetti } from '../lib/documentiBanca'
 import { extractPdfLines } from '../lib/pdfText'
 import { fmt } from '../pages/scadenzario/helpers'
 import { Upload, CheckCircle2, AlertTriangle, Loader2, ChevronDown, ChevronRight } from 'lucide-react'
@@ -178,6 +178,18 @@ export default function RibaDistintaModal({
         } catch { mps = false }
         if (mps) {
           toast({ type: 'warning', duration: 12000, message: 'Questa distinta MPS non è ancora stata caricata: caricala in Banche → Documenti banca, che chiude da sola gli effetti con importo, fornitore e numero di fattura. Qui poi abbini a mano quelli rimasti.' })
+          setBusy(false)
+          return
+        }
+      }
+      // Anche l'Excel MPS «Effetti - Disposizioni» entra solo da Documenti banca: registrato qui
+      // non avrebbe i numeri delle distinte e gli effetti finirebbero dentro due volte.
+      if ((!gia || gia.status === 'bozza') && /\.(xlsx?|csv)$/i.test(file.name)) {
+        const XLSX = await import('xlsx')
+        const wb = XLSX.read(new Uint8Array(await file.arrayBuffer()), { type: 'array', cellDates: true })
+        const fogli = wb.SheetNames.map((n: string) => XLSX.utils.sheet_to_json(wb.Sheets[n], { header: 1, raw: true, defval: null }) as unknown[][])
+        if (leggiElencoEffetti(fogli)) {
+          toast({ type: 'warning', duration: 12000, message: 'Questo elenco di effetti RiBa non è ancora stato registrato: caricalo in Banche → Documenti banca. Qui poi, con lo stesso file, abbini a mano gli effetti rimasti.' })
           setBusy(false)
           return
         }

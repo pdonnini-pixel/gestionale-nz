@@ -11,7 +11,7 @@
 // Il file lo legge la pagina (SheetJS per Excel, extractPdfLines per PDF): qui
 // arrivano righe di testo e celle.
 
-import { parseEcAoa, parseEcLines, parseAmountCell, type EcParsed, type EcRow } from './estrattoConto'
+import { parseEcAoa, parseEcLines, parseAmountCell, parseDateCell, type EcParsed, type EcRow } from './estrattoConto'
 import { detectIssuer, parseCardStatementLines, parseTascaAoa, type CardStatementParsed } from './cartaEstratto'
 import { tipoEstratto } from './acquirerFees'
 import { extractBeneficiary } from './reconcileMatch'
@@ -380,6 +380,8 @@ export type ConteggioCaricamento = {
   errori: number
   daScegliere: number
   domande: number
+  /** Effetti RiBa lasciati fuori perche' la banca non li ha ancora ricevuti. */
+  effettiInAttesa?: number
 }
 
 export type Chiusura = { tono: 'ok' | 'attenzione' | 'errore'; titolo: string; testo: string }
@@ -399,6 +401,7 @@ export function chiusuraCaricamento(c: ConteggioCaricamento): Chiusura | null {
   if (c.daScegliere) resto.push(`per ${file(c.daScegliere)} manca solo il conto: sceglilo qui sopra`)
   if (c.errori) resto.push(`${file(c.errori)} non ${c.errori === 1 ? 'è riuscito' : 'sono riusciti'}: il motivo è scritto in rosso accanto`)
   if (c.nonCaricati) resto.push(`${file(c.nonCaricati)} non ${c.nonCaricati === 1 ? 'è stato caricato' : 'sono stati caricati'}: il motivo è scritto accanto`)
+  if (c.effettiInAttesa) resto.push(`${c.effettiInAttesa === 1 ? 'resta fuori 1 effetto RiBa' : `restano fuori ${c.effettiInAttesa} effetti RiBa`} che la banca non ha ancora ricevuto: scarica di nuovo l'elenco quando lo saranno`)
   if (c.domande) resto.push(`${c.domande === 1 ? 'resta 1 cosa' : `restano ${c.domande} cose`} da chiarire nel riquadro «Da chiarire» qui sotto`)
 
   if (c.fatti === 0) {
@@ -408,7 +411,7 @@ export function chiusuraCaricamento(c: ConteggioCaricamento): Chiusura | null {
   if (resto.length === 0) {
     return { tono: 'ok', titolo: 'Finito, tutti i dati sono aggiornati', testo: `${base} Non c'è niente da chiarire.` }
   }
-  return { tono: c.errori || c.daScegliere ? 'attenzione' : 'ok', titolo: c.daScegliere ? 'Quasi finito' : 'Finito', testo: `${base} ${capitalizza(resto.join('; '))}.` }
+  return { tono: c.errori || c.daScegliere || c.effettiInAttesa ? 'attenzione' : 'ok', titolo: c.daScegliere ? 'Quasi finito' : 'Finito', testo: `${base} ${capitalizza(resto.join('; '))}.` }
 }
 
 const capitalizza = (t: string): string => (t ? t[0].toUpperCase() + t.slice(1) : t)
@@ -518,6 +521,18 @@ export type DistintaRiba = {
   totale: number | null
   nDichiarate: number | null
   disposizioni: DisposizioneRiba[]
+  /** Solo dall'Excel «Effetti - Disposizioni»: i numeri delle distinte MPS che contiene. */
+  numeri?: string[]
+}
+
+/** Un effetto dell'Excel, con il numero della distinta MPS e lo stato che ha in banca. */
+export type EffettoElenco = DisposizioneRiba & { distinta: string; stato: string }
+export type ElencoEffetti = {
+  conti: string[]
+  dataCreazione: string | null
+  effetti: EffettoElenco[]
+  /** Righe con del contenuto che non si leggono (data, importo o valuta mancanti). */
+  illeggibili: number
 }
 
 const itData = (s: string): string | null => {
@@ -868,4 +883,100 @@ export function excelEstrattoDifettoso(fogli: unknown[][][]): boolean {
     if (date >= 2 && testi >= 2) return true
   }
   return false
+}
+
+// ── Excel MPS «Effetti - Disposizioni» ─────────────────────────────────────
+
+/** Lo stato in cui la banca ha preso in carico la distinta o il singolo effetto. */
+export const RE_STATO_RIBA_OK = /RICEVUT|ESEGUIT|PAGAT|ACCOLT|CONTABILIZZAT/i
+
+/**
+ * L'Excel «Effetti - Disposizioni» di MPS (PasKey): una riga per effetto RiBa, di
+ * piu' distinte insieme. Il titolo sta solo nel nome del file: il documento si
+ * riconosce dalle colonne. Il 29/12/2026 e' stato preso per un estratto conto e i
+ * 27 effetti da pagare sono diventati 27 entrate per 230.900,41 euro.
+ *
+ * La scadenza e' la colonna «Esecuzione», non «Creazione». Null se non e' questo file.
+ */
+export function leggiElencoEffetti(fogli: unknown[][][]): ElencoEffetti | null {
+  const chiave = (c: unknown) => (c instanceof Date ? '' : norm(c).toLowerCase())
+  for (const aoa of fogli) {
+    const iTesta = aoa.findIndex((r) => {
+      const t = (r ?? []).map(chiave)
+      return ['esecuzione', 'distinta', 'creditore', 'codice creditore', 'descrizione', 'importo'].every((k) => t.includes(k))
+    })
+    if (iTesta < 0) continue
+    const testa = (aoa[iTesta] ?? []).map(chiave)
+    const col = (n: string) => testa.indexOf(n)
+    const out: ElencoEffetti = { conti: [], dataCreazione: null, effetti: [], illeggibili: 0 }
+    for (const r of aoa.slice(iTesta + 1)) {
+      const cella = (n: string): unknown => (col(n) >= 0 ? (r ?? [])[col(n)] : null)
+      if (!cella('creditore') && !cella('distinta')) continue // riga vuota o di totale
+      const scad = parseDateCell(cella('esecuzione'))
+      const imp = cella('importo')
+      const importo = typeof imp === 'number' ? imp : parseAmountCell(imp)
+      const divisa = norm(cella('divisa')).toUpperCase()
+      const distinta = norm(cella('distinta'))
+      if (!scad || importo == null || !(importo > 0) || !distinta || (divisa && divisa !== 'EUR')) { out.illeggibili++; continue }
+      const creata = cella('creazione')
+      // La creazione porta anche l'ora: qui conta il giorno, nel fuso di chi legge.
+      const giorno = creata instanceof Date
+        ? `${creata.getFullYear()}-${String(creata.getMonth() + 1).padStart(2, '0')}-${String(creata.getDate()).padStart(2, '0')}`
+        : parseDateCell(creata)
+      if (giorno && (!out.dataCreazione || giorno > out.dataCreazione)) out.dataCreazione = giorno
+      const conto = norm(cella('iban ordinante')).replace(/[^0-9A-Z]/gi, '')
+      if (conto && !out.conti.includes(conto)) out.conti.push(conto)
+      // Excel toglie gli zeri davanti se la partita IVA e' salvata come numero.
+      const codice = norm(cella('codice creditore')).toUpperCase().replace(/^IT(?=\d{11}$)/, '')
+      const causale = norm(cella('descrizione'))
+      const { fatture, noteCredito } = numeriDallaCausale(causale)
+      out.effetti.push({
+        row_no: out.effetti.length + 1,
+        beneficiario: norm(cella('creditore')) || null,
+        vat: codice ? (/^\d{7,10}$/.test(codice) ? codice.padStart(11, '0') : codice) : null,
+        due_date: scad, amount: Math.round(importo * 100) / 100, causale,
+        fatture, note_credito: noteCredito,
+        distinta, stato: norm(cella('stato')),
+      })
+    }
+    return out
+  }
+  return null
+}
+
+const PREFISSO_NUMERI = 'Distinte MPS: '
+/** La nota che `riba_distinte` porta quando nasce dall'Excel: dice quali distinte contiene. */
+export const notaNumeriDistinte = (numeri: string[]): string => PREFISSO_NUMERI + numeri.join(', ')
+
+/** I numeri delle distinte MPS gia' registrate, dal PDF (`supporto`) o dall'Excel (`note`). */
+export function numeriGiaRegistrati(righe: { supporto: string | null; note: string | null }[]): Set<string> {
+  const out = new Set<string>()
+  for (const r of righe) {
+    if (r.supporto) out.add(r.supporto)
+    if (r.note?.startsWith(PREFISSO_NUMERI)) for (const m of r.note.matchAll(/\d{6,}/g)) out.add(m[0])
+  }
+  return out
+}
+
+/**
+ * Dall'elenco alla distinta da applicare: solo le distinte prese in carico per intero
+ * dalla banca e non ancora registrate. Una distinta sola per tutto il file,
+ * perche' gli addebiti della banca raggruppano effetti di distinte diverse.
+ */
+export function distintaDaElenco(e: ElencoEffetti, registrati: Set<string>): { distinta: DistintaRiba; saltati: number; nonPresi: number } {
+  // Una distinta entra intera: a meta', il suo numero risulterebbe registrato e il resto si perderebbe.
+  const incomplete = new Set(e.effetti.filter((x) => !RE_STATO_RIBA_OK.test(x.stato)).map((x) => x.distinta))
+  const presi = e.effetti.filter((x) => !incomplete.has(x.distinta))
+  const nuovi = presi.filter((x) => !registrati.has(x.distinta))
+  const numeri = [...new Set(nuovi.map((x) => x.distinta))].sort()
+  return {
+    distinta: {
+      supporto: null, dataCreazione: e.dataCreazione, conto: e.conti[0] ?? null,
+      stato: nuovi[0]?.stato ?? null, totale: Math.round(nuovi.reduce((n, x) => n + x.amount * 100, 0)) / 100,
+      nDichiarate: null, numeri,
+      disposizioni: nuovi.map(({ distinta: _d, stato: _s, ...x }) => x),
+    },
+    saltati: presi.length - nuovi.length,
+    nonPresi: e.effetti.length - presi.length,
+  }
 }

@@ -18,6 +18,7 @@ import {
   trovaConto, contoDaiMovimenti, contoDaiCanali, messaggioErrore, righeIntestazione, classificaDocumento, saldiDichiarati, periodoDelle, righePerDb, leggiEstratto,
   righeDaFoglio, fraseEsito, chiusuraCaricamento, ETICHETTA_TIPO, leggiCarta, righeCartaPerDb, fraseEsitoCarta,
   leggiDistintaMps, fraseEsitoDistinta, motivoNonSupportato, excelEstrattoDifettoso, pdfSenzaTesto, controlloTrascrizione,
+  leggiElencoEffetti, distintaDaElenco, numeriGiaRegistrati, notaNumeriDistinte, RE_STATO_RIBA_OK,
   type ContoLite, type ContoTrovato, type CanaleConto, type TipoDocumento, type EsitoApplicazione,
   type EsitoCarta, type EsitoDistinta, type DistintaRiba,
 } from '../lib/documentiBanca'
@@ -44,6 +45,8 @@ type Voce = {
   frase?: string
   /** Domande nuove aperte da questo file, per il messaggio di fine percorso. */
   domande?: number
+  /** Effetti RiBa rimasti fuori perche' la banca non li ha ancora ricevuti. */
+  effettiInAttesa?: number
   // dati letti, tenuti per applicare dopo la scelta del conto
   righe?: ReturnType<typeof righePerDb>
   saldi?: { iniziale: number | null; finale: number | null }
@@ -108,9 +111,6 @@ const DOVE: Partial<Record<TipoDocumento, string>> = {
   commissioni: 'Gli estratti commissioni Amex e Nexi si leggono solo in PDF: carica il PDF scaricato dal portale. Non è stato toccato niente.',
   sconosciuto: 'Non ho riconosciuto il documento: non è stato toccato niente.',
 }
-
-// Lo stato della distinta che dice che la banca l'ha presa in carico.
-const RE_STATO_OK = /RICEVUT|ESEGUIT|PAGAT|ACCOLT|CONTABILIZZAT/i
 
 export default function DocumentiBanca({ companyId, accounts, onRefresh }: Props) {
   const { session } = useAuth()
@@ -282,7 +282,7 @@ export default function DocumentiBanca({ companyId, accounts, onRefresh }: Props
     }
   }, [aggiorna, companyId, onRefresh, userId])
 
-  const applicaDistinta = useCallback(async (v: Voce, dist: DistintaRiba, hash: string, dalPdf: boolean) => {
+  const applicaDistinta = useCallback(async (v: Voce, dist: DistintaRiba, hash: string, dalPdf: boolean, avviso = '') => {
     if (!companyId) return
     aggiorna(v.key, { stato: 'applicazione' })
     try {
@@ -309,10 +309,15 @@ export default function DocumentiBanca({ companyId, accounts, onRefresh }: Props
           status: 'bozza', content_hash: hash, supporto: dist.supporto, doc_date: dist.dataCreazione,
           bank_stato: dist.stato, conto_testo: dist.conto, declared_total: dist.totale,
           line_count: dist.disposizioni.length, created_by: userId, import_document_id: arch.id,
+          note: dist.numeri?.length ? notaNumeriDistinte(dist.numeri) : null,
         }).select('id').single()
         if (iErr) throw iErr
         distintaId = (ins as { id: string }).id
         await collegaFileArchiviato(arch.id, 'riba_distinte', distintaId)
+      } else if (dist.numeri?.length) {
+        // Riga riusata: i numeri delle distinte MPS si scrivono anche qui, se mancano.
+        const { error: nErr } = await supabase.from('riba_distinte').update({ note: notaNumeriDistinte(dist.numeri) }).eq('id', distintaId).is('note', null)
+        if (nErr) throw nErr
       }
       const { data: esito, error } = await supabase.rpc('apply_riba_distinta', {
         p_distinta_id: distintaId,
@@ -325,6 +330,7 @@ export default function DocumentiBanca({ companyId, accounts, onRefresh }: Props
       if (dist.nDichiarate != null && dist.nDichiarate !== dist.disposizioni.length) {
         frase += ` Attenzione: la distinta dichiara ${dist.nDichiarate} effetti e ne ho letti ${dist.disposizioni.length}.`
       }
+      if (avviso) frase += ` ${avviso}`
       aggiorna(v.key, { stato: 'fatto', frase, domande: es.domande_nuove ?? 0 })
       setChatKey((k) => k + 1)
       onRefresh?.()
@@ -373,6 +379,44 @@ export default function DocumentiBanca({ companyId, accounts, onRefresh }: Props
         aggiorna(key, { stato: 'altro', tipo: 'estratto_conto', messaggio: 'L\'Excel scaricato dalla banca è difettoso: alcune date hanno giorno e mese girati e gli importi hanno perso la virgola. Non è stato toccato niente: carica il PDF dello stesso estratto, che vale come l\'Excel.' })
         return
       }
+      // Excel MPS «Effetti - Disposizioni»: una riga per effetto RiBa da pagare. Va guardato
+      // prima dell'estratto conto, perche' ha anche lui righe «data · causale · importo».
+      const elenco = dalPdf ? null : leggiElencoEffetti(fogli)
+      if (elenco) {
+        const ferma = (messaggio: string) => aggiorna(key, { stato: 'altro', tipo: 'distinta_riba', messaggio })
+        if (elenco.illeggibili > 0 || elenco.effetti.length === 0) {
+          ferma(`È l'elenco degli effetti RiBa di MPS, ma ${elenco.effetti.length === 0 ? 'non riesco a leggere nessun effetto' : `${elenco.illeggibili} righe non si leggono (data, importo o distinta mancanti)`}. Non è stato toccato niente: riscarica il file dalla banca.`)
+          return
+        }
+        if (elenco.conti.length !== 1) {
+          ferma('In questo elenco di effetti RiBa ci sono più conti di addebito, o non c\'è il conto: scarica dalla banca un file per ogni conto. Non è stato toccato niente.')
+          return
+        }
+        if (!companyId) return
+        const { data: perHash, error: hErr } = await supabase.from('riba_distinte')
+          .select('id').eq('company_id', companyId).eq('content_hash', hash).maybeSingle()
+        if (hErr) throw hErr
+        // Le altre distinte gia' applicate (una rimasta in bozza no): lo stesso file ricaricato
+        // rilavora solo i suoi effetti, un elenco nuovo porta solo le distinte nuove.
+        const { data: gia, error: gErr } = await supabase.from('riba_distinte')
+          .select('id, supporto, note').eq('company_id', companyId).neq('status', 'bozza').order('created_at', { ascending: false }).limit(1000)
+        if (gErr) throw gErr
+        const registrati = numeriGiaRegistrati((gia ?? []).filter((r) => r.id !== perHash?.id))
+        const { distinta, saltati, nonPresi } = distintaDaElenco(elenco, registrati)
+        const avvisi = [
+          saltati > 0 ? `${saltati} effetti erano in distinte già registrate: non li ho ripetuti (per rilavorarle ricarica il file da cui sono arrivate).` : '',
+          nonPresi > 0 ? `${nonPresi} effetti sono in distinte che la banca non ha ancora ricevuto per intero: scarica di nuovo l'elenco quando lo saranno.` : '',
+        ].filter(Boolean).join(' ')
+        if (distinta.disposizioni.length === 0) {
+          const frase = `Elenco degli effetti RiBa: niente di nuovo da registrare. ${avvisi}`
+          if (nonPresi > 0) aggiorna(key, { stato: 'altro', tipo: 'distinta_riba', messaggio: frase, effettiInAttesa: nonPresi })
+          else aggiorna(key, { stato: 'fatto', tipo: 'distinta_riba', frase })
+          return
+        }
+        aggiorna(key, { tipo: 'distinta_riba', effettiInAttesa: nonPresi })
+        await applicaDistinta({ ...voce, tipo: 'distinta_riba' }, distinta, hash, false, avvisi)
+        return
+      }
       const testo = righeTesto.join('\n')
       const intestazione = righeIntestazione(righeTesto, parsed.rows)
       if (trascritto) {
@@ -409,9 +453,19 @@ export default function DocumentiBanca({ companyId, accounts, onRefresh }: Props
           aggiorna(key, { stato: 'altro', tipo, messaggio: 'Di questa distinta non riesco a leggere gli effetti: si leggono le distinte MPS in PDF («Distinta Effetti Pagati» e la vecchia «Distinta di ritiro effetti pagati»). Le altre si caricano da Scadenzario → «Abbina effetti RiBa».' })
           return
         }
-        if (dist.stato && !RE_STATO_OK.test(dist.stato)) {
+        if (dist.stato && !RE_STATO_RIBA_OK.test(dist.stato)) {
           aggiorna(key, { stato: 'altro', tipo, messaggio: `La distinta è nello stato «${dist.stato}»: si applica quando la banca l'ha ricevuta. Non è stato toccato niente.` })
           return
+        }
+        if (companyId && dist.supporto) {
+          // La stessa distinta puo' essere gia' arrivata dentro l'Excel di tutti gli effetti.
+          const { data: gia, error: gErr } = await supabase.from('riba_distinte')
+            .select('supporto, note').eq('company_id', companyId).neq('status', 'bozza').is('supporto', null).like('note', `%${dist.supporto}%`)
+          if (gErr) throw gErr
+          if (numeriGiaRegistrati(gia ?? []).has(dist.supporto)) {
+            aggiorna(key, { stato: 'fatto', tipo, frase: `La distinta ${dist.supporto} è già registrata: è arrivata con l'Excel degli effetti RiBa. Non è stato toccato niente.` })
+            return
+          }
         }
         aggiorna(key, { tipo })
         await applicaDistinta({ ...voce, tipo }, dist, hash, dalPdf)
@@ -467,6 +521,7 @@ export default function DocumentiBanca({ companyId, accounts, onRefresh }: Props
     errori: voci.filter((v) => v.stato === 'errore').length,
     daScegliere: voci.filter((v) => v.stato === 'scegli_conto').length,
     domande: voci.reduce((n, v) => n + (v.stato === 'fatto' ? v.domande ?? 0 : 0), 0),
+    effettiInAttesa: voci.reduce((n, v) => n + (v.stato === 'fatto' || v.stato === 'altro' ? v.effettiInAttesa ?? 0 : 0), 0),
   }), [voci])
 
   const caricaFile = useCallback(async (lista: FileList | File[] | null) => {
@@ -524,6 +579,7 @@ export default function DocumentiBanca({ companyId, accounts, onRefresh }: Props
               <li><b>Estratti carta di credito</b> Carta Montepaschi e CartaBCC (Numia), in PDF: le spese confermano le fatture pagate con la carta e l&apos;addebito del mese si aggancia sul conto.</li>
               <li><b>Prepagata Tasca</b>, in PDF o Excel: le spese chiudono le fatture alla data della spesa.</li>
               <li><b>Distinte RiBa MPS</b> in PDF, una per file («Distinta Effetti Pagati» e la vecchia «Distinta di ritiro effetti pagati»): ogni effetto conferma o chiude le rate del fornitore indicate nella causale.</li>
+              <li><b>Effetti RiBa MPS in Excel</b> («Effetti - Disposizioni»): una riga per effetto, anche di più distinte insieme. Le distinte già registrate non si ripetono.</li>
             </ul>
           </div>
           <div>
