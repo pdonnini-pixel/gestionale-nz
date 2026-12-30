@@ -1,3 +1,14 @@
+> ## «Chiusa a mano» non vale per le compensazioni (30/12/2026)
+>
+> `closed_manually` è acceso sia quando una persona chiude una scadenza sia quando la chiude una nota
+> di credito. Lo Scadenzario scriveva «A mano · Patrizio» in tutti e due i casi. Ora
+> `src/lib/compensazioneNc.ts` guarda i legami `applied` di `payable_credit_note_links`: se coprono al
+> centesimo il pagato, l'etichetta è «Compensata con NC …» o «Usata sulla fattura …», senza nome.
+> - Solo etichetta: flag, importi e calcoli non cambiano. La Prima Nota non è toccata.
+> - La scheda contabile del fornitore scrive ancora «chiusa a mano» nella descrizione: da decidere.
+> - Chi scrive da una sessione passa `p_operator = 'Claude Code su richiesta di Patrizio'`, mai il solo
+>   nome di Patrizio (corretto nel registro con la `NZ_ONLY_20261230_645`).
+
 > ## L'Excel degli effetti RiBa letto come estratto conto (30/12/2026)
 >
 > Patrizio: «la nota di credito 250 la vedo ancora aperta, come mai?». L'Excel MPS «Effetti -

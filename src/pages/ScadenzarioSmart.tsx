@@ -2,6 +2,7 @@ import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react'
 import { useSearchParams, Link } from 'react-router-dom';
 import { useToast } from '../components/Toast';
 import { creditNoteResidual } from '../lib/payableOpenAmount';
+import { etichettaCompensazione, quoteCompensate, type QuotaCompensata } from '../lib/compensazioneNc';
 import { distribuisciNoteCredito, noteDaLegare, type RigaDaPagare, type UsoNota } from '../lib/noteCreditoRiporto';
 import {
   Calendar, TrendingUp, TrendingDown, Filter, AlertCircle, Clock,
@@ -115,6 +116,7 @@ const ScadenzarioSmart = () => {
     bank_transaction_id?: string | null
     closed_manually?: boolean | null
     manual_close_reason?: string | null
+    compensazione?: string | null            // etichetta se l'ha chiusa una nota di credito, non una persona
     cash_movement_id?: string | null
     cost_category_id?: string | null
     verified?: boolean | null
@@ -1034,6 +1036,7 @@ const ScadenzarioSmart = () => {
       // il disposto con amount_paid. NB: escludiamo solo i 'cancelled' (annullati).
       const ncSettledByPayable = new Map<string, number>();
       const linkedNc = new Set<string>();
+      let quoteNc = new Map<string, QuotaCompensata[]>();
       try {
         type PcnlRow = { payable_id: string | null; credit_note_payable_id: string | null; amount: number | null; status: string | null };
         type PcnlSelect = {
@@ -1045,6 +1048,8 @@ const ScadenzarioSmart = () => {
         const { data: ncLinks } = await pcnlSel
           .select('payable_id, credit_note_payable_id, amount, status')
           .eq('company_id', COMPANY_ID!);
+        const numeroDoc = new Map((viewData || []).map(v => [v.id, v.invoice_number]));
+        quoteNc = quoteCompensate(ncLinks || [], id => numeroDoc.get(id));
         (ncLinks || []).forEach(l => {
           const st = l.status;
           if (st !== 'pending' && st !== 'applied') return; // ignora i cancelled
@@ -1173,6 +1178,7 @@ const ScadenzarioSmart = () => {
         }
         // Fix 5.1: ricalcolo lo stato dalla data se non e' terminale
         baseRow.status = calculatePayableStatus(baseRow);
+        baseRow.compensazione = row.id ? etichettaCompensazione(baseRow, quoteNc.get(row.id)) : null;
         return baseRow;
       });
 
@@ -1532,6 +1538,7 @@ const ScadenzarioSmart = () => {
             payment_date: row.payment_date ?? closeDate,
             closed_manually: row.closed_manually ?? true,
             manual_close_reason: row.manual_close_reason ?? (reason || null),
+            compensazione: null,
             payment_bank_account_id: null,
             payment_bank_name: null,
             // Realtà pagamento: chiusura a mano. Allinea subito la colonna CONTO
@@ -1796,6 +1803,7 @@ const ScadenzarioSmart = () => {
             payment_date: null,
             closed_manually: row.closed_manually ?? false,
             manual_close_reason: null,
+            compensazione: null,
             is_provisional_paid: false,
             provisional_paid_at: null,
             payment_source: null,
@@ -4796,8 +4804,8 @@ const ScadenzarioSmart = () => {
                                   || ['pagato', 'parziale', 'nota_credito'].includes(String(p.status ?? ''))) && (
                               <div className="mt-1">
                                 <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-violet-50 text-[9px] text-violet-700 font-medium border border-violet-200"
-                                  title={`Chiusa a mano${p.payment_date ? ' il ' + new Date(p.payment_date as string).toLocaleDateString('it-IT') : ''}${p.manual_close_reason ? ' — ' + String(p.manual_close_reason) : ''}`}>
-                                  ✎ Chiusa a mano{p.status === 'parziale' ? ' (parziale)' : ''}
+                                  title={`${p.compensazione || 'Chiusa a mano'}${p.payment_date ? ' il ' + new Date(p.payment_date as string).toLocaleDateString('it-IT') : ''}${p.manual_close_reason ? ' — ' + String(p.manual_close_reason) : ''}`}>
+                                  {p.compensazione || `✎ Chiusa a mano${p.status === 'parziale' ? ' (parziale)' : ''}`}
                                 </span>
                               </div>
                             )}
@@ -4865,7 +4873,20 @@ const ScadenzarioSmart = () => {
                                 );
                               }
 
-                              // 2) Chiusa a MANO da un operatore (nessun movimento tracciato)
+                              // 2a) Chiusa da una NOTA DI CREDITO: nessun pagamento e nessuna
+                              // chiusura a mano, quindi niente nome di un operatore.
+                              if (src === 'manuale' && p.compensazione) {
+                                return (
+                                  <UiTooltip content={`${p.compensazione}${p.payment_date ? ' il ' + dFull(p.payment_date) : ''}, nessun movimento di banca`}>
+                                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-violet-50 text-xs text-violet-700 font-medium border border-violet-200">
+                                      Compensata
+                                      {p.payment_date ? <span className="text-violet-400 font-normal">· {d2(p.payment_date)}</span> : null}
+                                    </span>
+                                  </UiTooltip>
+                                );
+                              }
+
+                              // 2b) Chiusa a MANO da un operatore (nessun movimento tracciato)
                               if (src === 'manuale') {
                                 const who = p.last_action_by || null;
                                 const when = p.payment_date || p.last_action_date;
