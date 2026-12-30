@@ -5,7 +5,10 @@
 > `src/lib/compensazioneNc.ts` guarda i legami `applied` di `payable_credit_note_links`: se coprono al
 > centesimo il pagato, l'etichetta è «Compensata con NC …» o «Usata sulla fattura …», senza nome.
 > - Solo etichetta: flag, importi e calcoli non cambiano. La Prima Nota non è toccata.
-> - La scheda contabile del fornitore scrive ancora «chiusa a mano» nella descrizione: da decidere.
+> - Anche la scheda contabile del fornitore: `descrizioneCompensazione` scrive i numeri dei documenti,
+>   solo se le quote coprono tutto l'importo della riga; altrimenti resta la dicitura di prima.
+> - **Aperto**: nella scheda contabile una nota divisa in rate con una sola rata chiusa va in AVERE
+>   per l'intero lordo e non per la quota usata (GRUPPO FB 6191, MIAN 194 e 171, S.B.A. 157NC).
 > - Chi scrive da una sessione passa `p_operator = 'Claude Code su richiesta di Patrizio'`, mai il solo
 >   nome di Patrizio (corretto nel registro con la `NZ_ONLY_20261230_645`).
 
@@ -24,11 +27,20 @@
 > - Dati: `NZ_ONLY_20261230_640`. Tolti i 27 movimenti (copia in `_bkp_640_*`), registrata la
 >   distinta (22 effetti legati, 5 da comporre), corretta la nota 1/250 di DISTRIBUZIONE 93 da
 >   369,99 a **369,66** come la fattura elettronica: era lo scarto di 33 centesimi.
-> - **Da comporre**: MIAN 62.112,75 (torna con un terzo della nota 194, a meno di 1 centesimo),
->   GRUPPO FB 27.324,99 (6431 meno un terzo della 6191, a meno di 1 centesimo), TANESINI 4.707,37
->   (torna con 2239-2242 e la 5/326), S.B.A. 1.495,87 (1067 meno meta' della 157), SHINE 34.114,25
->   (mancano 3.123,20: serve il loro scadenzario). Finche' restano cosi', l'addebito che li contiene
->   non si abbina da solo.
+> - **Quattro dei cinque composti il 30/12** (`NZ_ONLY_20261230_641`, Patrizio): MIAN, GRUPPO FB, TANESINI
+>   e S.B.A. MIAN e GRUPPO FB scalano le note in **tre** rate (194 e 6191), S.B.A. in **due** (157). Il
+>   centesimo dell'arrotondamento va sulla rata che fa tornare l'effetto: l'aggancio dell'addebito non
+>   accetta scarti.
+> - **SHINE 34.114,25 composto dal suo scadenzario del 30/12** (`NZ_ONLY_20261230_646`): i 3.123,20 che
+>   mancavano erano la prima di **tre rate** della 1942/26 (311,10) e della 2075/26 (2.812,10), da noi
+>   accorpate al 31/01. Rimesse a tre rate (31/12, 31/01, 28/02). La scheda SHINE dice «90 gg in un'unica
+>   scadenza», ma alcune fatture le incassa in tre: decide il suo scadenzario. La **2174/26** (4.863,53)
+>   e' in una rata al 28/02: da controllare sull'effetto di gennaio.
+> - **MIAN**: il suo scadenzario del 30/12 ha gli stessi 19 documenti della 641 e lo stesso totale;
+>   cambiano solo centesimi fra una rata e l'altra (194 a 1.063,95, compensato da 948, 1193, 1229, 1235).
+> - **S.B.A., tre centesimi allineati** (`NZ_ONLY_20261230_647`): 1095, 1111 e 965 dividono in due con il
+>   centesimo sull'altra rata. Ora i 27 effetti tornano tutti esatti. La 965 r1, gia' pagata, passa a
+>   4.087,91: a novembre la banca aveva preso 11.083,94.
 
 > ## Il fornitore che in banca ha un altro nome: le insegne (27/12/2026)
 >

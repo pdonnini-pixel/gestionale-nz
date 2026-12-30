@@ -24,6 +24,7 @@ import StatusBadge from '../components/ui/StatusBadge';
 import { useToast } from '../components/Toast';
 import PageHeader from '../components/PageHeader';
 import { supabase } from '../lib/supabase';
+import { descrizioneCompensazione, quoteCompensate, type LegameNc, type QuotaCompensata } from '../lib/compensazioneNc';
 import { useAuth } from '../hooks/useAuth';
 import { PAYMENT_METHOD_LABELS as paymentMethodLabels } from '../lib/paymentMethods';
 import type { Row } from '../types/business';
@@ -88,6 +89,8 @@ export default function SchedaContabileFornitore() {
   // il movimento). Caso Signorini 191, 09/2026.
   interface BankTxLite { date: string | null; amount: number; bankAccountId: string | null }
   const [bankTxById, setBankTxById] = useState<Record<string, BankTxLite>>({});
+  // Quote compensate fattura ↔ nota di credito, per non chiamarle «chiuse a mano».
+  const [quoteNc, setQuoteNc] = useState<Map<string, QuotaCompensata[]>>(new Map());
   const [loading, setLoading] = useState(true);
   // selectedYear persistito in URL come ?year=… (default 'latest')
   const [searchParams, setSearchParams] = useSearchParams();
@@ -166,6 +169,14 @@ export default function SchedaContabileFornitore() {
       allPayables.sort((a, b) => new Date(b.invoice_date || 0).getTime() - new Date(a.invoice_date || 0).getTime());
 
       setPayables(allPayables);
+
+      // Se i legami non si leggono restano le diciture «chiusa a mano» di prima.
+      const { data: legami } = await (supabase.from as unknown as (t: string) => { select: (c: string) => { eq: (k: string, v: string) => { eq: (k2: string, v2: string) => Promise<{ data: LegameNc[] | null }> } } })('payable_credit_note_links')
+        .select('payable_id, credit_note_payable_id, amount, status')
+        .eq('company_id', COMPANY_ID)
+        .eq('status', 'applied');
+      const numeroDoc = new Map(allPayables.map(p => [p.id, p.invoice_number]));
+      setQuoteNc(quoteCompensate(legami || [], id => numeroDoc.get(id)));
 
       // Movimenti bancari agganciati: data e banca REALI del pagamento.
       const txIds = [...new Set(allPayables.map(p => p.bank_transaction_id).filter(Boolean))] as string[];
@@ -395,6 +406,8 @@ export default function SchedaContabileFornitore() {
       manualCloseReason: string | null;
       manualClosedAmount: number;    // importo complessivo chiuso a mano (totale o parziale)
       manualCloseDate: string | null;
+      quoteNc: QuotaCompensata[];        // quote compensate con note/fatture su tutte le rate
+      quoteNcChiuse: QuotaCompensata[];  // le stesse, solo sulle rate con closed_manually
       isProvisional: boolean;        // true se il pagamento e' una RiBa chiusa in via provvisoria
       bankLinked: boolean;           // almeno una rata ha un movimento bancario agganciato
       bankMovementDate: string | null;   // data del movimento bancario (vince sulla data di chiusura a mano)
@@ -422,6 +435,8 @@ export default function SchedaContabileFornitore() {
           manualCloseReason: null,
           manualClosedAmount: 0,
           manualCloseDate: null,
+          quoteNc: [],
+          quoteNcChiuse: [],
           isProvisional: false,
           bankLinked: false,
           bankMovementDate: null,
@@ -451,7 +466,10 @@ export default function SchedaContabileFornitore() {
         agg.ncConsumedAmount += Math.abs(Number(p.amount_paid));
       }
       const pManual = p as Payable & { closed_manually?: boolean | null; manual_close_reason?: string | null };
+      const quoteRata = quoteNc.get(p.id) || [];
+      agg.quoteNc.push(...quoteRata);
       if (pManual.closed_manually) {
+        agg.quoteNcChiuse.push(...quoteRata);
         agg.closedManually = true;
         if (pManual.manual_close_reason) agg.manualCloseReason = pManual.manual_close_reason;
         // Importo chiuso a mano = quanto e' stato saldato manualmente (amount_paid).
@@ -531,7 +549,10 @@ export default function SchedaContabileFornitore() {
             numero: agg.invoiceNumber,
             dare: 0,
             avere: Math.abs(agg.grossTotal),
-            descrizione: `Chiusura nota di credito — chiusa a mano il ${dataChiusuraNC}${agg.manualCloseReason ? ` — ${agg.manualCloseReason}` : ''} — rif. NC ${agg.invoiceNumber}`,
+            descrizione: descrizioneCompensazione({
+              nota: true, numero: agg.invoiceNumber, importo: agg.grossTotal, inParte: false,
+              data: dataChiusuraNC, motivo: agg.manualCloseReason, quote: agg.quoteNc,
+            }) ?? `Chiusura nota di credito — chiusa a mano il ${dataChiusuraNC}${agg.manualCloseReason ? ` — ${agg.manualCloseReason}` : ''} — rif. NC ${agg.invoiceNumber}`,
             aliquotaIVA: '—',
             tipo: 'pagamento',
           });
@@ -588,7 +609,10 @@ export default function SchedaContabileFornitore() {
             numero: agg.invoiceNumber,
             dare: agg.manualClosedAmount,
             avere: 0,
-            descrizione: `Chiusura manuale${isPartial ? ' parziale' : ''} — chiusa a mano il ${dataChiusura}${agg.manualCloseReason ? ` — ${agg.manualCloseReason}` : ''} — rif. Fatt. ${agg.invoiceNumber}`,
+            descrizione: descrizioneCompensazione({
+              nota: false, numero: agg.invoiceNumber, importo: agg.manualClosedAmount, inParte: isPartial,
+              data: dataChiusura, motivo: agg.manualCloseReason, quote: agg.quoteNcChiuse,
+            }) ?? `Chiusura manuale${isPartial ? ' parziale' : ''} — chiusa a mano il ${dataChiusura}${agg.manualCloseReason ? ` — ${agg.manualCloseReason}` : ''} — rif. Fatt. ${agg.invoiceNumber}`,
             aliquotaIVA: '—',
             tipo: 'pagamento',
           });
@@ -670,7 +694,7 @@ export default function SchedaContabileFornitore() {
     }
 
     return { righe: righeConSaldo, totaliDare, totaliAvere, saldoFinale: saldo };
-  }, [filteredPayables, bankAccountById, bankTxById, partitarioSortBy, openingBalance, fiscalYear, selectedYear, einvSplit]);
+  }, [filteredPayables, bankAccountById, bankTxById, quoteNc, partitarioSortBy, openingBalance, fiscalYear, selectedYear, einvSplit]);
 
   // ─── Actions ───────────────────────────────────────────────
   const toggleExpand = (invoiceNumber: string) => {
