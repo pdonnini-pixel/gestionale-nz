@@ -24,8 +24,9 @@
 >   e' in una rata al 28/02: da controllare sull'effetto di gennaio.
 > - **MIAN**: il suo scadenzario del 30/12 ha gli stessi 19 documenti della 641 e lo stesso totale;
 >   cambiano solo centesimi fra una rata e l'altra (194 a 1.063,95, compensato da 948, 1193, 1229, 1235).
-> - **S.B.A. 8.767,71, 2.621,35 e 11.083,95** hanno 1 centesimo di scarto sulle rate: un addebito che ne
->   contiene uno puo' fermarsi con `rate_non_quadrano`.
+> - **S.B.A., tre centesimi allineati** (`NZ_ONLY_20261230_647`): 1095, 1111 e 965 dividono in due con il
+>   centesimo sull'altra rata. Ora i 27 effetti tornano tutti esatti. La 965 r1, gia' pagata, passa a
+>   4.087,91: a novembre la banca aveva preso 11.083,94.
 
 > ## Il fornitore che in banca ha un altro nome: le insegne (27/12/2026)
 >
