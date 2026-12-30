@@ -5,7 +5,10 @@
 > `src/lib/compensazioneNc.ts` guarda i legami `applied` di `payable_credit_note_links`: se coprono al
 > centesimo il pagato, l'etichetta è «Compensata con NC …» o «Usata sulla fattura …», senza nome.
 > - Solo etichetta: flag, importi e calcoli non cambiano. La Prima Nota non è toccata.
-> - La scheda contabile del fornitore scrive ancora «chiusa a mano» nella descrizione: da decidere.
+> - Anche la scheda contabile del fornitore: `descrizioneCompensazione` scrive i numeri dei documenti,
+>   solo se le quote coprono tutto l'importo della riga; altrimenti resta la dicitura di prima.
+> - **Aperto**: nella scheda contabile una nota divisa in rate con una sola rata chiusa va in AVERE
+>   per l'intero lordo e non per la quota usata (GRUPPO FB 6191, MIAN 194 e 171, S.B.A. 157NC).
 > - Chi scrive da una sessione passa `p_operator = 'Claude Code su richiesta di Patrizio'`, mai il solo
 >   nome di Patrizio (corretto nel registro con la `NZ_ONLY_20261230_645`).
 
