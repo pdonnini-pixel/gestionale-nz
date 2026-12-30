@@ -1,0 +1,11 @@
+-- ROLLBACK della 20261230_631 — SCONSIGLIATO.
+--
+-- La 631 corregge un difetto vero della 630: l'avviso usava una categoria che
+-- `notifications_category_check` non ammette, quindi all'arrivo di un conto estraneo
+-- sarebbe fallito l'intero scarico A-Cube. Tornare indietro rimette quel difetto.
+--
+-- Se davvero serve annullare la quarantena, usare il rollback della 630
+-- (20261230_630_conto_nuovo_non_entra_da_solo_ROLLBACK.sql), che riporta il trigger
+-- alla forma di prima senza reintrodurre il difetto.
+--
+-- Qui si lascia solo la nota: nessuna istruzione da eseguire.

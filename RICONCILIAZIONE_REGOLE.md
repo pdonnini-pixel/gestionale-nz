@@ -1071,3 +1071,50 @@ Nata dal conteggio delle 92 scadenze chiuse in via provvisoria su NZ (87.985,05 
 - **Cosa si accetta:** con due buste di pari netto, stessa filiale e stesso mese, quale persona
   risulti pagata da quale disposizione è una convenzione. Importo, mese, filiale e il fatto che
   siano pagate tutte e due sono esatti; prima non risultava pagata **nessuna** delle due.
+
+### R-627/628/629 — Il riscontro degli incassi guarda anche il conto (30/12/2026)
+- **Il fatto:** fra i conti di New Zago c'era un conto BCC di un'altra attività, entrato con il
+  collegamento A-Cube del 21/05/2026. In sette mesi ha portato **131 movimenti** (31/08-23/12/2026),
+  76 già categorizzati dal motore, e **55 dei suoi accrediti** sono stati presi per il riscontro
+  bancario delle chiusure di **Franciacorta**: **21.335,88 €** su **30 chiusure**, 38 righe
+  riscontrate *solo* con quei soldi. Stesso caso del conto finale 4177 tolto da Zago il 18/12/2026.
+- **Perché:** `cash_bank_terminal_code()` ricava il codice del terminale dalle **ultime cinque
+  cifre** di un numero in causale. Il terminale di quell'attività finiva con le stesse cinque cifre
+  del canale «POS BCC» di Franciacorta, e `match_cash_closings_with_bank` **non guardava su quale
+  conto** fosse arrivato l'accredito. Bastava quello.
+- **Regola (migration 629, NZ e Zago):** nei tre rami del riscontro (Amex A, POS A, Amex B) un
+  movimento vale solo se sta sul **conto corrente scritto nel canale di incasso**
+  (`cash_channels.bank_account_id`). Dove il canale non ha il conto, niente cambia.
+- **Effetto collaterale utile:** la misura ha fatto emergere che i canali «POS MPS Amex» di NZ
+  avevano in scheda il conto BCC mentre i 1.290 accrediti arrivano su MPS. Corretto dalla
+  `NZ_ONLY 628`. Su Zago tutti i canali tornavano già. **Prima di dire che il controllo del conto
+  "rompe" un riscontro, guardare il conto del canale: di solito è quello sbagliato.**
+- **I dati tolti** (NZ_ONLY 627, con conferma di Patrizio «togli tutto, con backup»): conto, riga
+  A-Cube, 131 movimenti, 55 abbinamenti, 2 righe di riconciliazione, 1 domanda e il suo messaggio,
+  tutto copiato nelle tabelle `_bkp_627_*` (RLS accesa, nessun GRANT). Le 30 chiusure di Franciacorta
+  tornano a mostrare 38 righe senza riscontro: è la verità, quei soldi non sono mai arrivati.
+
+### R-630/631/632 — Un conto nuovo non entra da solo (30/12/2026)
+- **La regola (Patrizio):** «deve essere risolto a monte». Un conto che arriva dallo scarico della
+  banca **non entra più da solo** in `bank_accounts`: resta in `bank_conti_da_riconoscere` e arriva
+  una notifica ai Super Advisor. Senza riga in `bank_accounts` nessun movimento può essere scritto,
+  per nessuna strada (cron SQL, `acube-ob-accounts-sync`, `acube-ob-tx-sync`), quindi niente entra
+  nei conti dell'azienda e nessun calcolo lo vede.
+- **Perché non bastava l'elenco degli esclusi** (581): si riempie a mano **quando il danno è già
+  fatto**, e il consenso A-Cube si rinnova ogni pochi mesi. Su NZ la tabella era vuota fino al 30/12.
+- **Chi decide:** solo il Super Advisor, con `conto_riconosci(iban)` («È dell'azienda») o
+  `conto_non_e_nostro(iban, motivo)` («Non è dell'azienda», il motivo è obbligatorio e resta
+  scritto). In interfaccia: riquadro in cima a Banche → Documenti banca
+  (`src/components/ContiDaRiconoscere.tsx`); la RLS lo mostra al solo Super Advisor, per gli altri la
+  lettura torna vuota e il riquadro non compare.
+- **631:** l'avviso usava la categoria `banche`, che `notifications_category_check` non ammette:
+  all'arrivo di un conto estraneo sarebbe fallito **l'intero scarico A-Cube**, cioè proprio il caso
+  per cui la regola esiste. Trovato con la prova in transazione annullata, non leggendo il codice.
+  Ora la categoria è `anomalia` e le due scritture della quarantena stanno in un sotto-blocco con
+  `EXCEPTION`: se non si scrivono, lo scarico va avanti e il conto resta comunque fuori.
+- **632:** riconoscere un conto lo toglie anche dagli esclusi, altrimenti entrerebbe in
+  `bank_accounts` ma la sua riga A-Cube verrebbe scartata a ogni scarico dal trigger della 581, e il
+  saldo non si aggiornerebbe mai più.
+- **Provato il 30/12/2026** su NZ e Zago, in transazione annullata: conto mai visto → 0 righe in
+  `bank_accounts`, 1 in attesa, 2 notifiche (i due Super Advisor); conto conosciuto che si aggiorna →
+  nessuna regressione, niente in attesa.

@@ -14085,6 +14085,51 @@ export type Database = {
           },
         ]
       }
+      bank_conti_da_riconoscere: {
+        Row: {
+          account_name: string | null
+          acube_uuid: string | null
+          company_id: string
+          deciso_da: string | null
+          deciso_il: string | null
+          iban: string
+          id: string
+          nature: string | null
+          provider_name: string | null
+          saldo: number | null
+          stato: string
+          visto_il: string
+        }
+        Insert: {
+          account_name?: string | null
+          acube_uuid?: string | null
+          company_id: string
+          deciso_da?: string | null
+          deciso_il?: string | null
+          iban: string
+          id?: string
+          nature?: string | null
+          provider_name?: string | null
+          saldo?: number | null
+          stato?: string
+          visto_il?: string
+        }
+        Update: {
+          account_name?: string | null
+          acube_uuid?: string | null
+          company_id?: string
+          deciso_da?: string | null
+          deciso_il?: string | null
+          iban?: string
+          id?: string
+          nature?: string | null
+          provider_name?: string | null
+          saldo?: number | null
+          stato?: string
+          visto_il?: string
+        }
+        Relationships: []
+      }
       bank_document_questions: {
         Row: {
           bank_transaction_id: string | null
@@ -32815,6 +32860,8 @@ export type Database = {
       rerun_cash_card_provisional_close: { Args: never; Returns: Json }
       rerun_distinta_reconciliation: { Args: never; Returns: Json }
       bank_doc_chiudi_risolte: { Args: never; Returns: Json }
+      conto_riconosci: { Args: { p_iban: string }; Returns: Json }
+      conto_non_e_nostro: { Args: { p_iban: string; p_motivo: string }; Returns: Json }
       rerun_insegne_reconciliation: { Args: never; Returns: Json }
       rerun_group_reconciliation: { Args: never; Returns: Json }
       rerun_reconciliation: { Args: never; Returns: Json }
