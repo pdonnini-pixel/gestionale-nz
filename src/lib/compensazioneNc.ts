@@ -92,7 +92,10 @@ export function descrizioneCompensazione(r: {
   if (Math.abs(Math.abs(r.importo) - compensato) > 0.005 + 0.01 * (r.quote.length - 1)) return null
   const numeri = [...new Set(r.quote.map((q) => q.numero?.replace(/\s+/g, ' ')).filter(Boolean))]
   const elenco = numeri.length ? ` ${numeri.join(', ')}` : ''
-  const coda = ` il ${r.data}${r.motivo ? ` (${r.motivo})` : ''}, rif. ${r.nota ? 'NC' : 'Fatt.'} ${r.numero}`
+  // Il motivo scritto dal sistema («Compensata su fattura 554») ripeterebbe la frase.
+  const scritto = r.motivo?.replace(/\s+/g, ' ').trim() ?? ''
+  const ripetuto = numeri.some((n) => /^Compensata (con nota di credito|su fattura|nella fattura) /i.test(scritto) && scritto.endsWith(` ${n}`))
+  const coda = ` il ${r.data}${scritto && !ripetuto ? ` (${scritto})` : ''}, rif. ${r.nota ? 'NC' : 'Fatt.'} ${r.numero}`
   if (r.nota) return `Nota di credito usata ${numeri.length > 1 ? 'sulle fatture' : 'sulla fattura'}${elenco}${coda}`
   return `Compensata${r.inParte ? ' in parte' : ''} con ${numeri.length > 1 ? 'note' : 'nota'} di credito${elenco}${coda}`
 }

@@ -53,6 +53,12 @@ describe('descrizioneCompensazione', () => {
       .toBe('Nota di credito usata sulla fattura 554 il 30/12/2026, rif. NC 670')
   })
 
+  it('non ripete il motivo scritto dal sistema, tiene quello che aggiunge qualcosa', () => {
+    const quote = [{ numero: '670', importo: 30 }]
+    expect(descrizioneCompensazione({ ...base, quote, motivo: 'Compensata con nota di credito 670' })).toBe('Compensata con nota di credito 670 il 30/12/2026, rif. Fatt. 554')
+    expect(descrizioneCompensazione({ ...base, quote, motivo: 'Compensata con nota di credito 670 (storno)' })).toContain('(storno)')
+  })
+
   it('tace se le quote non coprono tutto l\'importo o non ci sono', () => {
     expect(descrizioneCompensazione({ ...base, nota: true, importo: -90, quote: [{ numero: '554', importo: 30 }] })).toBeNull()
     expect(descrizioneCompensazione({ ...base, quote: [] })).toBeNull()
