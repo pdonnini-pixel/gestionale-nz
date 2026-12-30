@@ -13,11 +13,14 @@
 > - Dati: `NZ_ONLY_20261230_640`. Tolti i 27 movimenti (copia in `_bkp_640_*`), registrata la
 >   distinta (22 effetti legati, 5 da comporre), corretta la nota 1/250 di DISTRIBUZIONE 93 da
 >   369,99 a **369,66** come la fattura elettronica: era lo scarto di 33 centesimi.
-> - **Da comporre**: MIAN 62.112,75 (torna con un terzo della nota 194, a meno di 1 centesimo),
->   GRUPPO FB 27.324,99 (6431 meno un terzo della 6191, a meno di 1 centesimo), TANESINI 4.707,37
->   (torna con 2239-2242 e la 5/326), S.B.A. 1.495,87 (1067 meno meta' della 157), SHINE 34.114,25
->   (mancano 3.123,20: serve il loro scadenzario). Finche' restano cosi', l'addebito che li contiene
->   non si abbina da solo.
+> - **Quattro dei cinque composti il 30/12** (`NZ_ONLY_20261230_641`, Patrizio): MIAN, GRUPPO FB, TANESINI
+>   e S.B.A. MIAN e GRUPPO FB scalano le note in **tre** rate (194 e 6191), S.B.A. in **due** (157). Il
+>   centesimo dell'arrotondamento va sulla rata che fa tornare l'effetto: l'aggancio dell'addebito non
+>   accetta scarti.
+> - **Resta SHINE 34.114,25** («SALDO FT SETTEMBRE»): da noi le rate al 31/12 sommano 30.991,05, mancano
+>   3.123,20 (= 2.560,00 + IVA 22%). Nessuna fattura o nota ricevuta lo spiega: serve il loro scadenzario.
+> - **S.B.A. 8.767,71, 2.621,35 e 11.083,95** hanno 1 centesimo di scarto sulle rate: un addebito che ne
+>   contiene uno puo' fermarsi con `rate_non_quadrano`.
 
 > ## Il fornitore che in banca ha un altro nome: le insegne (27/12/2026)
 >
