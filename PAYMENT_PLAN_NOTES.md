@@ -12,6 +12,10 @@
 >   MIAN 194 e 171, S.B.A. 157NC2026, debito gonfiato in tutto di 6.246,46 €.
 >   Debito noto: in una nota a rate con una rata chiusa, un'altra rata con solo `bank_transaction_id` o
 >   solo `payment_date` risulterebbe credito residuo. Al 30/12/2026 non ce n'e' nessuna.
+> - Una rata di nota agganciata a un addebito RiBa senza legame con la fattura e' «usata nell'addebito
+>   di banca del …» (GRUPPO FB 3797, 4307, 4336; MIAN 114, 115, 120). Nel partitario nota e fattura con
+>   lo stesso numero sono due documenti (FUTURA «1»); l'elenco fatture sopra le somma ancora.
+> - Restano «chiusa a mano» le note chiuse senza nessun legame: il gestionale non sa su quale fattura.
 > - Chi scrive da una sessione passa `p_operator = 'Claude Code su richiesta di Patrizio'`, mai il solo
 >   nome di Patrizio (corretto nel registro con la `NZ_ONLY_20261230_645`).
 

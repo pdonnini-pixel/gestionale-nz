@@ -76,7 +76,11 @@ Il fornitore in causale è confermato **solo** dalla **P.IVA** oppure da una par
 generica**. Parole generiche escluse: PROPCO, GROUP, GRUPPO, HOLDING, SRL, SPA, SAS, SOCIETA,
 SERVIZI, ITALIA… Evita di scambiare "Palmanova **Propco**" con "Valdichiana **Propco**".
 - **Dove:** `supplier_confirmed_in_text()` (migr. 113), usata da granitico, a punteggio e biettivo.
-- **Stato:** ✅ AUTO SEMPRE. I fornitori a nome tutto generico / sigla (Gruppo FB, S.I.A.E.) si abbinano per P.IVA o per numero+importo, o a mano.
+- **Nome corto (migr. 649, 30/12/2026, NZ e Zago):** se il nome non ha nessuna parola distintiva (G&K GROUP,
+  GRUPPO FB, SP GROUP, ITX ITALIA) vale la **ragione sociale intera** senza forma societaria, come frase a confini di
+  parola, con «&» letto come «E» (la banca scrive «G E K GROUP SRL»). Serve più di una parola, almeno 7 lettere e una
+  sigla: `fornitore_nome_corto()`. Caso d'origine: G&K 3592, bonifico istantaneo BCC del 25/11/2026 mai abbinato.
+- **Stato:** ✅ AUTO SEMPRE. Le sigle da sole (S.I.A.E., BRT, L&M) si abbinano per P.IVA o per numero+importo, o a mano.
 
 ### R6 — 1 BONIFICO = 1 FORNITORE (mai un mix)
 Un bonifico è sempre verso **un solo** fornitore. Mai combinare fatture di fornitori diversi per
