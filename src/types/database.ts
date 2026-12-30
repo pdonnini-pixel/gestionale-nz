@@ -14092,8 +14092,9 @@ export type Database = {
           company_id: string
           deciso_da: string | null
           deciso_il: string | null
-          iban: string
+          iban: string | null
           id: string
+          intestatario: string | null
           nature: string | null
           provider_name: string | null
           saldo: number | null
@@ -14106,8 +14107,9 @@ export type Database = {
           company_id: string
           deciso_da?: string | null
           deciso_il?: string | null
-          iban: string
+          iban?: string | null
           id?: string
+          intestatario?: string | null
           nature?: string | null
           provider_name?: string | null
           saldo?: number | null
@@ -14120,8 +14122,9 @@ export type Database = {
           company_id?: string
           deciso_da?: string | null
           deciso_il?: string | null
-          iban?: string
+          iban?: string | null
           id?: string
+          intestatario?: string | null
           nature?: string | null
           provider_name?: string | null
           saldo?: number | null
