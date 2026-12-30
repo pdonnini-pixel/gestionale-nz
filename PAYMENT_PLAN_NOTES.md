@@ -17,8 +17,13 @@
 >   e S.B.A. MIAN e GRUPPO FB scalano le note in **tre** rate (194 e 6191), S.B.A. in **due** (157). Il
 >   centesimo dell'arrotondamento va sulla rata che fa tornare l'effetto: l'aggancio dell'addebito non
 >   accetta scarti.
-> - **Resta SHINE 34.114,25** («SALDO FT SETTEMBRE»): da noi le rate al 31/12 sommano 30.991,05, mancano
->   3.123,20 (= 2.560,00 + IVA 22%). Nessuna fattura o nota ricevuta lo spiega: serve il loro scadenzario.
+> - **SHINE 34.114,25 composto dal suo scadenzario del 30/12** (`NZ_ONLY_20261230_646`): i 3.123,20 che
+>   mancavano erano la prima di **tre rate** della 1942/26 (311,10) e della 2075/26 (2.812,10), da noi
+>   accorpate al 31/01. Rimesse a tre rate (31/12, 31/01, 28/02). La scheda SHINE dice «90 gg in un'unica
+>   scadenza», ma alcune fatture le incassa in tre: decide il suo scadenzario. La **2174/26** (4.863,53)
+>   e' in una rata al 28/02: da controllare sull'effetto di gennaio.
+> - **MIAN**: il suo scadenzario del 30/12 ha gli stessi 19 documenti della 641 e lo stesso totale;
+>   cambiano solo centesimi fra una rata e l'altra (194 a 1.063,95, compensato da 948, 1193, 1229, 1235).
 > - **S.B.A. 8.767,71, 2.621,35 e 11.083,95** hanno 1 centesimo di scarto sulle rate: un addebito che ne
 >   contiene uno puo' fermarsi con `rate_non_quadrano`.
 
