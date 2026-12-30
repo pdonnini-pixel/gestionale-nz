@@ -72,6 +72,17 @@ export function etichettaCompensazione(p: RigaCompensabile, quote: QuotaCompensa
 }
 
 /**
+ * Quanto di una nota di credito (o di una sua rata) e' gia' stato speso. Una rata
+ * chiusa vale per intero, anche con amount_paid a zero (dati vecchi); una aperta solo
+ * per la quota compensata, che sta in amount_paid col segno meno. Le fatture valgono 0.
+ */
+export function creditoConsumato(p: RigaCompensabile): number {
+  const lordo = Number(p.gross_amount) || 0
+  if (lordo >= 0) return 0
+  return p.closed_manually ? -lordo : Math.max(0, -(Number(p.amount_paid) || 0))
+}
+
+/**
  * Descrizione della riga di partitario, dove le rate di un documento sono sommate.
  * Torna null se le quote compensate non coprono tutto `importo`: allora una parte e'
  * stata chiusa in altro modo e la riga non puo' dire solo «compensata».
@@ -96,6 +107,6 @@ export function descrizioneCompensazione(r: {
   const scritto = r.motivo?.replace(/\s+/g, ' ').trim() ?? ''
   const ripetuto = numeri.some((n) => /^Compensata (con nota di credito|su fattura|nella fattura) /i.test(scritto) && scritto.endsWith(` ${n}`))
   const coda = ` il ${r.data}${scritto && !ripetuto ? ` (${scritto})` : ''}, rif. ${r.nota ? 'NC' : 'Fatt.'} ${r.numero}`
-  if (r.nota) return `Nota di credito usata ${numeri.length > 1 ? 'sulle fatture' : 'sulla fattura'}${elenco}${coda}`
+  if (r.nota) return `Nota di credito usata${r.inParte ? ' in parte' : ''} ${numeri.length > 1 ? 'sulle fatture' : 'sulla fattura'}${elenco}${coda}`
   return `Compensata${r.inParte ? ' in parte' : ''} con ${numeri.length > 1 ? 'note' : 'nota'} di credito${elenco}${coda}`
 }

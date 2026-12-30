@@ -24,7 +24,7 @@ import StatusBadge from '../components/ui/StatusBadge';
 import { useToast } from '../components/Toast';
 import PageHeader from '../components/PageHeader';
 import { supabase } from '../lib/supabase';
-import { descrizioneCompensazione, quoteCompensate, type LegameNc, type QuotaCompensata } from '../lib/compensazioneNc';
+import { creditoConsumato, descrizioneCompensazione, quoteCompensate, type LegameNc, type QuotaCompensata } from '../lib/compensazioneNc';
 import { useAuth } from '../hooks/useAuth';
 import { PAYMENT_METHOD_LABELS as paymentMethodLabels } from '../lib/paymentMethods';
 import type { Row } from '../types/business';
@@ -412,7 +412,7 @@ export default function SchedaContabileFornitore() {
       bankLinked: boolean;           // almeno una rata ha un movimento bancario agganciato
       bankMovementDate: string | null;   // data del movimento bancario (vince sulla data di chiusura a mano)
       bankMovementBankId: string | null; // conto del movimento bancario (vince sulla banca prevista)
-      ncConsumedAmount: number;      // NC: quota gia' usata in compensazione (amount_paid in negativo, migration 170)
+      ncConsumedAmount: number;      // NC: quota gia' usata o chiusa, rata per rata (creditoConsumato)
     }
     const map = new Map<string, InvoiceAgg>();
     for (const p of filteredPayables) {
@@ -459,12 +459,9 @@ export default function SchedaContabileFornitore() {
           agg.bankMovementBankId = tx?.bankAccountId || p.payment_bank_account_id || null;
         }
       }
-      // Nota di credito usata (in tutto o in parte) in compensazione: la quota consumata
-      // sta in amount_paid con segno negativo (migration 170). Va in AVERE anche se la
-      // NC non e' chiusa: quel credito e' gia' stato speso su una fattura.
-      if (Number(p.gross_amount || 0) < 0 && Number(p.amount_paid || 0) < 0) {
-        agg.ncConsumedAmount += Math.abs(Number(p.amount_paid));
-      }
+      // Nota di credito usata o chiusa, in tutto o in parte: quel credito e' gia' stato
+      // speso e va in AVERE, il resto e' ancora disponibile.
+      agg.ncConsumedAmount += creditoConsumato(p as Payable & { closed_manually?: boolean | null });
       const pManual = p as Payable & { closed_manually?: boolean | null; manual_close_reason?: string | null };
       const quoteRata = quoteNc.get(p.id) || [];
       agg.quoteNc.push(...quoteRata);
@@ -538,8 +535,14 @@ export default function SchedaContabileFornitore() {
           aliquotaIVA: aliq,
           tipo: 'nota_credito',
         });
-        // Se la NC è stata chiusa a mano → scrittura di chiusura in AVERE che
-        // annulla il DARE della nota di credito (il saldo torna a non risentirne).
+        // Se la NC è stata chiusa → scrittura di chiusura in AVERE che annulla il DARE
+        // della nota di credito. Con la nota divisa in rate vale solo per le rate
+        // chiuse o usate: le altre restano credito disponibile.
+        const totaleNC = Math.abs(agg.grossTotal);
+        const usataNC = Math.min(agg.ncConsumedAmount, totaleNC);
+        const residuoNC = Math.max(0, totaleNC - usataNC);
+        const parzialeNC = residuoNC > 0.005;
+        const codaResiduo = parzialeNC ? `, credito residuo ${residuoNC.toLocaleString('it-IT', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} €` : '';
         if (agg.closedManually) {
           const dataRifNC = agg.manualCloseDate || agg.paymentDate;
           const dataChiusuraNC = dataRifNC ? new Date(dataRifNC).toLocaleDateString('it-IT') : '—';
@@ -548,11 +551,11 @@ export default function SchedaContabileFornitore() {
             dataPagamento: dataRifNC,
             numero: agg.invoiceNumber,
             dare: 0,
-            avere: Math.abs(agg.grossTotal),
-            descrizione: descrizioneCompensazione({
-              nota: true, numero: agg.invoiceNumber, importo: agg.grossTotal, inParte: false,
+            avere: usataNC,
+            descrizione: (descrizioneCompensazione({
+              nota: true, numero: agg.invoiceNumber, importo: usataNC, inParte: parzialeNC,
               data: dataChiusuraNC, motivo: agg.manualCloseReason, quote: agg.quoteNc,
-            }) ?? `Chiusura nota di credito — chiusa a mano il ${dataChiusuraNC}${agg.manualCloseReason ? ` — ${agg.manualCloseReason}` : ''} — rif. NC ${agg.invoiceNumber}`,
+            }) ?? `Chiusura ${parzialeNC ? 'parziale ' : ''}nota di credito — chiusa a mano il ${dataChiusuraNC}${agg.manualCloseReason ? ` — ${agg.manualCloseReason}` : ''} — rif. NC ${agg.invoiceNumber}`) + codaResiduo,
             aliquotaIVA: '—',
             tipo: 'pagamento',
           });
@@ -561,17 +564,13 @@ export default function SchedaContabileFornitore() {
           // tutto senza flag di chiusura): scrittura in AVERE per la quota spesa, cosi'
           // il saldo del fornitore non conta due volte quel credito. Il residuo resta
           // in DARE come credito ancora disponibile.
-          const totale = Math.abs(agg.grossTotal);
-          const usata = Math.min(agg.ncConsumedAmount, totale);
-          const residuo = Math.max(0, totale - usata);
-          const parziale = residuo > 0.005;
           movimenti.push({
             data: agg.invoiceDate,
             dataPagamento: agg.paymentDate,
             numero: agg.invoiceNumber,
             dare: 0,
-            avere: usata,
-            descrizione: `Nota di credito ${parziale ? 'usata in parte' : 'utilizzata'} in compensazione${parziale ? ` — credito residuo ${residuo.toLocaleString('it-IT', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : ''} — rif. NC ${agg.invoiceNumber}`,
+            avere: usataNC,
+            descrizione: `Nota di credito ${parzialeNC ? 'usata in parte' : 'utilizzata'} in compensazione — rif. NC ${agg.invoiceNumber}${codaResiduo}`,
             aliquotaIVA: '—',
             tipo: 'pagamento',
           });
