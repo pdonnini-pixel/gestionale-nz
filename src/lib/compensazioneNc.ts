@@ -52,12 +52,13 @@ export function quoteCompensate(
 export function etichettaCompensazione(p: RigaCompensabile, quote: QuotaCompensata[] | undefined): string | null {
   if (!p.closed_manually || p.payment_source === 'movimento' || !quote?.length) return null
   const lordo = Number(p.gross_amount) || 0
-  // Alcune note vecchie hanno amount_paid a zero: per loro vale il lordo.
-  const chiuso = Math.abs(Number(p.amount_paid) || lordo)
+  const nota = p.status === 'nota_credito' || lordo < 0
+  // Per una nota conta il lordo: chi ne stralcia a mano il residuo non cambia
+  // amount_paid, e con quello lo stralcio sparirebbe dall'etichetta.
+  const chiuso = Math.abs(nota ? lordo : Number(p.amount_paid) || lordo)
   const compensato = quote.reduce((s, q) => s + q.importo, 0)
   if (Math.abs(chiuso - compensato) > 0.005) return null
 
-  const nota = p.status === 'nota_credito' || lordo < 0
   // Due rate della stessa fattura sono un documento solo.
   const numeri = new Set(quote.map((q) => q.numero))
   const [numero] = numeri

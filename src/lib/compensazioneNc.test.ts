@@ -20,6 +20,11 @@ describe('etichettaCompensazione', () => {
     expect(etichettaCompensazione({ ...chiusa, status: 'pagato', gross_amount: 300, amount_paid: 300 }, q.get('r1'))).toBeNull()
   })
 
+  it('una nota usata in parte e poi stralciata a mano resta a mano', () => {
+    const m = quote([legame('r1', 'nc', 100)])
+    expect(etichettaCompensazione({ ...chiusa, status: 'nota_credito', gross_amount: -200, amount_paid: -100 }, m.get('nc'))).toBeNull()
+  })
+
   it('un movimento di banca vince, una riga riaperta non ha etichetta', () => {
     expect(etichettaCompensazione({ closed_manually: true, payment_source: 'movimento', gross_amount: 100.1, amount_paid: 100.1 }, q.get('r1'))).toBeNull()
     expect(etichettaCompensazione({ closed_manually: false, gross_amount: 100.1, amount_paid: 0 }, q.get('r1'))).toBeNull()
