@@ -409,7 +409,7 @@ export default function DocumentiBanca({ companyId, accounts, onRefresh }: Props
         ].filter(Boolean).join(' ')
         if (distinta.disposizioni.length === 0) {
           const frase = `Elenco degli effetti RiBa: niente di nuovo da registrare. ${avvisi}`
-          if (nonPresi > 0) ferma(frase)
+          if (nonPresi > 0) aggiorna(key, { stato: 'altro', tipo: 'distinta_riba', messaggio: frase, effettiInAttesa: nonPresi })
           else aggiorna(key, { stato: 'fatto', tipo: 'distinta_riba', frase })
           return
         }
@@ -521,7 +521,7 @@ export default function DocumentiBanca({ companyId, accounts, onRefresh }: Props
     errori: voci.filter((v) => v.stato === 'errore').length,
     daScegliere: voci.filter((v) => v.stato === 'scegli_conto').length,
     domande: voci.reduce((n, v) => n + (v.stato === 'fatto' ? v.domande ?? 0 : 0), 0),
-    effettiInAttesa: voci.reduce((n, v) => n + (v.stato === 'fatto' ? v.effettiInAttesa ?? 0 : 0), 0),
+    effettiInAttesa: voci.reduce((n, v) => n + (v.stato === 'fatto' || v.stato === 'altro' ? v.effettiInAttesa ?? 0 : 0), 0),
   }), [voci])
 
   const caricaFile = useCallback(async (lista: FileList | File[] | null) => {
