@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { creditoConsumato, descrizioneCompensazione, etichettaCompensazione, quoteCompensate, type LegameNc } from './compensazioneNc'
+import { chiaveDocumento, creditoConsumato, descrizioneCompensazione, etichettaCompensazione, quoteCompensate, type LegameNc } from './compensazioneNc'
 
 const numeri: Record<string, string> = { r1: '554', r2: '554', nc: '670', nc2: '671', f9: '900' }
 const legame = (payable_id: string, credit_note_payable_id: string, amount: number, status = 'applied'): LegameNc =>
@@ -93,5 +93,14 @@ describe('nota a rate con una rata scalata in banca', () => {
   it('tace se manca ancora una quota, o se nessuna fattura e\' nota', () => {
     expect(descrizioneCompensazione({ ...nota, banca: [{ importo: 50, data: '31/8/2026' }] })).toBeNull()
     expect(descrizioneCompensazione({ ...nota, quote: [], banca: [{ importo: 300, data: '31/8/2026' }] })).toBeNull()
+  })
+})
+
+describe('chiaveDocumento', () => {
+  it('unisce le rate, separa nota e fattura con lo stesso numero', () => {
+    const k = (id: string, gross_amount: number, invoice_number: string | null = '1') => chiaveDocumento({ id, invoice_number, gross_amount })
+    expect(k('a', 50)).toBe(k('b', 60))
+    expect(k('a', 50)).not.toBe(k('b', -60))
+    expect(k('a', 50, null)).not.toBe(k('b', 50, null))
   })
 })

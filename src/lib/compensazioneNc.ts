@@ -72,6 +72,14 @@ export function etichettaCompensazione(p: RigaCompensabile, quote: QuotaCompensa
 }
 
 /**
+ * Chiave per sommare le rate di uno stesso documento. Una nota e una fattura possono
+ * avere lo stesso numero (serie separate): sono due documenti, non due rate.
+ */
+export function chiaveDocumento(p: { id: string; invoice_number?: string | null; gross_amount?: number | null }): string {
+  return p.invoice_number ? `${p.invoice_number}|${(Number(p.gross_amount) || 0) < 0 ? 'NC' : 'FT'}` : p.id
+}
+
+/**
  * Quanto di una nota di credito (o di una sua rata) e' gia' stato speso. Una rata
  * chiusa vale per intero, anche con amount_paid a zero (dati vecchi); una aperta solo
  * per la quota compensata, che sta in amount_paid col segno meno. Le fatture valgono 0.

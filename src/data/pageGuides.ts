@@ -2564,7 +2564,7 @@ export const PAGE_GUIDES: PageGuide[] = [
       },
       {
         "heading": "Tabella Fatture per anno",
-        "body": "Selezionando un anno dalle schede in alto (o \"Tutti\" per vederli tutti insieme) la tabella mostra le fatture di quel periodo: numero, data, scadenza, imponibile, IVA, totale, stato e data di pagamento (se pagata, indica quanti giorni mancano o sono passati dalla scadenza). Le note di credito sono evidenziate in verde con l'etichetta \"Nota Credito\". Se una fattura è divisa in più rate, una freccetta permette di espanderla e vedere il dettaglio di ogni rata con il proprio stato. Da ogni riga puoi aprire il documento originale o, se non ancora pagata, andare direttamente allo scadenzario per pagarla.",
+        "body": "Selezionando un anno dalle schede in alto (o \"Tutti\" per vederli tutti insieme) la tabella mostra le fatture di quel periodo: numero, data, scadenza, imponibile, IVA, totale, stato e data di pagamento (se pagata, indica quanti giorni mancano o sono passati dalla scadenza). Le note di credito sono evidenziate in verde con l'etichetta \"Nota Credito\" e hanno sempre una riga loro, anche quando il fornitore ha usato lo stesso numero di una fattura. Se una fattura è divisa in più rate, una freccetta permette di espanderla e vedere il dettaglio di ogni rata con il proprio stato. Da ogni riga puoi aprire il documento originale o, se non ancora pagata, andare direttamente allo scadenzario per pagarla.",
         "steps": [
           "Clicca su un anno nelle schede in alto per filtrare le fatture di quel periodo, oppure su \"Tutti\" per vederle tutte",
           "Clicca sulla freccetta a sinistra di una fattura con più rate per espanderla",

@@ -24,7 +24,7 @@ import StatusBadge from '../components/ui/StatusBadge';
 import { useToast } from '../components/Toast';
 import PageHeader from '../components/PageHeader';
 import { supabase } from '../lib/supabase';
-import { creditoConsumato, descrizioneCompensazione, quoteCompensate, type LegameNc, type QuotaCompensata } from '../lib/compensazioneNc';
+import { chiaveDocumento, creditoConsumato, descrizioneCompensazione, quoteCompensate, type LegameNc, type QuotaCompensata } from '../lib/compensazioneNc';
 import { useAuth } from '../hooks/useAuth';
 import { PAYMENT_METHOD_LABELS as paymentMethodLabels } from '../lib/paymentMethods';
 import type { Row } from '../types/business';
@@ -284,6 +284,7 @@ export default function SchedaContabileFornitore() {
 
   // Group by invoice_number for rate
   interface FatturaAggregate {
+    chiave: string;
     invoice_number: string | null;
     invoice_date: string | null;
     net_amount: number;
@@ -298,10 +299,11 @@ export default function SchedaContabileFornitore() {
   const fattureGrouped = useMemo<FatturaAggregate[]>(() => {
     const map = new Map<string, FatturaAggregate>();
     for (const p of filteredPayables) {
-      const key = p.invoice_number || p.id;
+      const key = chiaveDocumento(p);
       let f = map.get(key);
       if (!f) {
         f = {
+          chiave: key,
           invoice_number: p.invoice_number,
           invoice_date: p.invoice_date,
           net_amount: 0,
@@ -417,9 +419,7 @@ export default function SchedaContabileFornitore() {
     }
     const map = new Map<string, InvoiceAgg>();
     for (const p of filteredPayables) {
-      // Una nota e una fattura possono avere lo stesso numero (FUTURA IMMOBILIARE, «1»):
-      // sono due documenti e hanno ciascuno la sua riga.
-      const key = p.invoice_number ? `${p.invoice_number}|${Number(p.gross_amount || 0) < 0 ? 'NC' : 'FT'}` : p.id;
+      const key = chiaveDocumento(p);
       let agg = map.get(key);
       if (!agg) {
         agg = {
@@ -705,11 +705,11 @@ export default function SchedaContabileFornitore() {
   }, [filteredPayables, bankAccountById, bankTxById, quoteNc, partitarioSortBy, openingBalance, fiscalYear, selectedYear, einvSplit]);
 
   // ─── Actions ───────────────────────────────────────────────
-  const toggleExpand = (invoiceNumber: string) => {
+  const toggleExpand = (chiave: string) => {
     setExpandedInvoices(prev => {
       const next = new Set(prev);
-      if (next.has(invoiceNumber)) next.delete(invoiceNumber);
-      else next.add(invoiceNumber);
+      if (next.has(chiave)) next.delete(chiave);
+      else next.add(chiave);
       return next;
     });
   };
@@ -1104,7 +1104,7 @@ ${mode !== 'fatture' ? `      <h2>PARTITARIO — CONTO FORNITORE</h2>
               )}
               {fattureGrouped.map((f, idx) => {
                 const hasRate = f.rate.length > 1 && f.rate.some(r => r.installment_number != null);
-                const isExpanded = expandedInvoices.has(f.invoice_number ?? '');
+                const isExpanded = expandedInvoices.has(f.chiave);
                 const dd = daysDiff(f.due_date);
                 const dueBadge = f.status === 'pagato'
                   ? fmtDate(f.rate[0]?.payment_date)
@@ -1113,11 +1113,11 @@ ${mode !== 'fatture' ? `      <h2>PARTITARIO — CONTO FORNITORE</h2>
                     : '—';
 
                 return (
-                  <React.Fragment key={f.invoice_number || idx}>
+                  <React.Fragment key={f.chiave}>
                     <tr className={`border-b border-slate-50 hover:bg-slate-25 transition ${idx % 2 === 0 ? '' : 'bg-slate-25/50'}`}>
                       <td className="px-2 py-2">
                         {hasRate && (
-                          <button onClick={() => toggleExpand(f.invoice_number ?? '')} title="Mostra/Nascondi rate" className="p-0.5 rounded hover:bg-slate-100 text-slate-400">
+                          <button onClick={() => toggleExpand(f.chiave)} title="Mostra/Nascondi rate" className="p-0.5 rounded hover:bg-slate-100 text-slate-400">
                             {isExpanded ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
                           </button>
                         )}
