@@ -1155,6 +1155,21 @@ Nata dal conteggio delle 92 scadenze chiuse in via provvisoria su NZ (87.985,05 
   riconciliazione, copiati in `_bkp_641_*`. La riga del conto resta, spenta e scollegata, perché
   sotto ci sono 1.066 movimenti storici dell'azienda.
 
+### R-651 — La data di un conto fermo è quella vera (30/12/2026)
+- `acube-ob-tx-sync` scrive l'ora di adesso su tutti i conti collegati. Se la banca ha il conto spento
+  (`acube_accounts.enabled = false`) il trigger `trg_conto_fermo_tiene_la_data` lascia la data
+  dell'ultimo dato vero. Vale solo per le Edge Function: un saldo messo a mano passa.
+
+### Conto spento dopo il rinnovo del consenso (30/12/2026)
+- Su A-Cube ogni conto ha un interruttore (`enabled`) separato dal consenso della banca. Rifare il consenso
+  allunga la scadenza ma **può lasciare spento** un conto che era spento: è successo al BCC di New Zago.
+- Si riaccende con `PUT /accounts/{uuid}` e corpo `{"enabled": true}`: saldo e movimenti tornano in pochi
+  secondi. Spegnere un conto invece **cancella** i suoi dati su A-Cube.
+- Dopo la riaccensione A-Cube ricarica i movimenti da capo: prima dello scarico vero, prova annullata e
+  quadratura (saldo nuovo - saldo vecchio = somma dei movimenti arrivati dopo il saldo vecchio).
+- `acube-ob-connect-request`: A-Cube risponde con `connectUrl`; la funzione leggeva solo `url` e «Avvia
+  consenso» dava errore. Corretta su NZ e Zago.
+
 ### R-633 — Il blocco nel punto unico, e cosa resta aperto (30/12/2026)
 - **Un conto senza IBAN** (una carta) ora si può mettere in attesa e riconoscere: la riga si
   identifica anche con l'uuid A-Cube (`iban` non è più NOT NULL, indice unico su

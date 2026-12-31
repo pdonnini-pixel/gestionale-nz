@@ -119,7 +119,7 @@ Deno.serve(async (req: Request) => {
     }
     if (!resp.ok) return jsonError(resp.status, `A-Cube connect HTTP ${resp.status}: ${(await resp.text()).slice(0, 300)}`);
     const data = await resp.json();
-    const url: string | undefined = data.url ?? data.authorisationUrl ?? data.connect_url;
+    const url: string | undefined = data.connectUrl ?? data.url ?? data.authorisationUrl ?? data.connect_url; // A-Cube manda connectUrl (30/12/2026)
     if (!url) return jsonError(502, `A-Cube connect missing url field. Body: ${JSON.stringify(data).slice(0, 300)}`);
 
     const { data: cons, error: consErr } = await supabase.from("acube_consents").insert({
