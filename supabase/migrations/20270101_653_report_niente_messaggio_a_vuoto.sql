@@ -9,8 +9,8 @@
 --   1. daily_report_silence_reason(): il motivo per tacere, NULL se si manda.
 --   2. daily_report_dispatch(): usa quel motivo (riga «skipped» nel log).
 --   3. fn_cash_closing_report_dispatch(): se la giornata e' rimasta senza report
---      e un negozio conferma dopo un incasso (anche il giorno dopo), il report
---      parte in quel momento. Prima quell'incasso non lo avrebbe detto nessuno.
+--      e un negozio conferma dopo un incasso (entro tre giorni), il report parte
+--      in quel momento. Prima quell'incasso non lo avrebbe detto nessuno.
 --
 -- Solo funzioni: nessun dato esistente cambia. NZ e Zago (Made escluso).
 
@@ -141,6 +141,7 @@ BEGIN
 
     -- Giornata rimasta senza report (653): chi conferma dopo un incasso lo fa partire adesso.
     IF s.followup_enabled AND NOT COALESCE(NEW.is_closed_day, false)
+       AND NEW.closing_date >= v_today - 3
        AND EXISTS (SELECT 1 FROM public.daily_report_log
                     WHERE company_id = NEW.company_id AND report_date = NEW.closing_date
                       AND kind = 'report' AND status = 'skipped' AND error LIKE '%: nessun messaggio') THEN
