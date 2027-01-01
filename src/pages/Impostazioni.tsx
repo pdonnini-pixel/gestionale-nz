@@ -2130,7 +2130,7 @@ function ReportSection({ showToast, companyId: COMPANY_ID }: SectionProps) {
         </div>
         <label className="flex items-center gap-3 cursor-pointer">
           <input type="checkbox" checked={form.sendOnEmpty} onChange={(e) => set({ sendOnEmpty: e.target.checked })} className="w-4 h-4" />
-          <span className="text-sm text-slate-700">Invia anche nei giorni senza nessuna chiusura registrata (con i negozi mancanti in evidenza)</span>
+          <span className="text-sm text-slate-700">Invia anche nei giorni senza nessuna chiusura registrata, se i negozi sono tutti aperti (con i mancanti in evidenza)</span>
         </label>
         <p className="text-xs text-slate-500">Il confronto con l'obiettivo usa l'IVA fissa al {BUDGET_VAT_RATE} %: il budget dell'Inserimento rapido è netto IVA, le chiusure di cassa sono lorde.</p>
       </section>
